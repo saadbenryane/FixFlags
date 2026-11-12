@@ -21,7 +21,7 @@
 .axis { display: flex; justify-content: space-between; margin: 10px 0 0; padding-right: 96px; color: hsl(var(--muted-foreground)); font-size: 12px; }
 .events { display: grid; gap: 12px; margin: 24px 0 0; padding: 0 96px 0 0; list-style: none; }
 .events li { display: grid; grid-template-columns: 22px auto minmax(0, 1fr); align-items: center; gap: 12px; font-size: 14px; }
-.events i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: hsl(var(--brand)); color: hsl(var(--brand-foreground)); }
+.events i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: hsl(var(--brand-control)); color: hsl(var(--brand-foreground)); }
 .events li[data-kind='verified'] i { background: hsl(var(--success)); color: hsl(var(--success-foreground)); }
 .events span { color: hsl(var(--muted-foreground)); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .events strong { font-weight: 550; }

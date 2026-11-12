@@ -23,7 +23,7 @@
   .entry::before, .entry::after { animation: composer-orbit 9s linear infinite; }
 }
 @keyframes composer-orbit { to { --composer-angle: 360deg; } }
-.entry button[type='submit']:hover { background: hsl(var(--brand)); }
+.entry button[type='submit']:hover { background: hsl(var(--brand-control-hover)); }
 .textLink { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 550; }
 .textLink:hover { color: hsl(var(--foreground)); text-decoration: underline; text-underline-offset: 4px; }
 .section { padding: clamp(80px, 10vw, 136px) max(24px, calc((100% - 1120px) / 2)); scroll-margin-top: 90px; }

@@ -195,7 +195,7 @@ export function PlanPickerDialog({
               )}
             >
               {planKey === 'FREE' ? (
-                <span className="absolute -top-2.5 right-4 rounded-full bg-brand px-2.5 py-0.5 text-2xs font-semibold text-brand-foreground">
+                <span className="absolute -top-2.5 right-4 rounded-full bg-brand-control px-2.5 py-0.5 text-2xs font-semibold text-brand-foreground">
                   {PRICING.pickerRecommended}
                 </span>
               ) : null}

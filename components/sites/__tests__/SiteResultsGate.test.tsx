@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SITE_RESULTS_GATE_POLL_MS, SiteResultsGate } from '../SiteResultsGate'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
@@ -34,5 +34,45 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', continuation: 'claim' }} />)
     expect(screen.getByRole('link', { name: C.claim })).toHaveAttribute('href', '/post-login?next=%2Fsites%2Fp_visitor')
     expect(screen.queryByRole('link', { name: C.signIn })).not.toBeInTheDocument()
+  })
+
+  it('does not stack reads while the current status request is pending, and aborts it on exit', async () => {
+    let signal: AbortSignal | undefined
+    const fetcher = vi.fn((_url, options) => { signal = options.signal; return new Promise<Response>(() => {}) })
+    vi.stubGlobal('fetch', fetcher)
+    const view = render(<SiteResultsGate initial={running} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    expect(fetcher).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('preserves the last stage through a failed read and retries without starting another check', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(Response.json({ ...running, state: 'ready', stage: 3 }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<SiteResultsGate initial={running} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
+    expect(screen.getByRole('status')).toHaveTextContent(C.disconnected)
+    expect(screen.getAllByRole('listitem').map(item => item.dataset.state)).toEqual(['done', 'active', 'pending', 'pending'])
+    fireEvent.click(screen.getByRole('button', { name: C.retry }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(screen.getByRole('heading', { name: C.ready.title })).toBeVisible()
+    expect(fetcher.mock.calls.every(([, options]) => options.method === undefined)).toBe(true)
+  })
+
+  it('does not mark unfinished stages as completed when the run fails', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'failed', stage: 1 }} />)
+    expect(screen.getAllByRole('listitem').map(item => item.dataset.state)).toEqual(['done', 'pending', 'pending', 'pending'])
+  })
+
+  it('rejects another Site’s status and explains a long wait without making up results', async () => {
+    const now = new Date().toISOString()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...running, siteId: 'another-site', state: 'ready' })))
+    render(<SiteResultsGate initial={{ ...running, startedAt: new Date(Date.now() - 5 * 60_000).toISOString(), lastActivityAt: now }} />)
+    expect(screen.getByText(C.slow)).toBeVisible()
+    expect(screen.getByText(C.elapsed(5))).toBeVisible()
+    await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
+    expect(screen.getByRole('status')).toHaveTextContent(C.disconnected)
+    expect(screen.queryByRole('heading', { name: C.ready.title })).not.toBeInTheDocument()
   })
 })

@@ -33,7 +33,7 @@ Use existing semantic tokens before adding values. Add a shared token for a repe
 
 ## Color and controls
 
-- Bright Flag Orange is the shared brand signal in both themes. Orange buttons use white labels at every existing size. Do not enlarge text or darken the approved fill to change this treatment.
+- Bright Flag Orange is the shared brand signal in both themes. Orange buttons use white labels at every existing size. Do not enlarge text or darken the approved fill to change this treatment. `--brand-control` and `--brand-control-hover` are aliases of `--brand` and `--brand-hover`, never separate contrast overrides.
 - Product primary controls retain their current ink light-theme and orange dark-theme treatments. Use the shared Button variants instead of recreating them.
 - Brand and evidence state are separate roles. Pair status colors with text; retain warning for billing/quota caution and grades for report scores. Evidence rules belong to [the evidence contract](knowledge/evidence-rules.md).
 - Dark mode uses its authored tokens, not a blanket inversion. Third-party logo plates that need white retain a fixed white semantic surface in both themes.

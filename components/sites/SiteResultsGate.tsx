@@ -9,29 +9,53 @@ import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
 import type { SiteResultsGateView } from '@/lib/sites/application/results-gate'
 import styles from './SiteResultsGate.module.css'
+import { fetchJsonWithDeadline } from '@/lib/api/client-request'
+import { formatEvidenceTimestamp } from '@/lib/time/format'
 
 export const SITE_RESULTS_GATE_POLL_MS = 3000
 
 /** A visitor sees the check run, then signs up to read what it found. */
 export function SiteResultsGate({ initial }: { initial: SiteResultsGateView }) {
+  return <SiteResultsGateContent key={initial.siteId} initial={initial} />
+}
+
+function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const [view, setView] = useState(initial)
+  const [disconnected, setDisconnected] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [now, setNow] = useState<number | null>(null)
   const running = view.state === 'running'
 
   useEffect(() => {
     if (!running) return
-    let cancelled = false
-    const timer = setInterval(async () => {
+    setNow(Date.now())
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
       try {
-        const response = await fetch(`/api/sites/${encodeURIComponent(view.siteId)}`, { cache: 'no-store' })
-        if (!response.ok) return
-        const next = await response.json() as Partial<SiteResultsGateView>
+        const { response, body } = await fetchJsonWithDeadline(`/api/sites/${encodeURIComponent(initial.siteId)}`, { cache: 'no-store', signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (!response.ok || !body || typeof body !== 'object') throw new Error()
+        const next = body as Partial<SiteResultsGateView> & { site?: { siteId?: string } }
         // An owner response means the check was claimed in another tab.
-        if (next.kind !== 'results_gate') { window.location.reload(); return }
-        if (!cancelled) setView(next as SiteResultsGateView)
-      } catch { /* Keep the last known stage; the next poll retries. */ }
-    }, SITE_RESULTS_GATE_POLL_MS)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [running, view.siteId])
+        if (next.kind !== 'results_gate' && next.site?.siteId) { window.location.reload(); return }
+        if (next.kind !== 'results_gate' || next.siteId !== initial.siteId || !['running', 'ready', 'failed'].includes(next.state ?? '') ||
+          ![0, 1, 2, 3].includes(next.stage ?? -1) || !['sign_in', 'claim'].includes(next.continuation ?? '')) throw new Error()
+        setView({ ...initial, ...next } as SiteResultsGateView)
+        setDisconnected(false)
+      } catch { if (!controller.signal.aborted) setDisconnected(true) }
+      finally { if (!controller.signal.aborted) timer = setTimeout(() => void poll(), SITE_RESULTS_GATE_POLL_MS) }
+    }
+    timer = setTimeout(() => void poll(), retry ? 0 : SITE_RESULTS_GATE_POLL_MS)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [running, initial, retry])
+
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [running])
+  const elapsed = view.startedAt && now !== null ? Math.max(0, Math.floor((now - Date.parse(view.startedAt)) / 60_000)) : null
 
   const destination = `/sites/${encodeURIComponent(view.siteId)}`
   const next = encodeURIComponent(destination)
@@ -39,13 +63,13 @@ export function SiteResultsGate({ initial }: { initial: SiteResultsGateView }) {
   const title = view.state === 'ready' ? C.ready.title : view.state === 'failed' ? C.failed.title : C.running.title(view.host)
   const body = view.state === 'ready' ? C.ready.body(view.host) : view.state === 'failed' ? C.failed.body(view.host) : C.running.body
 
-  return <main className={styles.gate} aria-labelledby="results-gate-title">
+  return <div className={styles.gate} aria-labelledby="results-gate-title">
     <section className={styles.card}>
       <h1 id="results-gate-title">{title}</h1>
       <p className={styles.body}>{body}</p>
       <ol className={styles.stages} aria-label={C.running.title(view.host)}>
         {C.stages.map((label, index) => {
-          const state = !running || index < view.stage ? 'done' : index === view.stage ? 'active' : 'pending'
+          const state = view.state === 'ready' || index < view.stage ? 'done' : running && index === view.stage ? 'active' : 'pending'
           return <li key={label} data-state={state}>
             <span className={styles.mark} aria-hidden="true">
               {state === 'done' ? <Check size={14} /> : state === 'active' ? <Loader2 size={14} className={styles.spin} /> : null}
@@ -55,6 +79,13 @@ export function SiteResultsGate({ initial }: { initial: SiteResultsGateView }) {
           </li>
         })}
       </ol>
+      {running ? <div className="space-y-2 text-sm text-muted-foreground">
+        {view.queued ? <p>{C.queued}</p> : null}
+        {elapsed !== null && Number.isFinite(elapsed) ? <p>{C.elapsed(elapsed)}</p> : null}
+        {view.lastActivityAt ? <p>{C.lastActivity} <time dateTime={view.lastActivityAt}>{formatEvidenceTimestamp(view.lastActivityAt)}</time></p> : null}
+        {elapsed !== null && elapsed >= 3 ? <p>{C.slow}</p> : null}
+        {disconnected ? <div role="status"><p>{C.disconnected}</p><Button variant="outline" onClick={() => setRetry(value => value + 1)}>{C.retry}</Button></div> : null}
+      </div> : null}
       <div className={styles.actions}>
         <Button asChild size="lg">
           <Link href={primaryHref} onClick={() => trackEvent('report_signup_cta_clicked', { from: 'results_gate' })}>
@@ -62,9 +93,10 @@ export function SiteResultsGate({ initial }: { initial: SiteResultsGateView }) {
           </Link>
         </Button>
         <p className={styles.note}>{C.note}</p>
+        {running ? <Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link> : null}
         {view.continuation === 'sign_in' ? <p className={styles.signIn}>{C.signInLead}{' '}
           <Link href={`/sign-in?next=${next}` as Route}>{C.signIn}</Link></p> : null}
       </div>
     </section>
-  </main>
+  </div>
 }

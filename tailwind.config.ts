@@ -93,6 +93,8 @@ const config: Config = {
         },
         brand: {
           DEFAULT: 'hsl(var(--brand))',
+          control: 'hsl(var(--brand-control))',
+          'control-hover': 'hsl(var(--brand-control-hover))',
           foreground: 'hsl(var(--brand-foreground))',
           muted: 'hsl(var(--brand-muted))',
           border: 'hsl(var(--brand-border))',

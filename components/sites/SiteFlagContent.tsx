@@ -50,9 +50,8 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
         <ul className="mt-1 flex flex-wrap gap-x-4">{[flag.pageUrl, ...otherPaths].filter((path): path is string => Boolean(path)).map(path => <li key={path} className="break-all"><RecordedPageLink url={path}
           className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{pagePath(path)}</RecordedPageLink></li>)}</ul>
       </div> : null}
-      <details className="text-sm"><summary className="flex min-h-11 cursor-pointer items-center font-medium">{C.evidenceDetails}</summary>
-        <div className="mt-3 space-y-4">
-          {data?.capture ? <BoardDetails image={{ src: data.capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={data.capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : null}
+      <section className="space-y-4" aria-label={SITE_BOARD_COPY.flagEvidence}>
+          {data?.capture ? <BoardDetails image={{ src: data.capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={data.capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : <p className="text-xs text-muted-foreground">{C.captureMissing}</p>}
           <section className="space-y-3" aria-label={SITE_BOARD_COPY.flagEvidence}>
             <FlagEvidenceDetails observed={flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
               factsClassName="grid gap-3 text-sm sm:grid-cols-2 [&>div]:rounded-control [&>div]:bg-muted/30 [&>div]:p-4"
@@ -61,8 +60,7 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
           </section>
           {flag.performanceEvidenceSource ? <p className="text-xs leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.flagEvidence[flag.performanceEvidenceSource]}</p> : null}
           {flag.viewport ? <p className="text-muted-foreground">{flag.viewport}</p> : null}
-        </div>
-      </details>
+      </section>
     </> : failed ? <div role="status" className="space-y-3"><p>{C.flagUnavailable}</p><Button variant="outline" loading={refreshing} loadingLabel={SITE_ACTION_COPY.loading} onClick={() => void retry()}>{SITE_ACTION_COPY.retryResults}</Button></div> : <p role="status" className="text-sm text-muted-foreground">{C.loadingFlag}</p>}
   </>
 }

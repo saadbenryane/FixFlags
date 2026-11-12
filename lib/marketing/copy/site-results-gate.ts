@@ -2,7 +2,7 @@
 export const SITE_RESULTS_GATE = {
   running: {
     title: (host: string) => `Checking ${host}`,
-    body: 'We’re opening your site and trying it like a visitor. Create your free account while it runs, and your results will be waiting.',
+    body: 'Create your free account to see results as checks finish, read the evidence, and get fix instructions. The same check keeps running while you sign up.',
   },
   ready: {
     title: 'Your results are ready',
@@ -19,4 +19,11 @@ export const SITE_RESULTS_GATE = {
   signInLead: 'Already have an account?',
   note: 'Free during open beta. No credit card.',
   stageDone: 'Done', stageActive: 'In progress', stagePending: 'Waiting',
+  queued: 'Waiting for a checking slot. You can create your account while you wait.',
+  elapsed: (minutes: number) => minutes < 1 ? 'Started less than a minute ago' : `Started ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`,
+  lastActivity: 'Last recorded activity',
+  slow: 'This check is taking longer. Available results appear in your account while the remaining checks continue.',
+  disconnected: 'We couldn’t refresh the check status. The last recorded stage is shown. This does not mean your website failed.',
+  retry: 'Retry status updates',
+  sample: 'Explore the interactive sample while you wait',
 } as const
