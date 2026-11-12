@@ -98,6 +98,7 @@ export const SITE_DASHBOARD_COPY = {
   flagVerificationInconclusive: 'The latest check couldn’t establish whether this fix worked.',
   flagVerificationIncomparable: 'This run couldn’t be compared with the original check. The Flag remains unverified. Review the current check results before making more changes.',
   previousObservation: 'Previous observation',
+  previousFixInstructions: 'Previous fix instructions',
   whyItMatters: 'Why it matters',
   fixAll: 'Copy all fixes',
   fixCategory: 'Copy these fixes',

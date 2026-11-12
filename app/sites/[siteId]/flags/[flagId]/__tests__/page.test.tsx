@@ -269,6 +269,20 @@ describe('Flag verification attempts', () => {
     expect(repairCalls.every(([url]) => url === `/api/sites/site-1/flags/${reference}/fix`)).toBe(true)
   })
 
+  it('leads an unverified Flag with recorded evidence instead of previous repair instructions', async () => {
+    const detail = await mocks.loadSiteBoardFlag()
+    mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag, status: 'UNVERIFIED' } })
+    render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
+    const evidence = screen.getByRole('heading', { name: SITE_BOARD_COPY.flagEvidence })
+    const summary = screen.getByText(C.previousFixInstructions)
+    expect(evidence.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    expect(screen.queryByRole('heading', { name: SITE_BOARD_COPY.fixAndVerify })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt })).not.toBeVisible()
+    fireEvent.click(summary)
+    expect(screen.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt })).toBeVisible()
+  })
+
   it('does not call an unproven recovery recovered when the completed audit is still on file', async () => {
     vi.mocked(prisma.audit.findFirst).mockResolvedValue({
       id: 'audit-recovery',
