@@ -12,3 +12,7 @@
 .card[data-inline] .heading { flex: none; }
 .card[data-inline] .heading svg { margin-left: 4px; }
 .card[data-inline] .tools { flex: 1; width: auto; }
+
+@media (max-width: 639px) {
+  .card[data-inline] .tools { display: none; }
+}
