@@ -16,6 +16,7 @@ export const SITE_DASHBOARD_COPY = {
   homepage: 'Homepage',
   topProblem: {
     label: 'Fix this first',
+    reviewLabel: 'Review this first',
     page: (path: string) => path === '/' ? 'On your homepage' : `On ${path}`,
     view: 'View Flag',
     builderGuide: (tool: string) => `Using FixFlags with ${tool}`,
