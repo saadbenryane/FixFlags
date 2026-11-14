@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteCapability } from '@/lib/sites/request-access'
 import { InvalidUptimeCursorError, loadUptimeHistory } from '@/lib/uptime/queries'
 import { uptimeCursorSchema, uptimeWindowSchema } from '@/lib/uptime/contracts'
 import { apiError, handleRouteError } from '@/lib/api/errors'
@@ -19,7 +19,7 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
 
 async function readHistory(request: Request, context: { params: Promise<{ siteId: string }> }) {
   const { siteId } = await context.params
-  const access = await requireSiteOwner(siteId)
+  const access = await requireSiteCapability(siteId, 'read_results')
   if (!access.ok) return apiError(access.message, access.status)
   const query = new URL(request.url).searchParams
   const window = uptimeWindowSchema.safeParse(query.get('window') ?? '24h')

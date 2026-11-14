@@ -18,7 +18,7 @@ import { LazySiteChat } from './LazySiteChat'
 import { SiteMonitoringMenu } from './SiteMonitoringMenu'
 import { SiteResourceBoundary } from './SiteResourceBoundary'
 import { nextCheckLabel } from '@/lib/sites/monitoring-schedule'
-import { siteContinuationHref, type SiteViewerActions } from '@/lib/sites/viewer-actions'
+import { siteContinuationHref, siteViewerManages, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { BRAND } from '@/lib/marketing/copy/brand'
 import { ReportAuthGateProvider, useReportAuthGate } from '@/components/auth/ReportAuthGate'
@@ -79,7 +79,9 @@ function SiteShellContent({
   useSiteNavigationContinuity(siteId)
   const signedIn = Boolean(user)
   const ownsSite = actions.ownership === 'owner'
-  const showSettings = true
+  // Team members work on the Site; settings and Site questions stay with its owner.
+  const managesSite = siteViewerManages(actions)
+  const showSettings = managesSite || !ownsSite
   const navigationHref = (route: SiteRoute) => route === 'settings' && !ownsSite
     ? siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings`) as Route
     : routeHref(siteId, route)
@@ -108,8 +110,8 @@ function SiteShellContent({
       <ReportMobileNav showAdmin={user?.isAdmin} />
     </>} mobileNavigation={<SiteWorkspaceNavigation activeRoute={activeRoute} label="Mobile Site" showSettings={showSettings} foldIntegrations mobile className={cn(customerMobileBarClass, 'md:hidden')}
       renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />}
-    overlay={<LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${ownsSite}`} siteId={siteId}
-      host={host} ownsSite={ownsSite} ownerId={ownsSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />}>
+    overlay={<LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${managesSite}`} siteId={siteId}
+      host={host} ownsSite={managesSite} ownerId={managesSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />}>
         <SiteWorkspaceHeader identity={<>
         {canvasTitle == null ? <h1 tabIndex={-1} className={styles.siteTitle}><Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link></h1>
           : <Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link>}
@@ -121,7 +123,7 @@ function SiteShellContent({
             state={watch.state === 'watching' ? 'healthy' : watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : 'unknown'}
             nextCheck={now => nextCheckLabel(watch.nextRunAt, now)}
             manageLabel={ownsSite ? undefined : SITE_ACTION_COPY.access.monitoring}
-            manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} />{headerAction}
+            manageHref={managesSite ? `/sites/${siteId}/settings#watch` as Route : ownsSite ? undefined : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} />{headerAction}
           </>} />
         {statusMessage ? <p role="status" className="text-sm">{statusMessage}</p> : null}
         {children}

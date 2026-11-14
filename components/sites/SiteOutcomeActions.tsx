@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { siteViewerManages } from '@/lib/sites/viewer-actions'
 import type { SiteOutcomeView } from '@/lib/sites/outcomes'
 import type { SiteHomeView } from '@/lib/sites/site-home'
 import { useSiteDetailRefresh } from '@/hooks/useSiteDetailRefresh'
@@ -65,11 +66,11 @@ export function SiteOutcomeActions({ siteId, initial, initialView }: { siteId: s
       onRefresh={refresh} onAccepted={() => setAccepted(previous => ({ source,
         enabled: previous?.source === source ? previous.enabled : enabled, verificationQueued: true }))} /> : <SiteActionContinuation availability={view.actions.check}
       destination={`/sites/${siteId}/outcomes/${outcome.id}`} action="check" label={SITE_ACTION_COPY.outcome.verify} />}
-    {view.actions.ownership === 'owner' ? <OutcomeEnabledControl siteId={siteId} outcomeId={outcome.id}
+    {siteViewerManages(view.actions) ? <OutcomeEnabledControl siteId={siteId} outcomeId={outcome.id}
       enabled={enabled} running={running} onRefresh={refresh} onAccepted={receipt => setAccepted(previous => ({ ...receipt, source,
         // Pausing future checks does not cancel an accepted verification.
         verificationQueued: receipt.verificationQueued || Boolean(previous?.source === source && previous.verificationQueued) }))} /> : null}
-    {view.actions.ownership === 'owner' ? <OutcomeNameControl siteId={siteId} outcomeId={outcome.id} name={outcome.name} onRefresh={refresh} /> : null}
-    {view.actions.ownership === 'owner' ? <OutcomeConfirmControl siteId={siteId} outcome={outcome} onRefresh={refresh} /> : null}
+    {siteViewerManages(view.actions) ? <OutcomeNameControl siteId={siteId} outcomeId={outcome.id} name={outcome.name} onRefresh={refresh} /> : null}
+    {siteViewerManages(view.actions) ? <OutcomeConfirmControl siteId={siteId} outcome={outcome} onRefresh={refresh} /> : null}
   </>
 }

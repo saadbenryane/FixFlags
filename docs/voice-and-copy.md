@@ -62,6 +62,7 @@ When the user supplies exact wording, use that wording. Do not paraphrase it or 
 | Monitoring | Scheduled independent execution. |
 | Coverage | What was evaluated, when, and with what limits. |
 | Check | A technical evidence producer, usually internal rather than a customer object. |
+| Team | The people who work on one owner's Sites. Roles are Owner, Admin and Member. Exact strings live in `lib/marketing/copy/teams.ts`. |
 
 Public copy uses one vocabulary: Site, Check, Flag, Fix instructions, Recheck, Verified, Watch. "Fix instructions" is the only public name for the handoff text (never "fix prompt"). The primary action is "Check your website". Retire Audit, Review, Analyze, Finding and Outcome from public marketing copy; Outcome remains an in-product term where the Site owns it.
 

@@ -8,7 +8,7 @@ import { UPTIME_COPY } from '@/lib/marketing/copy/uptime'
 import { CheckResultSelectionChanged, RESULT_SELECTION_CHANGED } from '@/lib/sites/check-result-contract'
 
 const stubs = vi.hoisted(() => ({ sites: vi.fn(), site: vi.fn(), outcomes: vi.fn(), latest: vi.fn(), results: vi.fn(), summary: vi.fn(), history: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { project: { findMany: stubs.sites } } }))
+vi.mock('@/lib/db', () => ({ prisma: { project: { findMany: stubs.sites }, teamMembership: { findMany: async () => [] } } }))
 vi.mock('@/lib/sites/ensure-site', () => ({ loadSiteRecord: stubs.site }))
 vi.mock('@/lib/sites/outcomes', () => ({ loadSiteOutcomeDetails: stubs.outcomes }))
 vi.mock('@/lib/sites/application/site-execution', async importOriginal => ({
@@ -48,7 +48,7 @@ it('includes automatic uptime for every listed owned Site without per-Site histo
   const result = await call(MCP_TOOLS.listSites.name, {})
   expect(result.structuredContent.sites).toEqual([{ siteId: project.id, name: project.name, host: project.canonicalHost,
     outcomeCount: 0, watching: true, uptime: projectUptimeStatus(project, monitor, now) }])
-  expect(stubs.sites).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'owner', deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } } }))
+  expect(stubs.sites).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: { in: ['owner'] }, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } } }))
   expect(stubs.summary).not.toHaveBeenCalled(); expect(stubs.history).not.toHaveBeenCalled()
 })
 

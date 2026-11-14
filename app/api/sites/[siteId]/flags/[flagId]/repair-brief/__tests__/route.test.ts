@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto'
 import { MAX_REPAIR_BRIEF_BYTES } from '@/lib/sites/repair-budgets'
 
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), key: vi.fn(), site: vi.fn(), flag: vi.fn(), evidence: vi.fn() }))
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.owner }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.owner }))
 vi.mock('@/lib/mcp/tools', () => ({ validateApiKey: mocks.key }))
+vi.mock('@/lib/teams/access', () => ({ resolveTeamSiteGrant: async () => null }))
 vi.mock('@/lib/sites/ensure-site', () => ({ loadSiteRecord: mocks.site }))
 vi.mock('@/lib/sites/flags', async () => ({ loadSiteRepairBriefPage: async (site: { siteId: string }, id: string, appUrl: string, offset: number, expected?: string) => {
   const flag = await mocks.flag(site, id)

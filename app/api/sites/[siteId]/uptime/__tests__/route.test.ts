@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), history: vi.fn() }))
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.owner }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.owner }))
 vi.mock('@/lib/uptime/queries', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/uptime/queries')>(), loadUptimeHistory: mocks.history }))
 import { GET } from '../route'
 import { InvalidUptimeCursorError } from '@/lib/uptime/queries'

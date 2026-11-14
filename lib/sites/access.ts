@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { loadSiteRecord } from '@/lib/sites/ensure-site'
 import type { SiteRecord } from '@/lib/sites/types'
+import { resolveTeamSiteGrant, type TeamSiteGrant } from '@/lib/teams/access'
 
 export type SiteViewer = {
   userId?: string | null
@@ -11,12 +12,15 @@ export type SiteViewer = {
 }
 
 export type SiteAccessDecision =
-  | { ok: true; site: SiteRecord; role: 'owner' | 'provisional_session'; authenticated?: boolean }
+  | { ok: true; site: SiteRecord; role: 'owner' | 'provisional_session'; authenticated?: boolean; team?: undefined }
+  /** A team member working on a Site owned by the team's owner. See lib/teams/permissions.ts. */
+  | { ok: true; site: SiteRecord; role: 'member'; authenticated: true; team: TeamSiteGrant }
   | { ok: false; reason: 'not_found' | 'denied' }
 
 /**
  * Private customer Site access. Knowledge of an id is not enough.
- * Owned Sites: owner only. Provisional Sites: matching session key or cookie-claimed primary audit.
+ * Owned Sites: the owner, or an active member of the owner's team (bounded by
+ * siteRoleAllows). Provisional Sites: matching session key or cookie-claimed primary audit.
  */
 export async function resolveSiteAccess(
   siteId: string,
@@ -29,6 +33,8 @@ export async function resolveSiteAccess(
     if (viewer.userId && site.userId && viewer.userId === site.userId) {
       return { ok: true, site, role: 'owner', authenticated: true }
     }
+    const team = viewer.userId && site.userId ? await resolveTeamSiteGrant(viewer.userId, site.userId) : null
+    if (team) return { ok: true, site, role: 'member', authenticated: true, team }
     return { ok: false, reason: 'denied' }
   }
 

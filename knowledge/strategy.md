@@ -25,6 +25,8 @@ Paid plans deepen how much responsibility FixFlags takes: checking frequency, pa
 
 One website check is one bounded run of the available FixFlags suite across configured coverage. Do not describe it as only browser verification, a charge for each internal check, or unrestricted crawling of every page. Custom scheduling changes when checks run, not their monthly allowance. Thirty checks is an allowance, not a promise of a check every day in every calendar month.
 
+Team access (shared work on an owner's Sites) exists in code and is not tied to `Plan.TEAM`, which remains a legacy billing tier. Whether collaboration seats become part of paid packaging is an open decision; do not describe Teams as a paid feature.
+
 Studio additionally proposes checks after published website changes through a supported repository or deployment integration. These triggers use the same 90-check allowance and require an explicit integration setup. A repository push alone does not establish that the live website changed. This automation remains planned and must not be presented as shipped.
 
 During open beta, all supported features, custom schedules, and unrestricted commercial usage remain available on one website. New paid access stays on the waitlist. The explicit beta policy keeps checkout closed even if old paid-opening flags are set. Stored subscriber prices and allowances remain independent of the promotion. A waitlist entry records interest and does not add a website, start a subscription, or charge the user.

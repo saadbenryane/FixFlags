@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiError, handleRouteError } from '@/lib/api/errors'
 import { loadSiteOutcomeDetail, setSiteOutcomeEnabled } from '@/lib/sites/outcomes'
-import { requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteCapability, requireSiteOwner } from '@/lib/sites/request-access'
 import { requestOutcomeRun } from '@/lib/sites/application/run-requests'
 
 const patchSchema = z.object({ enabled: z.boolean() }).strict()
@@ -11,7 +11,7 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
   try {
     const { siteId, outcomeId } = await context.params
     // Results require the account that owns the Site.
-    const access = await requireSiteOwner(siteId)
+    const access = await requireSiteCapability(siteId, 'read_results')
     if (!access.ok) return apiError(access.message, access.status)
     const outcome = await loadSiteOutcomeDetail(access.decision.site, outcomeId)
     if (!outcome) return apiError('Outcome not found', 404)

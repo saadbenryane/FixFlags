@@ -23,7 +23,7 @@ export default async function SiteDashboardPage({
   const resolvedId = access.decision.site.siteId
   // Results belong to an account. The visitor who started the check watches
   // it run, then signs up; the claim keeps the same Site and evidence.
-  if (access.decision.role !== 'owner') {
+  if (access.decision.role === 'provisional_session') {
     const gate = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
     return <AuditShell session={null}><SiteResultsGate initial={gate} /></AuditShell>
   }
@@ -31,6 +31,7 @@ export default async function SiteDashboardPage({
   if (view === 'monitoring') redirect(`/sites/${resolvedId}?view=timeline#timeline`)
   const home = await loadSiteHome(resolvedId, {
     ownerEvidence: true,
+    viewerRole: access.decision.role,
     viewerAuthenticated: access.decision.authenticated,
     site: access.decision.site,
   })

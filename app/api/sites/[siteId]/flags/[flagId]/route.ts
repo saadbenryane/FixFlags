@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { apiError, handleRouteError } from '@/lib/api/errors'
-import { requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteCapability } from '@/lib/sites/request-access'
 import { loadSiteBoardFlag } from '@/lib/sites/application/queries'
 import { loadSiteFlagVerification } from '@/lib/sites/application/flag-verification-state'
 import { viewerRepairGuidance } from '@/lib/sites/viewer-projection'
@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
   try {
     const { siteId, flagId } = await context.params
     // Results require the account that owns the Site.
-    const access = await requireSiteOwner(siteId)
+    const access = await requireSiteCapability(siteId, 'read_results')
     if (!access.ok) return apiError(access.message, access.status)
     const verificationAuditId = new URL(request.url).searchParams.get('verification')
     if (verificationAuditId !== null) {

@@ -26,11 +26,24 @@ import { repairBriefSchema, repairBriefDeliverySchema, repairContextHashSchema, 
 import { deliverSiteRepairBrief } from '@/lib/sites/repair-delivery'
 import { MAX_REPAIR_BRIEF_BYTES } from '@/lib/sites/repair-budgets'
 import { loadSiteRepairEvidence } from '@/lib/sites/application/repair-evidence'
+import { actorScopedIdempotencyKey, resolveTeamSiteGrant, siteOwnerIdsForViewer } from '@/lib/teams/access'
+import { siteRoleAllows, type SiteCapability } from '@/lib/teams/permissions'
+
+/**
+ * The developer key acts for its own account: the Site owner, or an active
+ * member of the owner's team limited to the member Site capabilities. Member
+ * work runs under the owner's authority, so `actingUserId` is the Site owner.
+ */
+async function workableSite(userId: string, siteId: string, capability: SiteCapability) {
+  const site = await loadSiteRecord(siteId)
+  if (!site?.projectId || !site.userId) throw new SiteNotFound()
+  if (site.userId === userId) return { site: ownedSiteContext(site, userId).site, actingUserId: userId }
+  if (!siteRoleAllows('member', capability) || !await resolveTeamSiteGrant(userId, site.userId)) throw new SiteNotFound()
+  return { site: ownedSiteContext(site, site.userId).site, actingUserId: site.userId }
+}
 
 async function ownedSite(userId: string, siteId: string) {
-  const site = await loadSiteRecord(siteId)
-  if (!site) throw new SiteNotFound()
-  return ownedSiteContext(site, userId).site
+  return (await workableSite(userId, siteId, 'read_results')).site
 }
 
 function toolAnnotations(tool: { title: string; readOnly: boolean }) {
@@ -54,7 +67,8 @@ export function registerSiteOutcomeTools(server: McpServer, user: User) {
     async () => {
       try {
         const sites = await prisma.project.findMany({
-          where: { userId: user.id, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+          // The account's own Sites, then Sites shared with it through a team.
+          where: { userId: { in: await siteOwnerIdsForViewer(user.id) }, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
           orderBy: { updatedAt: 'desc' },
           select: {
             ...uptimeStatusProjectSelect,
@@ -147,17 +161,17 @@ export function registerSiteOutcomeTools(server: McpServer, user: User) {
     },
     async ({ siteId, scope, area, outcomeIds, idempotencyKey, commit, deployment, affectedArea }) => {
       try {
-        const site = await ownedSite(user.id, siteId)
+        const { site, actingUserId } = await workableSite(user.id, siteId, 'run_checks')
         const selected = scope !== 'outcomes' ? [] : outcomeIds?.length ? outcomeIds : (await listSiteOutcomes(site))
           .filter((outcome) => outcome.enabled && outcome.criticality !== 'INFORMATIONAL' && outcome.bindings.some((binding) => binding.required))
           .map((outcome) => outcome.id)
         const run = await requestSiteRun({
           projectId: site.projectId!,
           outcomeIds: selected,
-          userId: user.id,
+          userId: actingUserId,
           source: 'MCP',
           scope: scope === 'site' ? 'SITE' : scope === 'category' ? 'CATEGORY' : 'OUTCOMES', categoryArea: area,
-          idempotencyKey,
+          idempotencyKey: actorScopedIdempotencyKey(user.id, actingUserId, idempotencyKey)!,
           context: { commit, deployment, affectedArea },
         })
         return mcpStructuredResult({
@@ -183,7 +197,9 @@ export function registerSiteOutcomeTools(server: McpServer, user: User) {
     },
     async ({ runId }) => {
       try {
-        const run = await getOwnedRun(user.id, runId)
+        const owner = await prisma.runRequest.findUnique({ where: { id: runId }, select: { projectId: true, project: { select: { userId: true } } } })
+        const ownerId = owner && (owner.project.userId === user.id || await resolveTeamSiteGrant(user.id, owner.project.userId)) ? owner.project.userId : null
+        const run = ownerId && owner ? await getOwnedRun(ownerId, runId, owner.projectId) : null
         if (!run) throw new Error('Run not found')
         return mcpStructuredResult(run)
       } catch (error) {
@@ -298,12 +314,12 @@ export function registerSiteOutcomeTools(server: McpServer, user: User) {
     },
     async ({ siteId, flagId, idempotencyKey, changeSummary, commit, deployment, expectedContextHash }) => {
       try {
-        const site = await ownedSite(user.id, siteId)
+        const { site, actingUserId } = await workableSite(user.id, siteId, 'verify_fixes')
         const attempt = await recordSiteFlagFix({
           siteId: site.siteId,
           flagId,
-          userId: user.id,
-          idempotencyKey,
+          userId: actingUserId,
+          idempotencyKey: actorScopedIdempotencyKey(user.id, actingUserId, idempotencyKey)!,
           changeSummary,
           commitReference: commit,
           deploymentReference: deployment,
@@ -342,14 +358,14 @@ export function registerSiteOutcomeTools(server: McpServer, user: User) {
     },
     async ({ siteId, flagId, attemptId, idempotencyKey }) => {
       try {
-        const site = await ownedSite(user.id, siteId)
+        const { site, actingUserId } = await workableSite(user.id, siteId, 'verify_fixes')
         const result = await executeSiteCommand({
           type: 'VERIFY_FLAG',
           siteId: site.siteId,
-          userId: user.id,
+          userId: actingUserId,
           flagId,
           attemptId,
-          idempotencyKey,
+          idempotencyKey: actorScopedIdempotencyKey(user.id, actingUserId, idempotencyKey),
           source: 'MCP',
         })
         if (!result.ok) throw new Error(result.error)

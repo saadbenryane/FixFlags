@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET } from '../route'
 const mocks = vi.hoisted(() => ({ access: vi.fn(), flag: vi.fn(), verification: vi.fn() }))
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.access }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.access }))
 vi.mock('@/lib/sites/application/queries', () => ({ loadSiteBoardFlag: mocks.flag }))
 vi.mock('@/lib/sites/application/flag-verification-state', () => ({ loadSiteFlagVerification: mocks.verification }))
 const context = { params: Promise.resolve({ siteId: 'visitor', flagId: 'flag-1' }) }
 beforeEach(() => {
   vi.clearAllMocks()
-  // requireSiteOwner refuses the visitor who started the check until signup.
+  // requireSiteCapability refuses the visitor who started the check until signup.
   mocks.access.mockResolvedValue({ ok: false, status: 401, message: 'Sign in required' })
   mocks.flag.mockResolvedValue({ site: { userId: 'private-user' }, flag: {
     id: 'flag-1', sourceAuditId: 'audit', problem: 'Problem', evidence: 'Observation', evidenceMissing: false,

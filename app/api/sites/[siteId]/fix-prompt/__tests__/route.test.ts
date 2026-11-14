@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '../route'
 const mocks = vi.hoisted(() => ({ access: vi.fn(), bundle: vi.fn(), file: vi.fn() }))
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.access }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.access }))
 vi.mock('@/lib/sites/application/fix-bundle', () => ({ loadSiteFixBundle: mocks.bundle }))
 vi.mock('@/lib/sites/application/repair-file', async original => ({ ...await original<typeof import('@/lib/sites/application/repair-file')>(), prepareSiteRepairFile: mocks.file }))
 const context = { params: Promise.resolve({ siteId: 'visitor-link' }) }

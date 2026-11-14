@@ -14,6 +14,8 @@ import { EmailPreferences } from '@/components/settings/EmailPreferences'
 import { DEFAULT_NOTIFICATION_PREFERENCES, readNotificationPreferences, summaryCadence } from '@/lib/notifications/preferences'
 import { loadEmailDeliveryHistory, notificationRecipientAllowed } from '@/lib/email/delivery-events'
 import { monitored } from '@/lib/notifications/contracts'
+import { TeamSettings } from '@/components/settings/TeamSettings'
+import { loadTeamSettings } from '@/lib/teams/service'
 
 export default async function SettingsPage() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -37,7 +39,8 @@ export default async function SettingsPage() {
   })
 
   if (!user) notFound()
-  const [history, recipientAllowed] = await Promise.all([loadEmailDeliveryHistory(session.user.id), notificationRecipientAllowed(user.email)])
+  const [history, recipientAllowed, team] = await Promise.all([loadEmailDeliveryHistory(session.user.id),
+    notificationRecipientAllowed(user.email), loadTeamSettings(session.user.id)])
 
   const settingsCopy = AUTH.settings
 
@@ -86,6 +89,8 @@ export default async function SettingsPage() {
         nextSendAt={user.notificationPreference?.nextSendAt?.toISOString() ?? null} email={user.email}
         emailVerified={user.emailVerified} hasMonitoredSites={user.projects.length > 0}
         followCadence={summaryCadence(DEFAULT_NOTIFICATION_PREFERENCES, user.projects)} history={history} blocked={!recipientAllowed} />
+
+      <TeamSettings key={`team:${session.user.id}`} viewerId={session.user.id} initial={team} />
 
       <Card variant="subtle" className="border-destructive/30">
         <CardHeader><CardTitle as="h2" className="text-base">{settingsCopy.danger.title}</CardTitle><CardDescription>{settingsCopy.danger.description}</CardDescription></CardHeader>

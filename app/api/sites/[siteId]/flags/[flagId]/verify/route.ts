@@ -5,6 +5,8 @@ import { headers } from 'next/headers'
 import { executeSiteCommand } from '@/lib/sites/application/commands'
 import { loadSiteBoardFlag } from '@/lib/sites/application/queries'
 import { requireSiteAccess } from '@/lib/sites/request-access'
+import { siteCapabilityGrant } from '@/lib/teams/permissions'
+import { actorScopedIdempotencyKey } from '@/lib/teams/access'
 import { handleRouteError, apiError } from '@/lib/api/errors'
 
 const bodySchema = z.object({
@@ -25,16 +27,16 @@ export async function POST(
     }
 
     const { siteId, flagId } = await context.params
-    const access = await requireSiteAccess(siteId)
-    if (!access.ok) return apiError(access.message, access.status)
-
-    const resolvedId = access.decision.site.siteId
-    if (access.decision.role !== 'owner') {
+    const resolved = await requireSiteAccess(siteId)
+    if (!resolved.ok) return apiError(resolved.message, resolved.status)
+    const access = siteCapabilityGrant(resolved.decision, 'verify_fixes', session.user.id)
+    if (!access.ok) {
       return NextResponse.json(
         { error: 'Claim this Site before verifying a fix.', signup: true },
         { status: 401 }
       )
     }
+    const resolvedId = resolved.decision.site.siteId
 
     const detail = await loadSiteBoardFlag(resolvedId, flagId)
     if (!detail) return apiError('Flag not found', 404)
@@ -49,9 +51,10 @@ export async function POST(
     const result = await executeSiteCommand({
       type: 'VERIFY_FLAG',
       siteId: resolvedId,
-      userId: session.user.id,
+      // Team members verify through the Site owner's allowance and execution authority.
+      userId: access.actingUserId,
       flagId,
-      idempotencyKey: req.headers.get('Idempotency-Key')?.trim() || undefined,
+      idempotencyKey: actorScopedIdempotencyKey(access.actorUserId, access.actingUserId, req.headers.get('Idempotency-Key')?.trim() || undefined),
       source: 'WEB',
       ...(parsed.data.changeSummary ? { changeSummary: parsed.data.changeSummary } : {}),
     })

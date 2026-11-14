@@ -109,6 +109,10 @@ export async function deleteUserProductData(userId: string): Promise<void> {
         ],
       },
     }),
+    // Team invitations name the erased address; owned teams and memberships go with the account.
+    ...(user?.email ? [prisma.teamInvitation.deleteMany({ where: { email: user.email.trim().toLowerCase() } })] : []),
+    prisma.teamMembership.deleteMany({ where: { userId } }),
+    prisma.team.deleteMany({ where: { ownerUserId: userId } }),
     prisma.auditFeedback.deleteMany({ where: { userId } }),
     prisma.flagFeedback.deleteMany({ where: { userId } }),
     prisma.lead.updateMany({ where: { linkedUserId: userId }, data: { notes: null } }),

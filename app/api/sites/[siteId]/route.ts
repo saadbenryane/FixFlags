@@ -32,9 +32,9 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
       hostname: new URL(access.decision.site.url).hostname.replace(/^www\./, '') }))
     return NextResponse.json(identity)
   }
-  // A non-owner sees where the check is, never what it found.
-  if (access.decision.role !== 'owner') return NextResponse.json(await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated)))
-  const home = await loadSiteHome(access.decision.site.siteId, { ownerEvidence: true, viewerAuthenticated: access.decision.authenticated, site: access.decision.site,
+  // A provisional visitor sees where the check is, never what it found.
+  if (access.decision.role === 'provisional_session') return NextResponse.json(await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated)))
+  const home = await loadSiteHome(access.decision.site.siteId, { ownerEvidence: true, viewerRole: access.decision.role, viewerAuthenticated: access.decision.authenticated, site: access.decision.site,
     readScope: scope === 'settings' ? 'settings' : 'overview' })
   return home ? NextResponse.json(home) : apiError(SITE_ERRORS.notFound, 404)
 }

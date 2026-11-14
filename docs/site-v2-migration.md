@@ -53,6 +53,12 @@ Keep old report URLs, public-safe evidence and existing APIs working as compatib
 
 Old review rubric/check IDs can remain internal compatibility fields. They neither dictate customer navigation nor limit new coverage. Old tests for old routes remain meaningful until those routes retire. Add new behavior tests for the Site; do not rewrite expectations to hide a broken migration.
 
+## Teams
+
+**Implemented 2026-11-14, not yet publicly claimed.** Shared work on Sites uses a Team anchored to one owner account, added by the additive `20261114120000_team_workspaces` migration (`teams`, `team_memberships`, `team_invitations`). Existing `Project` rows, unique constraints and ownership are unchanged: every Site the owner account owns belongs to its Team, and `Project.userId` stays the single Site authority. This avoids a Site-to-organization backfill, a second ownership truth and a rewrite of the owner-fenced execution, credential and notification invariants.
+
+Consequences: a person can own their own Sites and belong to several Teams; Websites lists both. A Site moves between Teams only through the existing ownership transfer. Members work under the owner's authority with the bounded capabilities in `lib/teams/permissions.ts` ([SECURITY.md](../SECURITY.md#team-access-invariants)). Not yet built: Sites owned by a Team independent of any person, transferring Team ownership, per-member attribution on runs and fixes, member notification preferences, and plan packaging. `Plan.TEAM` remains a billing tier only; Team access is not gated by plan.
+
 ## Billing and monitoring
 
 The current monthly review model and Studio scheduling are baseline behavior, not the v2 business model. Phase 4 must define sustainable free watch and paid responsibilities with measured execution cost. Preserve plan infrastructure and historical usage; specify how legacy balances/limits map before enabling the new model. No silent downgrade, retroactive charge or invented quota.

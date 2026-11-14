@@ -1,6 +1,7 @@
 import { repairGuidanceState, type RepairGuidanceInput, type RepairGuidanceState } from '@/lib/improvements/repair-guidance'
 import type { SiteHomeView } from './site-home'
 import { readSiteHomeView } from './site-view-contract'
+import { siteViewerManages } from './viewer-actions'
 
 /** Reading a scan does not grant access to its owner-only repair instructions. */
 export function viewerRepairGuidance(flag: RepairGuidanceInput & { repairGuidance?: RepairGuidanceState }, owner: boolean) {
@@ -13,10 +14,11 @@ export function viewerRepairGuidance(flag: RepairGuidanceInput & { repairGuidanc
 /** Both the initial render and refresh publish the same allowlisted wire model. */
 export function projectSiteHomeForViewer(view: SiteHomeView): SiteHomeView {
   const owner = view.actions.ownership === 'owner'
+  const manages = siteViewerManages(view.actions)
   const flags = (items: SiteHomeView['flags']) => items.map(flag => ({ ...flag,
     ...(!owner ? { repairDefinition: null, repairEvidenceRevision: undefined } : {}), ...viewerRepairGuidance(flag, owner) }))
   return readSiteHomeView({ ...view,
-    settings: { ...view.settings, github: owner ? view.settings.github : undefined },
+    settings: { ...view.settings, github: manages ? view.settings.github : undefined },
     flags: flags(view.flags), recommendations: flags(view.recommendations), resolvedFlags: flags(view.resolvedFlags),
     cards: view.cards.map(card => ({ ...card, flagChips: card.flagChips.map(chip => {
       if (owner) return chip
