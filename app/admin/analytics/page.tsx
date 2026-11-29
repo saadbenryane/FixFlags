@@ -57,7 +57,7 @@ const WATCH_GATE_LABELS = {
   economics: 'Daily-care economics',
 } as const
 
-const COST_ROWS = [['Anonymous first check', 'anonymousFirstCheck'], ['Owned check', 'ownedCheck'], ['Per active Site', 'perActiveSite']] as const
+const COST_ROWS = [['Unclaimed first check', 'anonymousFirstCheck'], ['Owned check', 'ownedCheck'], ['Per Site with owned checks', 'perActiveSite']] as const
 
 const usd = (value: number | null) => (value === null ? 'N/A' : '$' + value.toFixed(3))
 
@@ -326,17 +326,19 @@ export default async function AdminAnalyticsPage() {
         </div>
       </section>
       <section className="space-y-4" aria-labelledby="check-cost-heading">
-        <SectionTitle id="check-cost-heading">Measured cost (last 30 days)</SectionTitle>
+        <SectionTitle id="check-cost-heading">Estimated check cost (last 30 days)</SectionTitle>
         <p className="max-w-4xl text-sm text-muted-foreground">
-          Recorded run costs for completed checks. Runs without a recorded cost are counted as
-          missing, never as free. Use these before raising anonymous check depth or setting prices.
+          Configured estimates for completed and failed checks created in this window, grouped by current ownership.
+          Missing or legacy estimates count as unpriced. Hosting, storage and support still need separate reconciliation.
         </p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {checkCosts ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {COST_ROWS.map(([label, key]) => (
             <MetricCard key={label} label={label} value={costValue(checkCosts[key])} variant="subtle"
               detail={<span className="text-xs text-muted-foreground">{costDetail(checkCosts[key])}</span>} />
           ))}
-        </div>
+        </div> : <p className="text-sm text-muted-foreground">
+          Cost estimates are unavailable because this window exceeds the report’s run limit.
+        </p>}
       </section>
       <section className="space-y-4">
         <SectionTitle>Watch launch evidence</SectionTitle>

@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { distribution, summarizeCheckCosts } from '../check-cost'
+import { describe, expect, it, vi } from 'vitest'
+import { distribution, loadCheckCostSummary, summarizeCheckCosts } from '../check-cost'
+
+const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }))
+vi.mock('@/lib/db', () => ({ prisma: { audit: { findMany } } }))
 
 describe('check cost summary', () => {
   it('reports median and p90 over measured runs and counts unmeasured runs as missing', () => {
@@ -21,5 +24,28 @@ describe('check cost summary', () => {
     expect(summary.ownedCheck).toMatchObject({ count: 5, missing: 1 })
     expect(summary.perActiveSite).toMatchObject({ count: 2, missing: 1, medianUsd: 0.5 })
     expect(summary.windowDays).toBe(30)
+  })
+
+  it('includes failed terminal runs and leaves estimates with a legacy basis unpriced', async () => {
+    const since = new Date('2026-10-24')
+    findMany.mockResolvedValueOnce([
+      { userId: 'u1', parentId: null, projectId: 'p1', runCost: { estimatedCostUsd: '0.20', pricingBasis: 'CONFIGURED_ESTIMATE' } },
+      { userId: 'u1', parentId: null, projectId: 'p1', runCost: { estimatedCostUsd: '0.01', pricingBasis: 'LEGACY_ESTIMATE' } },
+    ])
+
+    const summary = await loadCheckCostSummary(since, 30)
+
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { createdAt: { gte: since }, status: { in: ['COMPLETED', 'FAILED'] } },
+    }))
+    expect(summary?.ownedCheck).toMatchObject({ count: 2, missing: 1, medianUsd: 0.2 })
+    expect(summary?.perActiveSite).toMatchObject({ count: 1, missing: 1, medianUsd: null })
+  })
+
+  it('withholds distributions when the window exceeds the query budget', async () => {
+    findMany.mockResolvedValueOnce(Array.from({ length: 20_001 }))
+
+    await expect(loadCheckCostSummary(new Date('2026-10-24'), 30)).resolves.toBeNull()
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 20_001 }))
   })
 })

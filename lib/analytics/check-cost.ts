@@ -1,11 +1,13 @@
 import { prisma } from '@/lib/db'
 
 /**
- * Measured cost per check and per active Site over a window, from recorded run costs.
- * Runs without a recorded cost are counted as missing, never as free.
+ * Configured estimates for terminal runs started within the window.
+ * Unknown and legacy costs stay unpriced.
  */
 export type CostDistribution = { count: number; missing: number; medianUsd: number | null; p90Usd: number | null; totalUsd: number }
 export type CheckCostSummary = { anonymousFirstCheck: CostDistribution; ownedCheck: CostDistribution; perActiveSite: CostDistribution; windowDays: number }
+
+const MAX_COST_RUNS = 20_000
 
 type CostRow = { userId: string | null; parentId: string | null; projectId: string | null; costUsd: number | null }
 
@@ -42,14 +44,18 @@ export function summarizeCheckCosts(rows: readonly CostRow[], windowDays: number
   }
 }
 
-export async function loadCheckCostSummary(since: Date, windowDays: number): Promise<CheckCostSummary> {
+export async function loadCheckCostSummary(since: Date, windowDays: number): Promise<CheckCostSummary | null> {
   const audits = await prisma.audit.findMany({
-    where: { createdAt: { gte: since }, status: 'COMPLETED' },
-    select: { userId: true, parentId: true, projectId: true, runCost: { select: { estimatedCostUsd: true } } },
-    take: 20_000,
+    where: { createdAt: { gte: since }, status: { in: ['COMPLETED', 'FAILED'] } },
+    select: { userId: true, parentId: true, projectId: true, runCost: { select: { estimatedCostUsd: true, pricingBasis: true } } },
+    take: MAX_COST_RUNS + 1,
   })
+  if (audits.length > MAX_COST_RUNS) return null
+
   return summarizeCheckCosts(audits.map(audit => ({
     userId: audit.userId, parentId: audit.parentId, projectId: audit.projectId,
-    costUsd: audit.runCost?.estimatedCostUsd == null ? null : Number(audit.runCost.estimatedCostUsd),
+    costUsd: audit.runCost?.pricingBasis === 'CONFIGURED_ESTIMATE' && audit.runCost.estimatedCostUsd !== null
+      ? Number(audit.runCost.estimatedCostUsd)
+      : null,
   })), windowDays)
 }
