@@ -12,6 +12,7 @@ import { runIssueRollup } from '@/lib/growth/issue-rollup'
 import { runGscPull } from '@/lib/growth/gsc-pull'
 import { runGaPull } from '@/lib/growth/ga-pull'
 import { deleteExpiredProductSignals } from '@/lib/signals/product-signals'
+import { runDataRetention, storagePressure } from '@/lib/audit/run-data-retention'
 import { logger } from '@/lib/logger'
 import { createTimerScheduler } from './timer-scheduler'
 import { isAuditTaskTransportReady } from './client'
@@ -46,6 +47,9 @@ const ANALYTICS_LOCK_TTL_MS = 25 * 60 * 60 * 1000 // ...but only actually run ~o
 
 const SIGNAL_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
 const SIGNAL_RETENTION_LOCK_TTL_MS = 25 * 60 * 60 * 1000
+
+const RUN_DATA_RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000 // check every 6h
+const RUN_DATA_RETENTION_LOCK_TTL_MS = 23 * 60 * 60 * 1000 // ...but only actually run ~once/day
 
 let scheduler: ReturnType<typeof createTimerScheduler> | null = null
 
@@ -192,6 +196,23 @@ async function signalRetentionTick(): Promise<void> {
   }
 }
 
+/** Daily bounded retention of finished run data. It reports database size
+ * against the volume cap so storage pressure is visible before Postgres stops. */
+export async function runDataRetentionTick(): Promise<void> {
+  if (!(await tryAcquireLock('run-data-retention', RUN_DATA_RETENTION_LOCK_TTL_MS))) return
+  try {
+    await withSchedulerLease('run-data-retention-active', async signal => {
+      if (signal.aborted) return
+      const result = await runDataRetention({ signal })
+      const pressure = storagePressure(result.storageRatio)
+      const summary = { ...result, storagePercent: Math.round(result.storageRatio * 1000) / 10, pressure }
+      if (pressure === 'urgent') logger.error('Run data retention completed with urgent database storage pressure', summary)
+      else if (pressure === 'warning') logger.warn('Run data retention completed with database storage warning', summary)
+      else logger.info('Run data retention completed', summary)
+    }, 120_000)
+  } catch (error) { logger.error('Run data retention failed', error instanceof Error ? error : new Error(String(error))) }
+}
+
 export async function providerRetentionTick(): Promise<void> {
   try {
     await withSchedulerLease('provider-budget-retention', async signal => {
@@ -241,6 +262,7 @@ export function startRecoveryScheduler() {
     [analyticsTick, 120_000, ANALYTICS_INTERVAL_MS],
     [signalRetentionTick, 150_000, SIGNAL_RETENTION_INTERVAL_MS],
     [providerRetentionTick, 155_000, SIGNAL_RETENTION_INTERVAL_MS],
+    [runDataRetentionTick, 180_000, RUN_DATA_RETENTION_INTERVAL_MS],
   ]
   for (const [tick, initial, interval] of jobs) {
     scheduler.schedule(tick, initial)

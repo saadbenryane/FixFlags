@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ watches: vi.fn(), notifications: vi.fn(), contexts: vi.fn(), lock: vi.fn(), dispatch: vi.fn(), progressive: vi.fn(),
-  coordinator: vi.fn(), prescriptions: vi.fn(), retirement: vi.fn(), lease: vi.fn(), stuck: vi.fn(), projections: vi.fn(), runs: vi.fn(), watchSetup: vi.fn() }))
+  coordinator: vi.fn(), prescriptions: vi.fn(), retirement: vi.fn(), lease: vi.fn(), stuck: vi.fn(), projections: vi.fn(), runs: vi.fn(), watchSetup: vi.fn(), retention: vi.fn() }))
 vi.mock('@/lib/queue/lock', () => ({ tryAcquireLock: mocks.lock,
   withSchedulerLease: mocks.lease }))
 vi.mock('@/lib/audit/project-watch', () => ({ processDueProjectWatches: mocks.watches, retryPendingWatchNotifications: mocks.notifications }))
@@ -18,6 +18,7 @@ vi.mock('@/lib/growth/issue-rollup', () => ({ runIssueRollup: async () => ({}) }
 vi.mock('@/lib/growth/gsc-pull', () => ({ runGscPull: async () => {} }))
 vi.mock('@/lib/growth/ga-pull', () => ({ runGaPull: async () => {} }))
 vi.mock('@/lib/signals/product-signals', () => ({ deleteExpiredProductSignals: async () => 0 }))
+vi.mock('@/lib/audit/run-data-retention', () => ({ runDataRetention: mocks.retention, storagePressure: (ratio: number) => ratio >= 0.85 ? 'urgent' : ratio >= 0.7 ? 'warning' : 'ok' }))
 vi.mock('@/lib/sites/application/run-leases', () => ({ recoverExpiredSiteRuns: mocks.runs }))
 vi.mock('@/lib/sites/application/run-requests', () => ({ reconcileOutcomeRunsForAudit: async () => {} }))
 vi.mock('@/lib/audit/dispatch', () => ({ dispatchPendingAudits: mocks.dispatch }))
@@ -25,8 +26,9 @@ vi.mock('@/lib/audit/progressive/runtime', () => ({ recoverPendingCoordinators: 
 vi.mock('@/lib/audit/progressive/engine', () => ({ recoverActiveTaskGraphs: mocks.progressive }))
 vi.mock('@/lib/audit/enqueue-ai-review', () => ({ recoverPendingAiReviews: mocks.prescriptions }))
 vi.mock('@/lib/audit/progressive/delivery-window', () => ({ retireObsoleteTaskDeliveries: mocks.retirement }))
-vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() } }))
-import { startRecoveryScheduler } from '../recovery-scheduler'
+vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+import { runDataRetentionTick, startRecoveryScheduler } from '../recovery-scheduler'
+import { logger } from '@/lib/logger'
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.resetAllMocks()
@@ -191,5 +193,34 @@ describe('independent scheduled Site maintenance', () => {
       expect(mocks.watches).toHaveBeenCalledTimes(12)
       expect(mocks.notifications).toHaveBeenCalledTimes(12)
     } finally { finish?.(); await scheduler.stop() }
+  })
+})
+
+describe('run data retention tick', () => {
+  const result = { expiredEvents: 3, progressEvents: 2, compactedMarkup: 1, vacuumed: ['audit_pipeline_events'], complete: true,
+    databaseBytesBefore: 4_100_000_000, databaseBytesAfter: 4_000_000_000, storageCapBytes: 5_000_000_000, storageRatio: 0.8 }
+
+  it('runs once per daily lock and reports storage pressure', async () => {
+    mocks.retention.mockResolvedValue(result)
+    await runDataRetentionTick()
+    expect(mocks.lock).toHaveBeenCalledWith('run-data-retention', 23 * 60 * 60 * 1000)
+    expect(mocks.retention).toHaveBeenCalledTimes(1)
+    expect(logger.warn).toHaveBeenCalledWith('Run data retention completed with database storage warning',
+      expect.objectContaining({ expiredEvents: 3, storagePercent: 80, pressure: 'warning' }))
+  })
+
+  it('skips when another worker already ran it today', async () => {
+    mocks.lock.mockResolvedValue(false)
+    await runDataRetentionTick()
+    expect(mocks.retention).not.toHaveBeenCalled()
+  })
+
+  it('logs urgent pressure and failures as errors', async () => {
+    mocks.retention.mockResolvedValueOnce({ ...result, storageRatio: 0.9 })
+    await runDataRetentionTick()
+    expect(logger.error).toHaveBeenCalledWith('Run data retention completed with urgent database storage pressure', expect.objectContaining({ pressure: 'urgent' }))
+    mocks.retention.mockRejectedValueOnce(new Error('boom'))
+    await runDataRetentionTick()
+    expect(logger.error).toHaveBeenCalledWith('Run data retention failed', expect.any(Error))
   })
 })
