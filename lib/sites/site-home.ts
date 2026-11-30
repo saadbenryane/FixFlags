@@ -13,14 +13,13 @@ type SitePresentation
 } from '@/lib/sites/presentation'
 import type { SiteRecord } from '@/lib/sites/types'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
-import {
-type WatchBoardState
-} from '@/lib/sites/watch-state'
+import type { WatchBoardState, WatchReviewRecovery } from '@/lib/sites/watch-state'
 import type { UptimeIncidentView,UptimeSummary } from '@/lib/uptime/domain'
 import type { AccountChecksView } from './accounts/contracts'
 import { type ExecutionProgress } from './application/execution-progress'
 import { type ActiveSiteRun } from './application/site-execution'
 import type { SiteViewerActions } from './viewer-actions'
+import type { ObservedJourneyFocus, ObservedSiteName, SiteJourneyFocus } from './settings-contract'
 
 export type SiteHomeView = {
   schemaVersion: 2
@@ -33,6 +32,7 @@ export type SiteHomeView = {
   captureAvailability?: SiteCaptureAvailability
   uptime?: UptimeSummary | null
   uptimeEvents?: UptimeIncidentView[]
+  recentVerifiedFix?: { flagId: string; title: string; verifiedAt: string }
   inventoryPageCount: number
   activeRuns: ActiveSiteRun[]
   monitoringTrend: MonitoringHistoryEntry[]
@@ -66,6 +66,7 @@ export type SiteHomeView = {
     interval: WatchInterval | null
     everyMinutes?: number | null
     nextRunAt: string | null
+    reviewRecovery?: WatchReviewRecovery
     lastRunAt: string | null
     lastError: string | null
     covered: boolean
@@ -81,6 +82,10 @@ export type SiteHomeView = {
   }
   checkedPages?: Array<{ url: string; title: string | null; status: string; checkedAt: string; capture?: { url: string; viewport: string; recordedAt: string | null } | null }>
   settings: {
+    scheduledOutcomeIds?: string[]
+    journeyFocus?: SiteJourneyFocus | null
+    observedJourneyFocus?: ObservedJourneyFocus
+    observedSiteName?: ObservedSiteName
     github?: { configured: boolean; status: 'connected' | 'revoked' | 'not_connected'; login: string | null }
     accountChecks?: AccountChecksView
     notificationLevel: 'FLAGS' | 'CRITICAL_ONLY' | 'OFF' | null

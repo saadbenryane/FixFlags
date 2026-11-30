@@ -6,9 +6,10 @@ import { apiError, handleRouteError } from '@/lib/api/errors'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { normalizeAuditNavigationUrl } from '@/lib/audit/url'
 import { removeSite, siteRemovalSchema, updateOwnedSiteIdentity } from '@/lib/sites/application/settings-commands'
+import { siteNameSchema } from '@/lib/sites/settings-contract'
 
 const updateSchema = z.object({
-  name: z.string().trim().min(1).max(120).optional(),
+  name: siteNameSchema.optional(),
   url: z.string().url().optional(),
 })
 
@@ -32,7 +33,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     if (target && !target.ok) return apiError('Enter a valid name or URL', 400, { code: 'INVALID_PROJECT' })
 
     const project = await updateOwnedSiteIdentity({ projectId: id, userId: session.user.id }, {
-      name: parsed.data.name, origin: target?.ok ? new URL(target.url).origin : undefined,
+      name: parsed.data.name, url: target?.ok ? new URL(target.url).origin : undefined,
     })
 
     return NextResponse.json(project)

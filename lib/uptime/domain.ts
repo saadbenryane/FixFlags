@@ -34,6 +34,8 @@ export type UptimeIncidentView = {
   id: string
   targetUrl: string
   failureOrigin?: string | null
+  failureStatusCode?: number | null
+  recoveryStatusCode?: number | null
   startedAt: string
   confirmedAt: string
   recoveredAt: string | null

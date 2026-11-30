@@ -27,6 +27,9 @@ Public issue research also requires the reviewed aggregate release described in
 [research-governance.md](research-governance.md). Raw graph records cannot authorize
 publication.
 
+Use [customer jobs and evidence](../product/customer-evidence.md) to connect
+research, funnel observations and weekly decisions to actual buying jobs.
+
 ## The four-layer architecture
 
 ```

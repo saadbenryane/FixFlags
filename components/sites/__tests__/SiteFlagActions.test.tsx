@@ -140,6 +140,31 @@ describe('SiteFlagActions', () => {
     expect(refresh).toHaveBeenCalledOnce()
   })
 
+  it.each([false, true])('lets customers refresh an exact finished result without starting a second check (compact: %s)', async compact => {
+    const auditId = `result-read-failure-${compact}`
+    const failure = new Error('Connection interrupted')
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ auditId, verifying: false }))
+    vi.stubGlobal('fetch', fetchMock)
+    const loadDetail = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined)
+    if (!compact) resource.refresh.mockRejectedValueOnce(failure)
+    render(<SiteFlagActions compact={compact} repairGuidance="pending" initial={siteViewFixture()} siteId="p_site" flagId="flag-1"
+      initialVerificationAuditId={auditId} verifying onVerificationSettled={compact ? loadDetail : undefined} />)
+
+    await act(async () => resource.update?.({ type: 'reconnected' }))
+    expect(screen.getByRole('button', { name: SITE_ACTION_COPY.verificationResult.finished })).toBeDisabled()
+    expect(screen.getByText(SITE_ACTION_COPY.verificationResult.unavailable)).toBeVisible()
+    expect(screen.queryByRole('button', { name: SITE_BOARD_COPY.verifyFix })).not.toBeInTheDocument()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: SITE_ACTION_COPY.verificationResult.refresh })))
+    expect(screen.getByRole('button', { name: SITE_BOARD_COPY.verifyFix })).toBeEnabled()
+    expect(screen.queryByText(SITE_ACTION_COPY.verificationResult.unavailable)).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledWith(`/api/sites/p_site/flags/flag-1?verification=${auditId}`, expect.not.objectContaining({ method: 'POST' }))
+    expect(resource.refresh).toHaveBeenCalledTimes(2)
+    expect(loadDetail).toHaveBeenCalledTimes(compact ? 2 : 0)
+    expect(refresh).toHaveBeenCalledTimes(compact ? 0 : 1)
+  })
+
   it.each([false, true])('follows verification started in another session without losing the open declaration (compact: %s)', compact => {
     vi.stubGlobal('fetch', vi.fn())
     const initial = siteViewFixture()

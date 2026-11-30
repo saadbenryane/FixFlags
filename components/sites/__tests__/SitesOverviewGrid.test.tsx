@@ -47,7 +47,7 @@ describe('Websites overview', () => {
     website.presentation = sitePresentationSchema.parse(website.presentation)
     render(<SitesOverviewGrid sites={[website]} />)
     const row = screen.getByRole('link')
-    const label = observedState === 'offline' ? 'Offline' : 'Needs attention'
+    const label = observedState === 'offline' ? 'Watched page unavailable' : 'Needs attention'
     expect(within(row).getByText(label).closest('dd')).toHaveAttribute('data-tone', 'attention')
     expect(within(row).queryByText('3 Flags')).not.toBeInTheDocument()
     expect(website.presentation.flags.count).toBe(3)
@@ -62,6 +62,7 @@ describe('Websites overview', () => {
     fireEvent.error(image)
     expect(row.querySelector('img')).toBeNull()
     expect(row).toHaveAttribute('href', '/sites/example')
+    expect(within(row).getByText('Example')).toBeVisible()
     expect(within(row).getByText('example.com')).toBeVisible()
     expect(within(row).getByText('Not verified')).toBeVisible()
     website.presentation.identity.preview = { ...website.presentation.identity.preview, url: '/api/screenshots/new-capture' }

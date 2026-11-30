@@ -65,6 +65,8 @@ export const MONITORING_COPY = {
 } as const
 
 export const MONITORING_SCHEDULE_COPY = {
+  priorityCheck: 'Next priority check',
+  fullReviewRetry: 'Full review retry',
   title: 'Monitoring',
   signIn: 'Sign in',
   lastCheck: 'Last check',

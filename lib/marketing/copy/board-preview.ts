@@ -1,5 +1,6 @@
 export const BOARD_PREVIEW_COPY = {
   attentionHeading: 'Needs attention',
+  recentVerifiedFix: 'Recently verified fix',
   actions: 'Website actions',
   otherChecksHeading: 'Other checks',
   detectedTools: 'Detected tools',

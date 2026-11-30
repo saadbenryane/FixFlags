@@ -4,28 +4,36 @@ import { uptimeNotificationEmail } from '../uptime-notification'
 
 afterEach(() => vi.unstubAllEnvs())
 const input = { projectId: 'site/<id>', url: 'https://example.com/shop?category=books&sort=new',
-  at: new Date('2026-11-02T09:00:00Z') }
+  at: new Date('2026-11-02T09:00:00Z'), reason: 'response_error' }
 
 it('shows what changed after an outage without claiming pages or checkout work', () => {
   vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.example.test')
-  const email = uptimeNotificationEmail({ ...input, kind: 'RECOVERED' })
+  const email = uptimeNotificationEmail({ ...input, kind: 'RECOVERED', failureStatusCode: 404, recoveryStatusCode: 200 })
   const $ = load(email.html)
-  expect($('h1').text()).toBe('Your website is responding again')
-  expect(email.text).toContain('Before\n\nWe could not reach your website.')
-  expect(email.text).toContain('Now\n\nYour website responded to our latest check.')
+  expect($('h1').text()).toBe('The monitored page is responding again')
+  expect(email.text).toContain('Before\n\nTwo checks found this page unavailable.\n\nHTTP 404')
+  expect(email.text).toContain('Now\n\nThe latest check received a successful response from this address.\n\nHTTP 200')
   expect(email.text).toContain('This check does not test page content, forms or checkout.')
   expect(email.text).toContain('Checked Nov 2, 2026, 9:00 AM UTC.')
-  expect(email.html).toContain('category=books&amp;sort=new')
-  expect(email.text).toContain(input.url)
+  expect(email.html).not.toContain('category=books')
+  expect(email.text).toContain('https://example.com/shop')
   expect(email.text).toContain('https://validation.example.test/sites/site%2F%3Cid%3E?view=timeline')
-  expect(email.text).not.toMatch(/recovery verified|availability probe|\bHTTP\b|all clear|check your hosting/i)
+  expect(email.text).not.toMatch(/recovery verified|availability probe|all clear|check your hosting/i)
 })
 
 it('explains the failed checks and next step without inventing a previous online observation', () => {
-  const email = uptimeNotificationEmail({ ...input, kind: 'DOWN' })
-  expect(email.subject).toBe('example.com is not responding')
-  expect(email.text).toContain('Now\n\nWe tried twice. Your website did not respond.')
-  expect(email.text).toContain('Check your hosting service for an outage or a recent change.')
+  const email = uptimeNotificationEmail({ ...input, kind: 'DOWN', failureStatusCode: 404 })
+  expect(email.subject).toBe('Page unavailable on example.com')
+  expect(email.text).toContain('Now\n\nTwo checks found this page unavailable.\n\nHTTP 404')
+  expect(email.text).toContain('Restore the page, or redirect the monitored address to its replacement.')
   expect(email.text).not.toContain('Before')
   expect(email.html).not.toMatch(/<hr\b|border-(top|bottom|left|right):/)
+})
+
+it('shows the recorded certificate failure and peer without inferring an HTTP response', () => {
+  const email = uptimeNotificationEmail({ ...input, kind: 'DOWN', reason: 'certificate_expired',
+    failureOrigin: 'https://edge.example.com:8443' })
+  expect(email.text).toContain('Certificate expired at https://edge.example.com:8443')
+  expect(email.text).toContain('Renew the certificate on the affected HTTPS endpoint')
+  expect(email.text).not.toMatch(/HTTP \d{3}/)
 })

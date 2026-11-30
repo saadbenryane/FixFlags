@@ -40,6 +40,11 @@ export function scheduledOutcomesWhere(projectId: string): Prisma.SiteOutcomeWhe
   return { projectId, enabled: true, environment: 'production', bindings: { some: { enabled: true, required: true } } }
 }
 
+/** A pending broad retry changes when work is due. It supplies no evidence. */
+export function pendingScheduledBroadRetry(retryAt: Date | null | undefined, now: Date) {
+  return retryAt && retryAt > now ? retryAt : null
+}
+
 /** Reusing broad evidence retains its original renewal clock. Both admission
  * and schedule advancement use this boundary, including its existing tolerance. */
 export async function loadFreshScheduledBroadSource(db: ScheduledEvidenceReader, input: {

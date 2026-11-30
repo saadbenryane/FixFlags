@@ -52,6 +52,8 @@ export const SITE_WORKSPACE_COPY = {
   milestones: { done: 'Recorded', current: 'In progress', pending: 'Queued', partial: 'Incomplete' },
   disconnected: 'Updates disconnected', queued: 'Queued', analyzing: 'Checking',
   analysisFinished: 'Check finished.',
+  lastPartialCheck: 'Partial check',
+  lastSavedCheck: 'Previous results',
   retryUpdates: 'Retry updates',
   progress: 'Progress',
   progressCounts: (recorded: number, running: number, waiting: number, limited: number) => `${recorded} steps recorded, ${running} running, ${waiting} waiting, ${limited} incomplete.`,

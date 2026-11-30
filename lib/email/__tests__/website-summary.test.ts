@@ -5,15 +5,15 @@ import { load } from 'cheerio'
 
 afterEach(() => vi.unstubAllEnvs())
 const site: SummarySite = { id: 'website', url: 'https://example.com', checkedAt: new Date('2026-10-28T08:00:00Z'),
-  problems: 0, incomplete: false, failed: false, unchanged: false, offline: false }
+  problems: 0, incomplete: false, failed: false, unchanged: false, availability: null }
 it('distinguishes missing, incomplete, old and failing checks without claiming everything is healthy', () => {
   vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.example.test')
   const email = websiteSummaryEmail({ cadence: 'DAILY', asOf: new Date('2026-10-29T09:00:00Z'), timeZone: 'UTC', totalSites: 4,
-    sites: [{ ...site, checkedAt: null }, { ...site, incomplete: true }, { ...site, unchanged: true }, { ...site, problems: 3, offline: true }] })
-  expect(email.text).toContain('No completed check yet.')
-  expect(email.text).not.toContain('Some checks could not finish.')
-  expect(email.html).not.toContain('Some checks could not finish.')
-  expect(email.text).toContain('No new check since your last summary.')
+    sites: [{ ...site, checkedAt: null }, { ...site, incomplete: true }, { ...site, unchanged: true }, { ...site, problems: 3, availability: 'unavailable' }] })
+  expect(email.text).toContain('No completed website review yet.')
+  expect(email.text).toContain('Coverage was limited.')
+  expect(email.text).toContain('The watched page was unavailable in the latest uptime check.')
+  expect(email.text).toContain('No newer completed review since the last summary.')
   expect(email.text).toContain('3 problems to review')
   expect(email.html).toContain('https://validation.example.test/settings#email-updates')
   expect(email.html).not.toMatch(/<script|<style|@font-face|<hr/)
@@ -22,9 +22,22 @@ it('distinguishes missing, incomplete, old and failing checks without claiming e
 it('shares the last check time without giving limited coverage an all-clear', () => {
   const email = websiteSummaryEmail({ cadence: 'DAILY', sites: [{ ...site, incomplete: true }], totalSites: 1,
     timeZone: 'UTC', asOf: new Date('2026-10-29T09:00:00Z') })
-  expect(email.text).toContain('Last checked')
-  expect(email.text).not.toMatch(/no problems to review|could not finish/i)
-  expect(email.html).not.toMatch(/no problems to review|could not finish/i)
+  expect(email.text).toContain('Last website review')
+  expect(email.text).toContain('Coverage was limited.')
+  expect(email.text).not.toMatch(/no problems to review/i)
+  expect(email.html).not.toMatch(/no problems to review/i)
+})
+it('shows confirmed recovery and distinguishes an unresolved incident from fresh downtime', () => {
+  const email = websiteSummaryEmail({ cadence: 'WEEKLY', timeZone: 'UTC', asOf: new Date('2026-10-29T09:00:00Z'), totalSites: 2,
+    sites: [{ ...site, id: 'recovered', recoveries: { count: 1, since: new Date('2026-10-22T09:00:00Z') } },
+      { ...site, id: 'unresolved', url: 'https://other.example.com/pricing?access=private#current', availability: 'unresolved' }] })
+  expect(email.text).toContain('1 page recovery recorded since Oct 22, 2026, 9:00 AM UTC.')
+  expect(email.text).toContain('An earlier outage remains open. We haven’t confirmed recovery.')
+  expect(email.text).toContain('Watched page /pricing.')
+  expect(email.text).not.toMatch(/access=private|#current/)
+  expect(email.text).not.toContain('unavailable in the latest uptime check')
+  expect(email.html).toContain('/sites/recovered?view=timeline&amp;source=summary-email')
+  expect(email.html).toContain('/sites/unresolved?source=summary-email#category-uptime')
 })
 it('bounds summary size even for accounts with many websites', () => {
   const email = websiteSummaryEmail({ cadence: 'WEEKLY', sites: Array.from({ length: 500 }, () => site),
@@ -58,6 +71,20 @@ it('previews recorded problems and opens the fix list in both email formats', ()
   expect($('a').filter((_, el) => $(el).text() === 'View all websites')).toHaveLength(0)
   expect(email.html).not.toMatch(/<hr\b|border-(top|bottom|left|right):/)
 })
+it('keeps a linked verified fix separate from current problems within the preview budget', () => {
+  const email = websiteSummaryEmail({ cadence: 'WEEKLY', sites: [{ ...site, problems: 3,
+    issuePreview: ['Current failure', 'Other failure', 'Extra item'], verifiedFix: { flagId: 'original/flag',
+      title: '<Pricing> opens again', verifiedAt: new Date('2026-10-28T08:00:00Z') } }],
+    totalSites: 1, timeZone: 'UTC', asOf: new Date('2026-10-29T09:00:00Z') })
+  const $ = load(email.html)
+  const fix = $('a').filter((_, element) => $(element).text() === '<Pricing> opens again')
+  expect(fix.attr('href')).toContain('/sites/website/flags/original%2Fflag?source=summary-email')
+  expect(email.text).toContain('Recently verified fix')
+  expect(email.text).toContain('Verified Oct 28, 2026, 8:00 AM UTC.')
+  expect(email.text).toContain('3 problems to review')
+  expect(email.text).not.toContain('Extra item')
+  expect(email.html).toContain('&lt;Pricing&gt;')
+})
 it('escapes and bounds previews without inventing issues for quiet websites', () => {
   const email = websiteSummaryEmail({ cadence: 'WEEKLY', sites: [
     { ...site, problems: 2, issuePreview: [' <script>R&D</script> ', '<script>R&D</script>', 'A'.repeat(500), 'Not shown'] },
@@ -82,7 +109,7 @@ it('keeps a full account of long previews below inbox clipping limits', () => {
 })
 it('gives outage and recovery emails a real button and matching plain text action', () => {
   for (const kind of ['DOWN', 'RECOVERED'] as const) {
-    const email = uptimeNotificationEmail({ projectId: 'site/<id>', url: site.url, kind, at: new Date('2026-10-29T09:00:00Z') })
+    const email = uptimeNotificationEmail({ projectId: 'site/<id>', url: site.url, kind, reason: 'response_error', at: new Date('2026-10-29T09:00:00Z') })
     expect(email.html).toContain('/sites/site%2F%3Cid%3E?view=timeline')
     expect(email.html).toContain('View website status</a>')
     expect(email.text).toContain('View website status:')

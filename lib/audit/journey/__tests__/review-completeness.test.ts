@@ -58,7 +58,7 @@ describe('journey assessment completeness', () => {
     fixture.find.mockResolvedValue({ productContract: null, htmlMetadata: root })
     await runJourneyReviewsForAudit('audit-custody', startUrl, { included: true, deadline: Date.now() + 60_000, metadata })
     expect(fixture.scope).toHaveBeenCalledWith(null, 'marketing', expect.any(Object))
-    expect(fixture.find).toHaveBeenCalledWith({ where: { id: 'audit-custody' }, select: { productContract: true } })
+    expect(fixture.find).toHaveBeenCalledWith({ where: { id: 'audit-custody' }, select: { productContract: true, journeyPriority: true } })
     expect(fixture.update).toHaveBeenCalledWith(expect.objectContaining({ where: { auditId: 'audit-custody', journeyType: 'multi-step-funnel', startUrl } }))
   })
   it('evaluates a completed observation walk without requiring a customer-success claim', async () => {

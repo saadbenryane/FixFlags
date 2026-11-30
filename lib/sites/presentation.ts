@@ -154,6 +154,7 @@ export function monitoringPresentation(
   state: WatchBoardState,
   interval: WatchInterval | null,
   everyMinutes?: number | null,
+  fullReviewDelayed = false,
 ): SitePresentation['monitoring'] {
   const mapped: MonitoringState = state === 'watching'
     ? interval ?? 'not_monitored'
@@ -162,7 +163,9 @@ export function monitoringPresentation(
       : state === 'off'
         ? 'not_monitored'
         : state
-  return { state: mapped, label: mapped === 'custom' ? scheduleLabel(scheduleFromWatch(interval, everyMinutes)) : SITE_PRESENTATION_COPY.monitoring[mapped] }
+  const label = mapped === 'custom' ? scheduleLabel(scheduleFromWatch(interval, everyMinutes))
+    : mapped === 'delayed' && fullReviewDelayed ? SITE_PRESENTATION_COPY.fullReviewDelayed : SITE_PRESENTATION_COPY.monitoring[mapped]
+  return { state: mapped, label }
 }
 
 export function resultPresentation(input: {
@@ -175,7 +178,7 @@ export function resultPresentation(input: {
   uptime?: ReturnType<typeof uptimeAssessment>
 }): SitePresentation['result'] {
   if (input.uptime?.state === 'FLAG') return { state: 'flags', source: 'uptime', label:
-    input.uptime.observedState === 'offline' ? UPTIME_COPY.states.offline : SITE_BOARD_COPY.needsAttention }
+    input.uptime.observedState === 'offline' ? UPTIME_COPY.pageUnavailable : SITE_BOARD_COPY.needsAttention }
   const inFlight = Boolean(input.auditStatus && !['COMPLETED', 'FAILED'].includes(input.auditStatus))
   let state: SiteResultState
   if (inFlight) state = 'checking'

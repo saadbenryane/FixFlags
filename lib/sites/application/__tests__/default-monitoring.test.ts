@@ -33,13 +33,21 @@ describe('automatic public monitoring defaults', () => {
   ])('treats %s as the first run when a claimed Site starts monitoring', async (_label, latest, expected) => {
     tx.audit.findFirst.mockResolvedValue(latest)
     expect(await ensure()).toBe(true)
-    expect(tx.audit.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { projectId: 'site' }, orderBy: { createdAt: 'desc' } }))
+    expect(tx.audit.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ projectId: 'site', url: { in: [project.url, project.url + '/'] } }),
+    }))
     expect(firstRun()).toEqual(expected)
   })
   it('counts a check being admitted now as the first run', async () => {
-    expect(await ensureDefaultMonitoring(tx as unknown as Prisma.TransactionClient, 'site', 'owner', now, { startsWithCheck: true })).toBe(true)
+    expect(await ensureDefaultMonitoring(tx as unknown as Prisma.TransactionClient, 'site', 'owner', now, { startingCheckUrl: project.url + '/' })).toBe(true)
     expect(tx.audit.findFirst).not.toHaveBeenCalled()
     expect(firstRun()).toEqual(new Date(now.getTime() + week))
+  })
+
+  it('keeps the first Watch review due when the admitted check is on a different page', async () => {
+    expect(await ensureDefaultMonitoring(tx as unknown as Prisma.TransactionClient, 'site', 'owner', now, { startingCheckUrl: project.url + '/about' })).toBe(true)
+    expect(tx.audit.findFirst).toHaveBeenCalledOnce()
+    expect(firstRun()).toEqual(now)
   })
 
   it('retains an explicit pause even when its displayed error was cleared', async () => {
@@ -57,7 +65,8 @@ describe('automatic public monitoring defaults', () => {
     expect(tx.project.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ watchInterval: 'CUSTOM', watchEveryMinutes: 180,
         watchLastError: MONITORING_SCHEDULE_UNAVAILABLE, watchLastAttemptAt: now, watchLastRunAt: now }),
-      data: { watchInterval: 'CUSTOM', watchNextRunAt: now, watchPausedAt: null, watchLeaseUntil: null, watchLastError: null },
+      data: { watchInterval: 'CUSTOM', watchNextRunAt: now, watchPausedAt: null, watchLeaseUntil: null, watchLastError: null,
+        watchBroadRetryAt: null, watchBroadFailureCount: 0 },
     }))
   })
   it.each([

@@ -42,7 +42,7 @@ Compare Railway volume usage and its growth trend with the database's relation s
 
 Review `railway metrics --service Postgres --volume --since 7d` for growth. Use 70% as the initial investigation threshold and 85% as the urgent threshold. Escalate earlier when the recent rate projects exhaustion within three days. Route alerts to the approved operator outside FixFlags and verify delivery before relying on them. [Railway observability monitors](https://docs.railway.com/observability#monitors)
 
-If Postgres cannot start because the volume is full, SQL deletes and vacuum are unavailable. Preserve the database-managed files and WAL. Check for an approved recovery point and provider-supported capacity recovery. Ordinary vacuum makes space reusable inside the database. A table rewrite needs working space, a tested recovery point, and a maintenance window.
+If Postgres cannot start because the volume is full, SQL deletes and vacuum are unavailable. Preserve the database-managed files and WAL. Check for an approved recovery point and provider-supported capacity recovery. Ordinary vacuum makes space reusable inside the database. Scheduled run-data retention uses ordinary vacuum and reports database bytes as a share of the configured cap. This metric excludes other filesystem usage, including separately retained archives and WAL. Use the provider volume metric and filesystem reading for headroom. A table rewrite needs working space, a tested recovery point, and a maintenance window.
 
 If a prior cutover left standalone backup archives on the database volume, confirm their paths, sizes, and checksums through the approved maintenance environment. Copy the archives to independent encrypted storage, verify the copies and restore the selected recovery point in isolation before removing the source archives. Keep cutover dumps off the database volume for future migrations.
 
@@ -65,6 +65,12 @@ Railway's PostgreSQL memory metric peaked at 8.00 GB between 03:48 and 04:05 UTC
 Website verification exposed an extra read per Site in the recovery build. The follow-up keeps shared summary and proof reads for up to four Sites at a time, with one bound incident predicate per Site. Seventy focused cases passed, including disposable PostgreSQL and Redis coverage for cross-Site isolation, paginated findings, and summary delivery.
 
 The current workspace uses Railway Hobby. Railway's configurable disk alerts require Pro, and no capacity alert delivery was observed. The service filesystem measured 92% full during backlog processing, above the runbook's urgent threshold.
+
+The follow-up release `59d2c213bc33af9a0c343759a28a080d2a63cd00` went live at 04:26 UTC. Railway web deployment `362ec496-d4f6-44df-9ea7-888e95d03c22` used image `sha256:db2b9d5aa1c9b956ad03017a8f1fe94d970ab35e1844ca99ba3f98c66473391e`. Worker deployment `891e7306-e1bd-4fe4-9aef-b49f65629a9b` used image `sha256:e1b6774eb8f1f716d1586f6a7cd6a2091639611f197d15b5ec800890a45cc73c`. Web readiness briefly returned HTTP 503 for unconfirmed uptime scheduling during worker replacement. By 04:27 UTC both services reported ready on the follow-up revision. The homepage, pricing, sign-up, and auth-provider requests returned HTTP 200.
+
+The clean revision passed 12,731 website tests with 2,175 gated skips, the same suite with coverage, 23 HTML accuracy fixtures, and two compiled web and worker cases that prepared repair instructions and independently verified a real change on a local fixture. The default local Node heap was insufficient for the webpack build. The isolated build passed with a 6 GiB Node heap, both marketing JavaScript budgets passed, and worker packaging completed.
+
+The 04:30 and 04:40 UTC production cycles each recorded six first-attempt online observations within eleven seconds of schedule on the follow-up worker. At 04:40 UTC readiness remained healthy, the worker reported zero overdue monitoring or unsettled notifications, and the PostgreSQL memory-kill counter remained at nine. Four backlogged audits finalized with partial evidence on the follow-up release. The database filesystem was 93% full with 360,084 KiB available. Recent encrypted backup recovery and isolated rehearsal of historical compaction remain open.
 
 ## Independent encrypted database backups
 
@@ -213,6 +219,8 @@ It cannot pass while any Watch gate is collecting, unavailable, or failed.
 Criterion: telemetry for Outcome, run, Flag, Verify, Watch, MCP, queue,
 notification, and cost is available, and the numbers are good enough to price Pro.
 Needs real production runs, not synthetic load.
+
+The working candidate qualifies cost estimates for the Watch economics gate only when occupied browser capacity was fully measured. An interrupted task generation without a recorded release leaves that check unpriced. Earlier estimates based on elapsed check time remain historical records. Collect a complete window on the deployed revision before using the new basis for paid opening.
 
 ## Release sequence
 

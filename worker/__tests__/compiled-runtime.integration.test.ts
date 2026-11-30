@@ -37,6 +37,7 @@ import { UPTIME_CONFIRMATION_MS, UPTIME_INTERVAL_MS } from '@/lib/uptime/domain'
 import { loadUptimeSummary } from '@/lib/uptime/queries'
 import { loadSiteHome } from '@/lib/sites/application/queries'
 import { readScheduledContext } from '@/lib/sites/application/scheduled-observation'
+import { WATCH_MESSAGES } from '@/lib/sites/watch-state'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { readArtifact } from '@/lib/audit/progressive/contracts'
@@ -153,6 +154,10 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       return
     }
     if (sharedWatchProof) response.statusCode = 503
+    if (defaultWatchProof && request.url === '/capacity-http-only-missing') {
+      response.writeHead(404, { 'content-type': 'text/html' }).end('<!doctype html><title>Page not found</title><h1>Page not found</h1>')
+      return
+    }
     response.setHeader('content-type', 'text/html')
     response.end('<!doctype html><html lang="en"><head><title>Compiled worker fixture</title>' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -473,6 +478,13 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     expect(await prisma.runRequest.count({ where: { projectId } })).toBe(1)
     const recovered = await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: interrupted.id } })
     expect(recovered.workInput).toEqual(interrupted.workInput)
+    expect(recovered.browserMeteredGenerations).toBe(1)
+    expect(recovered.browserCapacityMs).toBeGreaterThan(0)
+    const interruptedCost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: source.auditId! } })
+    expect(interruptedCost).toMatchObject({ browserCapacityComplete: false, pricingBasis: 'UNPRICED', estimatedCostUsd: null })
+    expect(interruptedCost.browserCapacityMs).toBeGreaterThanOrEqual(recovered.browserCapacityMs)
+    expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: siblingRun.auditId! } })).toMatchObject({
+      browserCapacityComplete: true, pricingBasis: 'CONFIGURED_ESTIMATE' })
     expect(await prisma.flag.count({ where: { auditId: source.auditId!, checkId: 'buttons-no-text' } })).toBe(1)
     expect(await prisma.flag.count({ where: { auditId: siblingRun.auditId!, checkId: 'buttons-no-text' } })).toBe(1)
     writeFileSync(join(directory, 'receipt.json'), JSON.stringify({
@@ -571,6 +583,11 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     const collected = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: request.auditId!,
       targetKey: 'task:p0:browser', workKind: 'browser', workState: 'COMPLETED' } })
     expect(collected.workResult).toMatchObject({ kind: 'browser', data: { metadata: { title: 'Compiled worker fixture' } } })
+    expect(collected.browserCapacityMs).toBeGreaterThan(0)
+    expect(collected.browserMeteredGenerations).toBe(collected.workGeneration)
+    const browserCost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: request.auditId! } })
+    expect(browserCost).toMatchObject({ browserCapacityComplete: true, pricingBasis: 'CONFIGURED_ESTIMATE' })
+    expect(browserCost.browserCapacityMs).toBeGreaterThanOrEqual(collected.browserCapacityMs)
     const flag = await prisma.flag.findFirstOrThrow({ where: { auditId: request.auditId!, checkId: 'buttons-no-text' } })
     const occurrence = await prisma.improvementOccurrence.findUniqueOrThrow({ where: { flagId: flag.id } })
     const home = await loadSiteHome(site.id, { ownerEvidence: true })
@@ -589,6 +606,42 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       transport: 'Explicitly allowed loopback website fixture; no public target or real provider acceptance is claimed',
     }, null, 2))
     writeFileSync(join(directory, 'worker.log'), output)
+  }, 180_000)
+
+  it.skipIf(!defaultWatchProof).each(['rendered page', 'HTTP failure'] as const)
+    ('executes a due journey through the compiled worker during broad review recovery: %s', async mode => {
+    const now = new Date(), ownerId = 'watch-broad-recovery-' + randomUUID()
+    const usesBrowser = mode === 'rendered page'
+    const watchBroadRetryAt = new Date(now.getTime() + 6 * 60 * 60_000)
+    fixtureUsers.push(ownerId)
+    await prisma.user.create({ data: { id: ownerId, email: ownerId + '@example.test', emailVerified: true } })
+    // Start from a recorded recovery deadline. The compiled worker owns
+    // scheduled admission, loopback observation and the outcome projection.
+    const site = await prisma.project.create({ data: { userId: ownerId, name: 'Broad recovery fixture',
+      url: usesBrowser ? url : url + 'capacity-http-only-missing',
+      canonicalHost: '127.0.0.1', notificationLevel: 'OFF', accountChecksEnabled: false, watchInterval: 'WEEKLY',
+      watchNextRunAt: now, watchBroadRetryAt, watchBroadFailureCount: 4,
+      watchConsecutiveFailures: 4, watchLastError: WATCH_MESSAGES.broadRetryPending } })
+    const latest = () => prisma.runRequest.findFirst({ where: { projectId: site.id, source: 'WATCH' },
+      include: { assessments: { select: { state: true, auditId: true } } } })
+    await vi.waitFor(async () => {
+      expect(worker?.exitCode, output).toBeNull()
+      expect(await latest(), output).toMatchObject({ status: 'COMPLETED', executionSpec: { scope: 'OUTCOMES' },
+        assessments: [expect.objectContaining({ state: usesBrowser ? 'CLEAR' : 'FLAG' })] })
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: site.id } })).toMatchObject({ watchNextRunAt: watchBroadRetryAt,
+        watchBroadRetryAt, watchBroadFailureCount: 4, watchConsecutiveFailures: 0, watchLastError: WATCH_MESSAGES.broadRetryPending })
+    }, { timeout: 150_000, interval: 1000 })
+    const request = (await latest())!
+    expect(request.assessments[0].auditId).toBe(request.auditId)
+    const tasks = await prisma.auditExecutionTask.findMany({ where: { auditId: request.auditId! }, select: { workKind: true } })
+    expect(tasks.map(task => task.workKind).sort()).toEqual(['bindings', 'finalize'])
+    expect(await prisma.runRequest.count({ where: { projectId: site.id } })).toBe(1)
+    const outcomeCost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: request.auditId! } })
+    expect(outcomeCost).toMatchObject({ browserCapacityComplete: true, pricingBasis: 'CONFIGURED_ESTIMATE' })
+    if (usesBrowser) expect(outcomeCost.browserCapacityMs).toBeGreaterThan(0)
+    else expect(outcomeCost.browserCapacityMs).toBe(0)
+    expect((await loadSiteHome(site.id, { ownerEvidence: true }))?.watch).toMatchObject({ state: 'delayed',
+      covered: false, lastError: WATCH_MESSAGES.broadRetryPending, nextRunAt: watchBroadRetryAt.toISOString() })
   }, 180_000)
 
   it.skipIf(!cliProof)('uses the built CLI for native repair and recurrence and refuses failed MCP tools', async () => {

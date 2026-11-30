@@ -23,6 +23,13 @@ export const SITE_ACTION_COPY = {
   cancel: 'Cancel',
   verificationBlockedByRun: 'A Site check is already in progress. You can verify this fix when it finishes.',
   verificationRetry: 'Verification did not start. You can try again.',
+  verificationResult: {
+    loading: 'Loading check result…',
+    finished: 'Check finished',
+    unavailable: 'The check finished. Refresh to see whether the fix worked.',
+    refresh: 'Refresh check result',
+    refreshStatus: 'Refresh check status',
+  },
   scopedRun: { title: 'Checking selected evidence', retained: 'Site-wide evidence keeps its original date. This check updates only the selected scope.',
     queued: 'Waiting to start', running: 'Checking', interrupted: 'Check interrupted', unknown: 'Scope unavailable' },
   interrupted: SITE_BOARD_COPY.connectionInterrupted,

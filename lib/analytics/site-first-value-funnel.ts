@@ -5,6 +5,7 @@ import { isAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import { FIXFLAGS_LANDING_SCOPE } from '@/lib/growth/reporting-targets'
 import { analysisCompletionAuditId, analysisCompletionKeys } from './analysis-completion'
 import { ACQUISITION_FOLLOWUP_DAYS, observedAnalysisClaim, type AcquisitionAudit, type AcquisitionClaim } from './acquisition-value-cohort'
+import { PUBLIC_PREVIEW_AVAILABLE, PUBLIC_PREVIEW_TELEMETRY_VERSION, publicPreviewEventKey } from './public-preview-event'
 
 const START_PREFIX = 'analyze_started:'
 const DAY = 86_400_000
@@ -51,6 +52,7 @@ export type SiteFirstValueFunnel = {
   stillRunning: number
   completedWithoutReceipt: number
   missingAudit: number
+  publicPreview: { trackedStarts: number; available: number; medianMs: number | null; p90Ms: number | null }
   sources: FirstValueSourceRow[]
   landing: LandingFirstValueFunnel
 }
@@ -137,6 +139,29 @@ function isAnonymousStart(properties: unknown): boolean {
     !Array.isArray(properties) &&
     (properties as Record<string, unknown>).anonymous === true,
   )
+}
+
+function publicPreviewAuditIds(starts: StartEventRow[]): string[] {
+  return [...new Set(starts.flatMap(event => {
+    if (!isAnonymousStart(event.properties) ||
+      (event.properties as Record<string, unknown>).publicPreviewVersion !== PUBLIC_PREVIEW_TELEMETRY_VERSION) return []
+    const auditId = eventAuditId(event.idempotencyKey, START_PREFIX)
+    return auditId ? [auditId] : []
+  }))]
+}
+
+function publicPreviewSummary(starts: StartEventRow[], audits: Map<string, AuditRow>, previews: ResultEventRow[], asOf: Date) {
+  const auditIds = publicPreviewAuditIds(starts)
+  const published = new Map(previews.map(event => [event.idempotencyKey, event.createdAt]))
+  const times = auditIds.flatMap(id => {
+    const start = audits.get(id)?.createdAt
+    const preview = published.get(publicPreviewEventKey(id))
+    // The admission event can be written after the worker starts. The Audit
+    // timestamp is the start of the customer wait and includes time in queue.
+    return start && preview && preview >= start && preview <= asOf ? [preview.getTime() - start.getTime()] : []
+  }).sort((a, b) => a - b)
+  const percentile = (fraction: number) => times.length ? times[Math.ceil(times.length * fraction) - 1] : null
+  return { trackedStarts: auditIds.length, available: times.length, medianMs: percentile(0.5), p90Ms: percentile(0.9) }
 }
 
 function eventJourneyId(properties: unknown): string | null {
@@ -229,6 +254,7 @@ export function calculateSiteFirstValueFunnel(input: {
   starts: StartEventRow[]
   audits: AuditRow[]
   results: ResultEventRow[]
+  previews?: ResultEventRow[]
   claims?: AcquisitionClaim[]
   asOf?: Date
   landingArtifact?: LandingJourneyArtifact | null
@@ -370,6 +396,7 @@ export function calculateSiteFirstValueFunnel(input: {
     stillRunning,
     completedWithoutReceipt,
     missingAudit: started - auditsById.size,
+    publicPreview: publicPreviewSummary(input.starts, auditsById, input.previews ?? [], asOf),
     sources: [...sourceRows.values()].map(row => ({ ...row, firstUsefulResult: row.analysisCompleted })).sort(
       (left, right) =>
         right.started - left.started || left.source.localeCompare(right.source),
@@ -498,7 +525,8 @@ async function readSiteFirstValueFunnel(tx: Prisma.TransactionClient, since: Dat
     })
   }
 
-  const [audits, results, claims] = await Promise.all([
+  const previewIds = publicPreviewAuditIds(starts)
+  const [audits, results, claims, previews] = await Promise.all([
     tx.audit.findMany({
       where: { id: { in: auditIds } },
       select: {
@@ -528,7 +556,12 @@ async function readSiteFirstValueFunnel(tx: Prisma.TransactionClient, since: Dat
         idempotencyKey: { in: auditIds.map(id => `analysis_claimed:${id}`) } },
       select: { idempotencyKey: true, projectId: true, userId: true, createdAt: true },
     }),
+    previewIds.length ? tx.siteLifecycleEvent.findMany({
+      where: { name: PUBLIC_PREVIEW_AVAILABLE, version: PUBLIC_PREVIEW_TELEMETRY_VERSION, userId: null, projectId: null,
+        createdAt: { lte: asOf }, idempotencyKey: { in: previewIds.map(publicPreviewEventKey) } },
+      select: { idempotencyKey: true, createdAt: true },
+    }) : [],
   ])
 
-  return calculateSiteFirstValueFunnel({ starts, audits, results, claims, asOf, landingArtifact, landingStarts: rows })
+  return calculateSiteFirstValueFunnel({ starts, audits, results, claims, previews, asOf, landingArtifact, landingStarts: rows })
 }

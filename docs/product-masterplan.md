@@ -1,7 +1,7 @@
 ---
 status: supporting
 authority: product
-reviewed_at: 2026-11-09
+reviewed_at: 2026-11-30
 supersedes: [docs/product-masterplan-history-2026-11-09.md]
 ---
 
@@ -17,7 +17,7 @@ Complete the existing website product: URL entry, same-Site claim, all eight cov
 
 Use the existing modular monolith, progressive execution, evidence receipts and Improvement ledger. Correct a foundational defect where the fact or effect is owned, migrate its callers and remove the superseded current path. Keep required historical compatibility. Refactoring must improve a demonstrated correctness, performance or maintenance problem. Do not add another execution engine, acceptance registry or customer dashboard.
 
-Marketing and branding remain outside this work. Use their advertised capabilities as requirements. Paid enrollment, public MCP/CLI discovery, repository execution and unvalidated connections retain separate gates. Existing authorized API and machine-client consumers still require compatible shared facts. Backups and restore remain outside the current scope under the owner's November 6 direction. No deployment or new external effect is authorized by this plan.
+The [next evolution implementation plan](product/next-evolution.md) applies the technical requirements below to the November 29 owner-approved vision. It covers public positioning, acquisition, business context, information architecture, cost, and subscription readiness. Paid enrollment, public MCP/CLI discovery, repository execution and unvalidated connections retain separate gates. Existing authorized API and machine-client consumers still require compatible shared facts. The recovery runbook records existing backup and restore evidence and the separate approval needed for persistent production backup operations. This plan records deployment and external prerequisites.
 
 Completion requires meaningful functional evidence, trustworthy shared facts, coherent implementation, a minimal usable interface and representative integrated app/database/queue/worker behavior. Local observations, real-provider effects, natural scheduling, human usability and deployed identity retain separate acceptance.
 
@@ -51,7 +51,7 @@ These packages are required work. Dependencies determine order; a reproduced con
 | P1, V5/V7 | Complete the experience and copy matrix below on the integrated candidate. Fix each task's hierarchy, navigation, feedback and wording through its existing shared owner. | Owners can find a meaningful Flag, use the correct instructions, understand a comparison and leave monitoring active. Keyboard, zoom, assistive-technology and physical-device observations retain their actual scope. |
 | Final, V1 through V7 | Accept the integrated candidate against the ledger. Rehearse retained-data upgrade and rollback, then perform separately authorized deployment attestation. | Web and worker identities match accepted immutable artifacts. Current readiness and continued customer operation are observed. Every explicit requirement is supported or still visibly open. |
 
-The destination-content cohort now passes its four native cases with the original deadlines. The visible Subscribe action was missed before the shared scorer correction. A separate prerequisite capture then delayed blank repair; its existing public-action collector now owns that verification directly. Keep the earlier failed and interrupted receipts. Native observations remain scoped to controlled fixtures. Finish the separately authorized integrated production promotion, then reassess the highest-impact remaining collector, shared reader or customer task through the existing owners. The persistent product-completion goal remains paused under the owner's direction.
+The destination-content cohort now passes its four native cases with the original deadlines. The visible Subscribe action was missed before the shared scorer correction. A separate prerequisite capture then delayed blank repair; its existing public-action collector now owns that verification directly. Keep the earlier failed and interrupted receipts. Native observations remain scoped to controlled fixtures. The [November 30 integrated local checkpoint](product/next-evolution.md#candidate-verification) adds the current public preview, signup claim, and checkout care through the weekly verified-fix summary. Carry that journey through authorized HTTPS, natural schedules and actual recipient delivery while retaining the local evidence for regression coverage.
 
 ## Capability acceptance by area
 

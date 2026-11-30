@@ -1,7 +1,7 @@
 'use client'
 
 import { SiteAccountChecksControls } from './SiteAccountChecksControls'
-import { SiteAdvancedSettings, SiteMonitoringSettingsPanel, SiteNotificationSettingsPanel, SiteRemovalSettingsPanel, type NotificationLevel } from './SiteSettingsPanels'
+import { SiteAdvancedSettings, SiteCheckAddressForm, SiteIdentitySettingsPanel, SiteJourneySettingsPanel, SiteMonitoringCoverage, SiteMonitoringSettingsPanel, SiteNotificationSettingsPanel, SiteRemovalSettingsPanel, type NotificationLevel } from './SiteSettingsPanels'
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { SiteRemovalDialog } from './SiteRemovalDialog'
 import { ACCOUNT_CHECK_COPY as A } from '@/lib/marketing/copy/account-checks'
@@ -16,20 +16,28 @@ import { WATCH_ALERT_DELIVERY } from '@/lib/marketing/copy-barrel'
 import type { SiteHomeView } from '@/lib/sites/application/queries'
 import { formatAlertDate, siteWatchAlertNotice } from '@/lib/sites/watch-alert-notice'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
-import { executeSiteAction } from '@/lib/sites/client-actions'
+import { executeSiteAction, SiteActionError } from '@/lib/sites/client-actions'
 import { SITE_ACTION_COPY as C } from '@/lib/marketing/copy/site-actions'
 import { useSiteAction } from '@/hooks/useSiteAction'
 import { SiteActionFeedback } from './SiteActionFeedback'
+import { SITE_SETTINGS_COPY } from '@/lib/marketing/copy/site-settings'
+import type { SiteJourneyFocus } from '@/lib/sites/settings-contract'
 
 export function SiteSettingsControls({
   siteId,
+  websiteName,
+  websiteAddress,
   watch,
+  priorityChecks,
   initial,
   onRefresh,
   children,
 }: {
   siteId: string
+  websiteName?: string
+  websiteAddress?: string
   watch: SiteHomeView['watch']
+  priorityChecks?: SiteHomeView['outcomes']
   initial: SiteHomeView['settings']
   onRefresh: () => Promise<unknown>
   children?: ReactNode
@@ -61,6 +69,18 @@ export function SiteSettingsControls({
     }, 'settings'), () => C.settings.notificationsSaved, onRefresh)
   }
 
+  async function saveJourneyFocus(journeyFocus: SiteJourneyFocus | null) {
+    if (journeyFocus === initial.journeyFocus) return
+    await submit(async signal => {
+      const saved = await executeSiteAction(`/api/sites/${siteId}/settings`, {
+        signal, method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ journeyFocus }),
+      }, 'settings')
+      if (saved.journeyFocus !== journeyFocus) throw new SiteActionError(SITE_SETTINGS_COPY.journey.unconfirmed)
+      return saved
+    }, () => SITE_SETTINGS_COPY.journey.saved, onRefresh)
+  }
+
   async function setMonitoringPaused(value: boolean) {
     await submit(signal => executeSiteAction(`/api/sites/${siteId}/watch`, { signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: value ? 'pause' : 'resume' }) }, 'acknowledgement'),
@@ -89,10 +109,15 @@ export function SiteSettingsControls({
 
   return (
     <div className="flex w-full max-w-3xl flex-col gap-4">
+      {websiteName !== undefined ? <SiteIdentitySettingsPanel siteId={siteId} name={websiteName} observation={initial.observedSiteName} onRefresh={onRefresh} /> : null}
       <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
-        nextCheck={watch.nextRunAt ? formatEvidenceTimestamp(watch.nextRunAt) : null}
+        attention={watch.state === 'delayed' || watch.state === 'quota'}
+        nextCheck={formatEvidenceTimestamp(watch.reviewRecovery ? watch.reviewRecovery.priorityCheckAt : watch.nextRunAt)}
+        reviewRetry={formatEvidenceTimestamp(watch.reviewRecovery?.retryAt)}
         lastCheck={watch.lastRunAt ? formatEvidenceTimestamp(watch.lastRunAt) : null}
         lastError={watch.lastError} busy={busy} onEdit={() => setScheduleOpen(true)} onPause={value => void setMonitoringPaused(value)}
+        addressForm={websiteAddress ? <SiteCheckAddressForm siteId={siteId} address={websiteAddress} onRefresh={onRefresh} /> : null}
+        coverage={priorityChecks ? <SiteMonitoringCoverage siteId={siteId} checks={priorityChecks} /> : null}
         notice={alertNotice ? <div className="mt-3"><Callout variant="warning">
           <p className="font-medium">{alertNotice.title}</p><p className="mt-1">{WATCH_ALERT_DELIVERY.undeliveredBody(formatAlertDate(alertNotice.at), watch.covered)}</p>
           <Button asChild size="sm" variant="outline" className="mt-2"><Link href={alertNotice.actionHref as Route}>{alertNotice.actionLabel}</Link></Button>
@@ -100,6 +125,9 @@ export function SiteSettingsControls({
         editor={scheduleOpen ? <SiteMonitoringSchedule siteId={siteId} interval={watch.interval} everyMinutes={watch.everyMinutes} onClose={() => setScheduleOpen(false)} onRefresh={onRefresh} /> : null}
       />
       <SiteNotificationSettingsPanel level={level} recovery={recovery} busy={busy} onChange={(nextLevel, nextRecovery) => void saveNotifications(nextLevel, nextRecovery)} />
+      {initial.journeyFocus !== undefined
+        ? <SiteJourneySettingsPanel focus={initial.journeyFocus} observation={initial.observedJourneyFocus}
+          busy={busy} onChange={focus => void saveJourneyFocus(focus)} /> : null}
 
       {busy ? <p role="status" className="text-sm">{C.settings.saving}</p> : null}
       {!removalOpen ? <SiteActionFeedback message={message} error={error} siteId={siteId} /> : null}

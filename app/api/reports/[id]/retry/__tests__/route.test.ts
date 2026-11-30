@@ -32,6 +32,7 @@ vi.mock('@/lib/security/rate-limit', () => ({
 }))
 
 import { POST } from '@/app/api/reports/[id]/retry/route'
+import { ParentAuditError } from '@/lib/audit/create-audit'
 
 function postReq() {
   return { json: async () => ({}) } as unknown as NextRequest
@@ -78,6 +79,7 @@ describe('POST /api/reports/[id]/retry', () => {
     prismaMock.audit.findUnique.mockResolvedValue(baseAudit({ userId: null, isPublic: false }))
     const res = await POST(postReq(), { params: Promise.resolve({ id: 'anon-1' }) })
     expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
     const body = await res.json()
     expect(body.status).toBe('QUEUED')
     expect(canRetryAnonymousAudit).toHaveBeenCalledWith(
@@ -86,6 +88,18 @@ describe('POST /api/reports/[id]/retry', () => {
       ['anon-1']
     )
     expect(retryAudit).toHaveBeenCalledWith('anon-1', { userId: null, anonymousAuditIds: ['anon-1'], visitorKey: 'visitor-own', clientId: 'test-client' })
+  })
+
+  it('returns a private conflict when the browser’s retry scope has changed', async () => {
+    resolveSessionUser.mockResolvedValue(null)
+    canManageAudit.mockReturnValue(false)
+    canRetryAnonymousAudit.mockReturnValue(true)
+    prismaMock.audit.findUnique.mockResolvedValue(baseAudit({ userId: null, isPublic: false }))
+    retryAudit.mockRejectedValueOnce(new ParentAuditError('This website has a newer check. Refresh to see it.', 409))
+    const response = await POST(postReq(), { params: Promise.resolve({ id: 'anon-1' }) })
+    expect(response.status).toBe(409)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await response.json()).toMatchObject({ message: 'This website has a newer check. Refresh to see it.' })
   })
 
   it('returns 403 for an anonymous teaser not present in the anon cookie', async () => {

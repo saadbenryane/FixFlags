@@ -6,18 +6,13 @@ import { accountStateSchema } from '../accounts/contracts'
 import { ACCOUNT_CHECK_COPY as C } from '@/lib/marketing/copy/account-checks'
 import { cancelSiteExecutions } from './cancel-executions'
 import { canonicalProductHost } from '@/lib/audit/product-intelligence'
-import { normalizeAuditNavigationUrl } from '@/lib/audit/url'
+import { normalizeAuditNavigationUrl, normalizeAuditUrl } from '@/lib/audit/url'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { reconcileEditedUptimeTarget } from '@/lib/uptime/monitor-target'
 import { retargetDefaultAvailability } from './default-availability-target'
 import { withdrawResearchConsentForSiteRemoval } from '@/lib/growth/research-consent'
 import type { Project } from '@prisma/client'
-
-export const siteSettingsWriteSchema = z.object({
-  notificationLevel: z.enum(['FLAGS', 'CRITICAL_ONLY', 'OFF']).optional(),
-  notifyOnRecovery: z.boolean().optional(),
-  accountChecksEnabled: z.boolean().optional(),
-}).strict().refine(value => Object.keys(value).length > 0)
+import { siteNameSchema, siteOwnerSettingsWriteSchema } from '../settings-contract'
 
 export const siteRemovalSchema = z.object({
   acknowledgeRemainingAccounts: z.literal(true).optional(),
@@ -27,17 +22,19 @@ export const siteRemovalSchema = z.object({
 type Owner = { projectId: string; userId: string }
 type Transaction = import('@prisma/client').Prisma.TransactionClient
 
-export async function updateOwnedSiteIdentity(owner: Owner, input: { name?: string; origin?: string }) {
-  return productTransaction(async tx => {
-    const where = { id: owner.projectId, userId: owner.userId, deletedAt: null }
+export async function updateOwnedSiteIdentity(owner: Owner, input: { name?: string; url?: string }, transaction?: Transaction) {
+  const name = input.name === undefined ? undefined : siteNameSchema.parse(input.name)
+  const update = async (tx: Transaction) => {
+    const where = { id: owner.projectId, userId: owner.userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' as const } }
     const current = await tx.project.findFirst({ where, select: { url: true, canonicalHost: true } })
     if (!current) throw new SiteRunRefusal('Project not found', 404, 'NOT_FOUND')
-    if (input.origin !== undefined && canonicalProductHost(input.origin) !== current.canonicalHost)
-      throw new SiteRunRefusal('A Project hostname cannot be changed; create the other Product instead', 409, 'PROJECT_HOST_MISMATCH')
+    if (input.url !== undefined && canonicalProductHost(input.url) !== current.canonicalHost)
+      throw new SiteRunRefusal('Use an address on this website.', 409, 'PROJECT_HOST_MISMATCH')
     const saved = await tx.project.update({ where: { ...where, canonicalHost: current.canonicalHost },
-      data: { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.origin !== undefined ? { url: input.origin } : {}) } })
+      data: { ...(name !== undefined ? { name } : {}), ...(input.url !== undefined ? { url: input.url } : {}) } })
     return reconcileEditedSiteTarget(tx, current.url, saved)
-  })
+  }
+  return transaction ? update(transaction) : productTransaction(update)
 }
 
 /** Both monitoring paths follow the saved identity in the same transaction. */
@@ -46,7 +43,7 @@ export async function reconcileEditedSiteTarget(tx: Transaction, previousUrl: st
   const before = normalizeAuditNavigationUrl(previousUrl), after = normalizeAuditNavigationUrl(site.url)
   if (!after.ok || before.ok && before.url === after.url) return site
   const current = await tx.project.update({ where: { id: site.id }, data: {
-    watchTargetRevision: { increment: 1 }, watchLeaseUntil: null, watchLastRunAt: null,
+    watchTargetRevision: { increment: 1 }, watchLeaseUntil: null, watchLastRunAt: null, watchBroadRetryAt: null, watchBroadFailureCount: 0,
     ...(site.watchInterval && site.watchNextRunAt && !site.watchPausedAt ? {
       watchNextRunAt: new Date(), watchConsecutiveFailures: 0, watchLastError: null,
     } : {}),
@@ -58,11 +55,16 @@ export async function reconcileEditedSiteTarget(tx: Transaction, previousUrl: st
 async function settingsTransaction<T>(tx: Transaction | undefined, run: (client: Transaction) => Promise<T>): Promise<T> {
   return tx ? run(tx) : prisma.$transaction(run)
 }
-export async function saveSiteSettings(owner: Owner, input: z.infer<typeof siteSettingsWriteSchema>, transaction?: Transaction) {
-  const changes = siteSettingsWriteSchema.parse(input)
-  await settingsTransaction(transaction, async tx => {
+export async function saveSiteSettings(owner: Owner, input: z.infer<typeof siteOwnerSettingsWriteSchema>, transaction?: Transaction) {
+  const { siteName, checkAddress, ...changes } = siteOwnerSettingsWriteSchema.parse(input)
+  if (checkAddress !== undefined && !normalizeAuditUrl(checkAddress).ok)
+    throw new SiteRunRefusal('Use a publicly accessible website address.', 400, 'INVALID_SITE_CHECK_ADDRESS')
+  const save = async (tx: Transaction) => {
+    if (siteName !== undefined || checkAddress !== undefined) await updateOwnedSiteIdentity(owner, { name: siteName, url: checkAddress }, tx)
+    if (!Object.keys(changes).length) return
     const result = await tx.project.updateMany({
-      where: { id: owner.projectId, userId: owner.userId, deletedAt: null },
+      where: { id: owner.projectId, userId: owner.userId, deletedAt: null,
+        ...(changes.journeyFocus !== undefined ? { user: { lifecycleStatus: 'ACTIVE' } } : {}) },
       data: { ...changes, ...(changes.accountChecksEnabled !== undefined ? { accountCheckRevision: { increment: 1 } } : {}) },
     })
     if (result.count !== 1) throw new SiteNotFound()
@@ -70,8 +72,11 @@ export async function saveSiteSettings(owner: Owner, input: z.infer<typeof siteS
       await tx.siteAccountMessage.deleteMany({ where: { account: { projectId: owner.projectId } } })
     if (changes.accountChecksEnabled === true)
       await tx.siteTestAccount.deleteMany({ where: { projectId: owner.projectId, state: 'DELETED', purpose: 'retained' } })
-  })
-  return { ok: true as const, ...changes }
+  }
+  if (transaction) await save(transaction)
+  else if (checkAddress !== undefined) await productTransaction(save)
+  else await settingsTransaction(undefined, save)
+  return { ok: true as const, ...changes, ...(siteName !== undefined ? { siteName } : {}), ...(checkAddress !== undefined ? { checkAddress } : {}) }
 }
 
 function accountSnapshot(accounts: Array<{ email: string; state: string }>) {
@@ -100,6 +105,7 @@ export async function removeSite(owner: Owner, input: z.infer<typeof siteRemoval
       accountChecksEnabled: false, accountCheckRevision: { increment: 1 },
       watchInterval: null, watchEveryMinutes: null, watchNextRunAt: null,
       watchLeaseUntil: null, watchLastError: null, watchConsecutiveFailures: 0,
+      watchBroadRetryAt: null, watchBroadFailureCount: 0,
     } })
     await tx.siteAccountMessage.deleteMany({ where: { account: { projectId: owner.projectId } } })
   })

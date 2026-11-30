@@ -57,13 +57,14 @@ export async function runJourneyReviewsForAudit(
     event: 'started',
   })
 
-  const auditRow = await prisma.audit.findUnique({
+  const auditRow = options.journeyRuns ? null : await prisma.audit.findUnique({
     where: { id: auditId },
-    select: { productContract: true },
+    select: { productContract: true, journeyPriority: true },
   })
   const contract = parseProductContract(auditRow?.productContract)
   const purpose = options.metadata ? detectPagePurpose(options.metadata, startUrl).purpose : null
-  const journeyRuns = options.journeyRuns ?? selectJourneyRuns(contract, purpose, options)
+  const journeyRuns = options.journeyRuns ?? selectJourneyRuns(contract, purpose,
+    { ...options, journeyPriority: auditRow?.journeyPriority })
 
   const browser = await getAuditBrowser()
   let findingCount = 0

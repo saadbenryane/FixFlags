@@ -11,7 +11,7 @@ export const FREE_TOOLS_PAGE = {
   open: (name: string) => `Open ${name}`,
   tools: [
     { href: '/tools/meta-preview', name: 'Link preview checker', summary: 'See the image, title, and description people get when you share a page.' },
-    { href: '/tools/broken-link-checker', name: 'Broken link checker', summary: 'Find links on a page that return errors or do not respond.' },
+    { href: '/tools/broken-link-checker', name: 'Broken link checker', summary: 'See which links on a page open, return errors or need another look.' },
     { href: '/tools/placeholder-detector', name: 'Placeholder copy detector', summary: 'Find lorem ipsum, TODOs, and leftover template text before visitors do.' },
   ],
   fullCheck: {

@@ -586,7 +586,7 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
 
   it('opens one incident after confirmation and creates one recovery receipt', async () => {
     const { monitor, job, project, user } = await monitorFixture()
-    async function expectCurrentHealth(state: 'flags' | 'could_not_verify', label = 'Offline') {
+    async function expectCurrentHealth(state: 'flags' | 'could_not_verify', label = 'Watched page unavailable') {
       const home = (await loadSiteHome(project.id, { ownerEvidence: true }))!
       const sites = await loadSiteSummaries(user.id)
       expect(home.presentation.result.state).toBe(state)
@@ -623,6 +623,7 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     const otherOwner = await mcpCall({ ...user, id: 'other-owner' }, MCP_TOOLS.listOutcomes.name, { siteId: project.id, uptimeWindow: '24h' })
     expect(otherOwner.isError).toBe(true)
     const originalIncident = await db().uptimeIncident.findFirstOrThrow()
+    expect(originalIncident).toMatchObject({ failureStatusCode: 503, recoveryStatusCode: null })
     const originalNotification = await db().uptimeNotification.findFirstOrThrow()
     vi.setSystemTime(new Date(originTime.getTime() + 5 * SLOT_MINUTE_MS))
     await executeUptimeProbe({ ...job, scheduledAt: new Date().toISOString() }, async () => ({ ...online, result: 'UNKNOWN', reason: 'access_blocked' }))
@@ -640,7 +641,8 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     vi.setSystemTime(new Date(originTime.getTime() + 20 * SLOT_MINUTE_MS))
     await executeUptimeProbe({ ...job, scheduledAt: new Date().toISOString() }, async () => online)
     const recovered = await db().uptimeIncident.findFirstOrThrow()
-    expect(recovered.recoveredAt).toEqual(new Date(originTime.getTime() + 20 * SLOT_MINUTE_MS))
+    expect(recovered).toMatchObject({ recoveredAt: new Date(originTime.getTime() + 20 * SLOT_MINUTE_MS),
+      failureStatusCode: 503, recoveryStatusCode: 200 })
     expect(await db().uptimeNotification.count()).toBe(2)
     // HTTP recovery cannot establish the unrelated public analysis capabilities.
     await expectCurrentHealth('could_not_verify')
@@ -766,7 +768,10 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     const { project, monitor, job } = await monitorFixture()
     await db().uptimeIncident.create({ data: { monitorId: monitor.id, version: 1, targetUrl: project.url, startedAt: originTime, confirmedAt: originTime, reason: 'response_error' } })
     await db().project.update({ where: { id: project.id }, data: { url: 'https://example.org/' } })
-    expect(await loadUptimeSummary(uptimeReadSite(project))).toMatchObject({ state: 'unknown', incidentOpen: false, openIncidentCount: 1 })
+    expect(await loadUptimeSummary(uptimeReadSite(project))).toMatchObject({ state: 'unknown', incidentOpen: false, openIncidentCount: 0 })
+    expect(await loadUptimeHistory(uptimeReadSite(project))).toMatchObject({
+      incidents: [{ targetUrl: project.url, recoveredAt: null }],
+    })
     expect((await loadSiteHome(project.id, { ownerEvidence: true }))!.presentation.result.state).toBe('could_not_verify')
     const observe = vi.fn(async () => online)
     await executeUptimeProbe(job, observe)

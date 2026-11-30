@@ -6,7 +6,7 @@ import { outcomeFreshnessDisclosure } from './outcome-state'
 import { BOARD_PREVIEW_COPY as B } from '@/lib/marketing/copy/board-preview'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
-import { UPTIME_COPY as U } from '@/lib/marketing/copy/uptime'
+import { UPTIME_COPY as U, uptimeFailureDetail } from '@/lib/marketing/copy/uptime'
 import type { ToolItem, BoardSummaryItem } from './board-types'
 
 export function outcomeCardFreshness(outcome: SiteHomeView['outcomes'][number]): string {
@@ -73,9 +73,11 @@ export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: 
   }))
   const uptimeEvents = (view.uptimeEvents ?? []).flatMap(incident => [
     { id: `uptime-down-${incident.id}`, title: U.eventDown, detail: incident.targetUrl, time: formatEvidenceTimestamp(incident.confirmedAt) ?? incident.confirmedAt,
-      dateTime: incident.confirmedAt, state: 'attention' as const, evidenceHref: `/sites/${siteId}#category-uptime`, evidenceLabel: U.details },
+      dateTime: incident.confirmedAt, state: 'attention' as const, resultLabel: uptimeFailureDetail(incident),
+      evidenceHref: `/sites/${siteId}#category-uptime`, evidenceLabel: U.details },
     ...(incident.recoveredAt ? [{ id: `uptime-recovered-${incident.id}`, title: U.eventRecovered, detail: incident.targetUrl,
       time: formatEvidenceTimestamp(incident.recoveredAt) ?? incident.recoveredAt, dateTime: incident.recoveredAt, state: 'healthy' as const,
+      resultLabel: incident.recoveryStatusCode == null ? undefined : U.httpStatus(incident.recoveryStatusCode),
       evidenceHref: `/sites/${siteId}#category-uptime`, evidenceLabel: U.details }] : incident.supersededAt ? [{
       id: `uptime-superseded-${incident.id}`, title: U.targetChanged, detail: incident.targetUrl,
       time: formatEvidenceTimestamp(incident.supersededAt) ?? incident.supersededAt, dateTime: incident.supersededAt, state: 'unknown' as const,

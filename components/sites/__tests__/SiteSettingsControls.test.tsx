@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SiteIntegrationsPanel } from '@/components/sites/SiteIntegrationsPanel'
 import { SiteIntegrationsControls } from '@/components/sites/SiteIntegrationsControls'
 import { SiteSettingsControls } from '@/components/sites/SiteSettingsControls'
-import { SiteAdvancedSettings } from '@/components/sites/SiteSettingsPanels'
+import { SiteAdvancedSettings, SiteIdentitySettingsPanel, SiteJourneySettingsPanel } from '@/components/sites/SiteSettingsPanels'
 import { SCAN_LIMIT_GATE } from '@/lib/marketing/copy-barrel'
 import { siteViewFixture } from '@/lib/sites/__tests__/site-view-fixture'
 import type { SiteHomeView } from '@/lib/sites/application/queries'
@@ -40,9 +40,10 @@ function respond(body: unknown, status = 200) {
   }
 }
 
-function renderControls(googleConfigured = false, integrations = false, refreshed?: Partial<SiteHomeView['settings']>) {
+function renderControls(googleConfigured = false, integrations = false, refreshed?: Partial<SiteHomeView['settings']>,
+  journeyFocus: SiteHomeView['settings']['journeyFocus'] = null) {
   const fixture = siteViewFixture()
-  let initial = { ...fixture.settings, shopify: { ...fixture.settings.shopify, configured: true },
+  let initial: SiteHomeView['settings'] = { ...fixture.settings, journeyFocus, shopify: { ...fixture.settings.shopify, configured: true },
     searchConsole: { ...fixture.settings.searchConsole, configured: googleConfigured },
     analytics: { ...fixture.settings.analytics, configured: googleConfigured } }
   const onRefresh = async () => {
@@ -69,9 +70,72 @@ function mockOptions(save: (url: string, options?: RequestInit) => unknown) {
 }
 
 describe('SiteSettingsControls Watch', () => {
+  it('keeps the full review retry distinct from the next priority check and the last completion', () => {
+    const { watch, settings } = siteViewFixture()
+    render(<SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings} watch={{ ...watch,
+      state: 'delayed', label: 'Full review delayed', interval: 'hourly', nextRunAt: '2026-11-30T10:00:00.000Z',
+      lastRunAt: '2026-11-30T09:00:00.000Z', reviewRecovery: { retryAt: '2026-11-30T12:00:00.000Z', priorityCheckAt: '2026-11-30T10:00:00.000Z' },
+    }} />)
+    expect(screen.getByText('Full review delayed').querySelector('i')).toHaveAttribute('data-attention', 'true')
+    expect(screen.getByText('Next priority check').nextElementSibling).toHaveTextContent('10:00 AM UTC')
+    expect(screen.getByText('Full review retry').nextElementSibling).toHaveTextContent('12:00 PM UTC')
+    expect(screen.getByText('Last completed check').nextElementSibling).toHaveTextContent('9:00 AM UTC')
+  })
   afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('shows the current Watch page and saves a verified change through owner Settings', async () => {
+    const checkAddress = 'https://example.com/booking'
+    const fetchMock = vi.fn(async () => respond({ ok: true, checkAddress }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { watch, settings } = siteViewFixture()
+    const element = (address: string) => <SiteSettingsControls siteId="site-1" onRefresh={onRefresh} initial={settings}
+      watch={watch} websiteAddress={address} />
+    const onRefresh = vi.fn(async () => panel.rerender(element(checkAddress)))
+    const panel = render(element('https://example.com/pricing'))
+    const input = screen.getByRole('textbox', { name: 'Page to watch' })
+    const save = screen.getByRole('button', { name: 'Save page to watch' })
+    expect(input).toHaveValue('https://example.com/pricing')
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: 'https://example.com/booking?access=temporary' } })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: 'example.com/booking' } })
+    fireEvent.click(save)
+    expect(await screen.findByText('Page to watch saved.')).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledWith('/api/sites/site-1/settings', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ checkAddress }),
+    }))
+    await waitFor(() => expect(input).toHaveValue(checkAddress))
+    expect(save).toBeDisabled()
+  })
+
+  it.each(['suggestion', 'custom name'])('saves the %s through owner Settings and updates the name after refresh', async choice => {
+    const observedName = 'Northside Bookkeeping'
+    const savedName = choice === 'suggestion' ? observedName : 'Northside client site'
+    const observation = { name: observedName, observedAt: '2026-11-30T10:00:00.000Z' }
+    const fetchMock = vi.fn(async () => respond({ ok: true, siteName: savedName }))
+    vi.stubGlobal('fetch', fetchMock)
+    const onRefresh = vi.fn(async () => panel.rerender(<SiteIdentitySettingsPanel siteId="site-1" name={savedName} onRefresh={onRefresh} />))
+    const panel = render(<SiteIdentitySettingsPanel siteId="site-1" name="example.com" observation={observation} onRefresh={onRefresh} />)
+    const input = screen.getByRole('textbox', { name: 'Name in FixFlags' })
+    const save = screen.getByRole('button', { name: 'Save name' })
+    expect(input).toHaveValue('example.com')
+    expect(save).toBeDisabled()
+    expect(screen.getByText(observedName)).toBeVisible()
+    if (choice === 'suggestion') fireEvent.click(screen.getByRole('button', { name: 'Use suggested name' }))
+    else {
+      fireEvent.change(input, { target: { value: savedName } })
+      fireEvent.click(save)
+    }
+    await waitFor(() => expect(input).toHaveValue(savedName))
+    expect(fetchMock).toHaveBeenCalledWith('/api/sites/site-1/settings', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ siteName: savedName }),
+    }))
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('Website name saved.')).toBeVisible()
   })
 
   it('shows concise integration purposes and the available connection action', () => {
@@ -121,6 +185,44 @@ describe('SiteSettingsControls Watch', () => {
     expect(screen.getByRole('combobox', { name: 'Email me' })).toHaveValue('FLAGS')
     expect(screen.getByRole('checkbox', { name: /when a fix is verified/ })).toBeEnabled()
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [null, 'CONTACT', 'Let FixFlags choose', 'Getting in touch'],
+    ['PRICING', null, 'Comparing prices', 'Let FixFlags choose'],
+  ] as const)('saves a customer journey change from %s to %s', async (before, after, initialLabel, savedLabel) => {
+    const fetchMock = vi.fn(async () => respond({ ok: true, journeyFocus: after }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderControls(false, false, { journeyFocus: after }, before)
+    const select = screen.getByRole('combobox', { name: 'What matters most?' })
+    expect(select).toHaveDisplayValue(initialLabel)
+    fireEvent.change(select, { target: { value: after ?? '' } })
+    expect(await screen.findByText('Customer journey saved for new reviews.')).toBeVisible()
+    expect(select).toHaveDisplayValue(savedLabel)
+    expect(fetchMock).toHaveBeenCalledWith('/api/sites/site-1/settings', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ journeyFocus: after }),
+    }))
+  })
+
+  it('keeps the last saved journey when a response confirms a different choice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => respond({ ok: true, journeyFocus: 'SIGNUP' })))
+    renderControls()
+    const select = screen.getByRole('combobox', { name: 'What matters most?' })
+    fireEvent.change(select, { target: { value: 'CONTACT' } })
+    expect(await screen.findByText('FixFlags could not confirm the saved journey. Try again.')).toBeVisible()
+    expect(select).toHaveDisplayValue('Let FixFlags choose')
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('describes the public check behind automatic ordering and hides the suggestion for an explicit choice', () => {
+    const observation = { focus: 'CONTACT', observedAt: '2026-11-29T12:00:00.000Z' } as const
+    const props = { busy: false, observation, onChange: vi.fn() }
+    const view = render(<SiteJourneySettingsPanel {...props} focus={null} />)
+    expect(screen.getByRole('combobox', { name: 'What matters most?' }))
+      .toHaveAccessibleDescription('The public check on Nov 29, 2026, 12:00 PM UTC followed a contact link.')
+    view.rerender(<SiteJourneySettingsPanel {...props} focus="PRICING" />)
+    expect(screen.getByRole('combobox', { name: 'What matters most?' })).toHaveDisplayValue('Comparing prices')
+    expect(screen.queryByText(/followed a contact link/)).not.toBeInTheDocument()
   })
 
   it('does not claim a different cadence than the one clicked', async () => {

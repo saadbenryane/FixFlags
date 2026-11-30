@@ -17,7 +17,7 @@ describe('recorded journey scope and fact assessment', () => {
       .toEqual([{ journeyType: 'signup', route: one.route }, { journeyType: 'signup', route: two.route }])
   })
   it('does not rediscover journeys when the recorded verification scope is empty', () => {
-    expect(selectJourneyRuns(null, null, { expectedJourneyConditions: [] })).toEqual([])
+    expect(selectJourneyRuns(null, null, { expectedJourneyConditions: [], journeyPriority: ['contact-support'] })).toEqual([])
   })
   it('retains a previously observed route even when page-purpose discovery would omit that journey', () => {
     const original = condition('#original')

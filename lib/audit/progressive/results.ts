@@ -13,6 +13,8 @@ import { nativeHttpEvidenceSchema } from '../native-http-evidence'
 import { recordedFindingArtifactsSql } from './recorded-findings'
 import { relatedProjectionChecks } from '../suppression'
 import { matchesRecordedVerifierPage, matchesRecordedVerifierTask } from '@/lib/improvements/verifier-scope'
+import { isPublicPreviewTask, readPublicPreviewObservations } from '../checks/public-site-preview'
+import { recordPublicPreviewAvailable } from '@/lib/analytics/public-preview-event'
 
 export const flagSchema = z.object({
   checkId: z.string().min(1), rubric: z.enum(['MESSAGE', 'EXPERIENCE', 'REACH']),
@@ -34,6 +36,16 @@ export const checkArtifactSchema = z.object({
   pageResponseInterrupted: z.literal(true).optional(),
 }).strict().refine(result => !result.pageResponseInterrupted || result.receipt.module === 'page-response' &&
   result.receipt.complete === false && result.receipt.execution?.source === 'http', 'Page response interruption requires an incomplete HTTP observation')
+
+export async function recordTaskPreview(context: TaskContext, tx: Prisma.TransactionClient) {
+  const { audit, task, input } = context
+  if (audit.userId || audit.projectId || audit.parentId || audit.isPublic || audit.scanAccessEncrypted ||
+      !input.primary || input.pageUrl !== audit.url || !isPublicPreviewTask(input.module, task.targetKey)) return
+  const observations = await readPublicPreviewObservations(tx, { auditId: audit.id, pageUrl: input.pageUrl, taskId: task.id })
+  if (!observations.length) return
+  const site = await tx.provisionalSite.findFirst({ where: { primaryAuditId: audit.id, claimedProjectId: null }, select: { id: true } })
+  if (site) await recordPublicPreviewAvailable(tx, audit.id)
+}
 
 /** A shared collector may inspect more than a category admits. Only admitted
  * findings can be committed or later reconstructed from its task artifact. */

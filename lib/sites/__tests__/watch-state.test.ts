@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { watchBoardState, watchIsCovered, watchBoardLabel } from '@/lib/sites/watch-state'
+import { watchBoardState, watchIsCovered, watchBoardLabel, watchReviewRecovery } from '@/lib/sites/watch-state'
 
 describe('watch board truth', () => {
+  it('shows a priority check only for an eligible slot before the full review retry is due', () => {
+    const now = new Date('2026-11-30T09:00:00Z'), retryAt = new Date('2026-11-30T12:00:00Z'), nextRunAt = new Date('2026-11-30T10:00:00Z')
+    const input = { state: 'delayed' as const, now, retryAt, nextRunAt, hasPriorityChecks: true }
+    expect(watchReviewRecovery(input)).toEqual({ retryAt: retryAt.toISOString(), priorityCheckAt: nextRunAt.toISOString() })
+    expect(watchReviewRecovery({ ...input, hasPriorityChecks: false })?.priorityCheckAt).toBeNull()
+    expect(watchReviewRecovery({ ...input, now: retryAt })?.priorityCheckAt).toBeNull()
+    expect(watchReviewRecovery({ ...input, nextRunAt: retryAt })?.priorityCheckAt).toBeNull()
+    expect(watchReviewRecovery({ ...input, state: 'paused' })).toBeUndefined()
+    expect(watchReviewRecovery({ ...input, state: 'quota' })).toBeUndefined()
+  })
   it('does not claim monitoring coverage after its due commitment is overdue', () => {
     const now = new Date('2026-10-20T12:00:00Z')
     const overdue = watchBoardState({ interval: 'daily', nextRunAt: new Date('2026-10-20T11:54:59Z'),

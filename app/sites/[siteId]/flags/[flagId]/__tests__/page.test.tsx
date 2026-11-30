@@ -269,13 +269,16 @@ describe('Flag verification attempts', () => {
     expect(repairCalls.every(([url]) => url === `/api/sites/site-1/flags/${reference}/fix`)).toBe(true)
   })
 
-  it('leads an unverified Flag with recorded evidence instead of previous repair instructions', async () => {
+  it('leads an unverified Flag with evidence and keeps Recheck visible while previous instructions are collapsed', async () => {
     const detail = await mocks.loadSiteBoardFlag()
     mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag, status: 'UNVERIFIED' } })
     render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
     const evidence = screen.getByRole('heading', { name: SITE_BOARD_COPY.flagEvidence })
+    const recheck = screen.getByRole('button', { name: SITE_BOARD_COPY.verifyFix })
     const summary = screen.getByText(C.previousFixInstructions)
-    expect(evidence.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(evidence.compareDocumentPosition(recheck) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(recheck.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(recheck).toBeVisible()
     expect(summary.closest('details')).not.toHaveAttribute('open')
     expect(screen.queryByRole('heading', { name: SITE_BOARD_COPY.fixAndVerify })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt })).not.toBeVisible()

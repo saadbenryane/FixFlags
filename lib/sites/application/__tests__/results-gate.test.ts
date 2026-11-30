@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ audit: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { audit: { findUnique: mocks.audit } } }))
+const mocks = vi.hoisted(() => ({ audit: vi.fn(), receipts: vi.fn() }))
+vi.mock('@/lib/db', () => ({ prisma: { audit: { findUnique: mocks.audit }, auditVerificationReceipt: { findMany: mocks.receipts } } }))
 import { loadSiteResultsGate, siteResultsGateState } from '../results-gate'
 import type { SiteRecord } from '@/lib/sites/types'
 
@@ -9,15 +9,82 @@ const site = { siteId: 'p_visitor', kind: 'provisional', url: 'https://www.examp
   projectId: null, provisionalSiteId: 'visitor', primaryAuditId: 'audit-1', watchInterval: null, watchNextRunAt: null, watchPausedAt: null,
   watchLastRunAt: null, watchLastError: null, watchConsecutiveFailures: 0, userId: null } satisfies SiteRecord
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => { vi.resetAllMocks(); mocks.receipts.mockResolvedValue([]) })
 
 describe('Site results gate', () => {
-  it('reads only the check status, never its findings', async () => {
-    mocks.audit.mockResolvedValue({ status: 'CHECKING' })
+  it('returns only the stage while a check is queued', async () => {
+    mocks.audit.mockResolvedValue({ status: 'QUEUED' })
     expect(await loadSiteResultsGate(site, false)).toEqual({ kind: 'results_gate', siteId: 'p_visitor', host: 'example.com',
-      state: 'running', stage: 1, continuation: 'sign_in', startedAt: null, lastActivityAt: null, queued: false })
-    expect(mocks.audit).toHaveBeenCalledWith({ where: { id: 'audit-1' }, select: { status: true, createdAt: true, startedAt: true,
-      pipelineEvents: { where: { event: 'projection_changed' }, orderBy: { sequence: 'desc' }, take: 1, select: { occurredAt: true } } } })
+      state: 'running', stage: 0, continuation: 'sign_in', startedAt: null, lastActivityAt: null, queued: true,
+      observations: [], limitedCoverage: false })
+    expect(mocks.receipts).not.toHaveBeenCalled()
+  })
+
+  it.each([null, 'missing-audit'])('stops at an unavailable result when its primary execution is missing (%s)', async primaryAuditId => {
+    mocks.audit.mockResolvedValue(null)
+    expect(await loadSiteResultsGate({ ...site, primaryAuditId }, false))
+      .toMatchObject({ state: 'unavailable', stage: 0, queued: false, observations: [] })
+    expect(mocks.receipts).not.toHaveBeenCalled()
+  })
+
+  it('projects only complete primary-page assertions from a current public receipt', async () => {
+    const pageUrl = 'https://www.example.com/?key=secret'
+    mocks.audit.mockResolvedValue({ status: 'CHECKING', url: pageUrl })
+    const assertion = { name: 'Name', expected: 'Expected', observed: 'private diagnostic content', complete: true }
+    const execution = { auditId: 'audit-1', taskId: 'metadata-1', checkVersion: 1, source: 'rendered-dom', collectedAt: '2026-11-29T12:00:00Z' }
+    let metadata = { kind: 'site-module-check', version: 1, module: 'metadata', passed: false, applicable: true, pageUrl,
+      complete: false, execution, assertions: [
+        { ...assertion, key: 'title-presence', passed: false },
+        { ...assertion, key: 'description-presence', passed: false, complete: false },
+        { ...assertion, key: 'viewport-presence', passed: true },
+        { ...assertion, key: 'language-presence', passed: true },
+      ] }
+    const receipt = (detail: unknown) => ({ taskId: 'metadata-1', targetKey: 'module:metadata', task: { targetKey: 'task:p0:metadata' }, detail })
+    mocks.receipts.mockResolvedValue([receipt(metadata)])
+    const view = await loadSiteResultsGate(site, false)
+    expect(view.observations).toEqual([{ check: 'title-presence', result: 'attention' }, { check: 'viewport-presence', result: 'passed' }])
+    expect(JSON.stringify(view)).not.toMatch(/private\.example|secret|diagnostic content|metadata-1/)
+    expect(mocks.receipts).toHaveBeenCalledWith(expect.objectContaining({ take: 2, where: expect.objectContaining({
+      auditId: 'audit-1', audit: { userId: null, projectId: null, scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false,
+        OR: [{ parentId: null }, { parentId: { not: null }, executionSpec: { path: ['publicPreviewRetry'], equals: 'v1' } }] },
+      pageUrl, task: { is: expect.objectContaining({ pageUrl, workKind: 'check', workState: 'COMPLETED', status: 'COMPLETED' }) },
+    }) }))
+    metadata = { ...metadata, execution: { ...execution, auditId: 'different-audit' } }
+    mocks.receipts.mockResolvedValue([receipt(metadata)])
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual([])
+    mocks.receipts.mockResolvedValue([receipt({ ...metadata, execution, pageUrl: 'https://www.example.com/other' })])
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual([])
+  })
+
+  it('only projects the numeric response fact from a qualifying HTTP receipt', async () => {
+    const pageUrl = 'https://www.example.com/landing?private=1'
+    mocks.audit.mockResolvedValue({ status: 'CHECKING', url: pageUrl })
+    const assertion = { key: 'page-response', name: 'Public page response', expected: 'Available',
+      observed: 'Private diagnostic content', complete: true, passed: false, pageResponse: { kind: 'http_error', status: 503 } }
+    const execution = { auditId: 'audit-1', taskId: 'page-response-1', checkVersion: 1, source: 'http', collectedAt: '2026-11-29T12:00:00Z' }
+    const receipt = (assertionDetail: unknown, source = 'http') => ({
+      taskId: execution.taskId, targetKey: 'module:page-response', task: { targetKey: 'task:p0:page-response' },
+      detail: { kind: 'site-module-check', version: 1, module: 'page-response', passed: false, applicable: true, pageUrl,
+        execution: { ...execution, source }, assertions: [assertionDetail] },
+    })
+    mocks.receipts.mockResolvedValue([receipt(assertion)])
+    const view = await loadSiteResultsGate(site, false)
+    expect(view.observations).toEqual([{ check: 'page-response', result: 'attention', pageResponse: { kind: 'http_error', status: 503 } }])
+    expect(JSON.stringify(view)).not.toMatch(/private=1|Private diagnostic content|page-response-1/)
+    mocks.receipts.mockResolvedValue([receipt({ ...assertion, complete: false })])
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual([])
+    mocks.receipts.mockResolvedValue([receipt({ ...assertion, pageResponse: undefined })])
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual([{ check: 'page-response', result: 'attention' }])
+    mocks.receipts.mockResolvedValue([receipt(assertion, 'rendered-dom')])
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual([{ check: 'page-response', result: 'attention' }])
+  })
+
+  it('offers recovery for the failed private root and keeps repeat failures terminal', async () => {
+    const audit = { url: site.url, status: 'FAILED', parentId: null, userId: null, projectId: null,
+      scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false }
+    mocks.audit.mockResolvedValueOnce(audit).mockResolvedValueOnce({ ...audit, parentId: 'original' })
+    expect(await loadSiteResultsGate(site, false)).toMatchObject({ retryAuditId: 'audit-1', state: 'failed' })
+    expect(await loadSiteResultsGate(site, false)).not.toHaveProperty('retryAuditId')
   })
 
   it('asks a signed-in visitor to claim and a signed-out visitor to sign up', async () => {
@@ -33,7 +100,8 @@ describe('Site results gate', () => {
   })
 
   it('maps every status to running, ready or failed', () => {
-    expect(['QUEUED', 'CAPTURING', 'CHECKING', 'JUDGING', 'FINALIZING', null].map(siteResultsGateState)).toEqual(Array(6).fill('running'))
+    expect(['QUEUED', 'CAPTURING', 'CHECKING', 'JUDGING', 'FINALIZING'].map(siteResultsGateState)).toEqual(Array(5).fill('running'))
+    expect([undefined, null, 'unrecognized'].map(siteResultsGateState)).toEqual(Array(3).fill('unavailable'))
     expect(siteResultsGateState('COMPLETED')).toBe('ready')
     expect(siteResultsGateState('FAILED')).toBe('failed')
   })

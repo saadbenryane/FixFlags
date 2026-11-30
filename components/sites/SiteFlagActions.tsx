@@ -19,17 +19,18 @@ import { useSiteAction } from '@/hooks/useSiteAction'
 import { executeSiteAction, fetchSiteActionJson, isSiteRunConflict, refreshAfterVerificationConflict, SiteActionError } from '@/lib/sites/client-actions'
 import { flagVerificationStatusSchema } from '@/lib/sites/flag-panel'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { SiteActionFeedback } from './SiteActionFeedback'
 import styles from './SiteFlagActions.module.css'
 import { readVerificationIntent, startVerificationIntent, completeVerificationIntent } from '@/lib/sites/client-verification-intent'
 
-type SiteFlagActionsProps = { compact?: boolean; siteId: string; flagId: string; referenceFlagId?: string; initial: SiteHomeView; initialVerificationAuditId?: string | null; verifying?: boolean; repairGuidance: RepairGuidanceState; initialFix?: string; sourceAuditId?: string; onVerificationSettled?: () => Promise<unknown> }
+type SiteFlagActionsProps = { compact?: boolean; evidenceFirst?: boolean; siteId: string; flagId: string; referenceFlagId?: string; initial: SiteHomeView; initialVerificationAuditId?: string | null; verifying?: boolean; repairGuidance: RepairGuidanceState; initialFix?: string; sourceAuditId?: string; onVerificationSettled?: () => Promise<unknown> }
 export function SiteFlagActions(props: SiteFlagActionsProps) {
   const selection = JSON.stringify([props.initial.site.userId, props.siteId, props.flagId, props.referenceFlagId ?? props.flagId, props.sourceAuditId ?? null])
   return <SiteResourceBoundary siteId={props.siteId} initial={props.initial}><SiteFlagActionsContent key={selection} {...props} selection={selection} /></SiteResourceBoundary>
 }
 
-function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlagId = flagId, initialVerificationAuditId = null, verifying = false, repairGuidance, initialFix, sourceAuditId, onVerificationSettled, selection }: SiteFlagActionsProps & { selection: string }) {
+function SiteFlagActionsContent({ compact = false, evidenceFirst = false, siteId, flagId, referenceFlagId = flagId, initialVerificationAuditId = null, verifying = false, repairGuidance, initialFix, sourceAuditId, onVerificationSettled, selection }: SiteFlagActionsProps & { selection: string }) {
   const router = useRouter()
   const { busy, message, error, submit, clearFeedback } = useSiteAction({ scope: selection })
   const { view, refresh, disconnected } = useSharedSiteResource(siteId, observeSource)
@@ -46,9 +47,22 @@ function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlag
       if (!response.ok || !result.success || result.data.auditId !== audit) throw new SiteActionError(SITE_ACTION_COPY.updatesDisconnected)
       return result.data
     }, { revalidateOnMount: false, refreshInterval: status => status?.verifying === false ? 0 : 2500 })
+  const completion = useSWR(verificationAuditId && verification.data?.verifying === false
+    ? ['flag-verification-result', selection, verificationAuditId] as const : null, async ([, , audit]) => {
+    await refresh()
+    await onVerificationSettled?.()
+    return audit
+  }, { shouldRetryOnError: false, revalidateIfStale: false, revalidateOnFocus: false, revalidateOnReconnect: false })
   const settledAudit = useRef<string | null>(null)
-  const verificationPending = (verificationAuditId ? verification.data?.verifying !== false : verifying) || currentFlag?.verificationState === 'verifying'
-  const feedbackMessage = !verificationPending && message === SITE_BOARD_COPY.verificationStarted ? null : message
+  const checkFinished = Boolean(verificationAuditId && verification.data?.verifying === false)
+  const awaitingResult = checkFinished && completion.data !== verificationAuditId
+  const checking = (verificationAuditId ? !checkFinished : verifying) || currentFlag?.verificationState === 'verifying'
+  const verificationPending = checking || awaitingResult
+  const verificationBusy = busy || (awaitingResult ? !completion.error || completion.isValidating : checking)
+  const verificationCopy = SITE_ACTION_COPY.verificationResult
+  const verifyLabel = awaitingResult ? completion.error && !completion.isValidating ? verificationCopy.finished : verificationCopy.loading
+    : busy || checking ? SITE_BOARD_COPY.verifying : SITE_BOARD_COPY.verifyFix
+  const feedbackMessage = (!checking || checkFinished) && message === SITE_BOARD_COPY.verificationStarted ? null : message
   const siteCheckInProgress = view.activeRuns.some(run => run.status !== 'INTERRUPTED')
   const runConflict = isSiteRunConflict(error)
   const [restoredIntent] = useState(() => readVerificationIntent(selection, referenceFlagId))
@@ -93,13 +107,11 @@ function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlag
 
 
   useEffect(() => {
-    if (!verificationAuditId || verification.data?.verifying !== false || settledAudit.current === verificationAuditId) return
+    if (!verificationAuditId || completion.data !== verificationAuditId || settledAudit.current === verificationAuditId) return
     settledAudit.current = verificationAuditId
     setSubmittedAuditId(null)
-    void refresh().catch(() => { /* Keep the existing Site read failure state. */ })
-    if (onVerificationSettled) void onVerificationSettled().catch(() => { /* The detail read shows its retry control. */ })
-    else router.refresh()
-  }, [verificationAuditId, verification.data, refresh, onVerificationSettled, router])
+    if (!onVerificationSettled) router.refresh()
+  }, [verificationAuditId, completion.data, onVerificationSettled, router])
 
   async function verify() {
     if (verificationPending || siteCheckInProgress) return
@@ -128,35 +140,46 @@ function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlag
     }, async signal => { await refresh(); if (!signal.aborted) router.refresh() })
   }
 
+  const repairInstructions = <div ref={guidanceActions}>
+    {currentGuidance === 'ready' ? <>
+      <div className={!compact && !evidenceFirst ? '[&>span]:w-full [&_button]:w-full' : undefined}>
+        <SitePromptCopyButton key={`${siteId}:${referenceFlagId}`} siteId={siteId} flagId={referenceFlagId} sourceFlagId={flagId} presentation={compact ? 'preview' : 'button'} />
+      </div>
+      {!compact && guidance?.trim() ? <details className={styles.guidance}>
+        <summary>{SITE_BOARD_COPY.readFixGuidance}<ChevronDown size={14} aria-hidden /></summary>
+        <p>{guidance}</p>
+      </details> : null}
+    </> : <div className="space-y-3 rounded-card bg-muted/30 p-4">
+      <p role="status" className="text-sm leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.repairGuidance[currentGuidance]}</p>
+      {currentGuidance === 'pending' ? <Button type="button" variant="outline" onClick={() => { guidanceRefreshRequested.current = true; router.refresh() }}>{SITE_ACTION_COPY.repairGuidance.refresh}</Button>
+        : <Button variant="outline" asChild><Link href={`/sites/${siteId}`}>{SITE_ACTION_COPY.repairGuidance.overview}</Link></Button>}
+    </div>}
+  </div>
+  const recheck = <>
+    <Button className={compact || evidenceFirst ? undefined : 'w-full'} variant="outline" disabled={busy || verificationPending} aria-busy={verificationBusy || undefined} onClick={() => { clearFeedback(); setVerifyOpen(true) }}>
+      <ShieldCheck aria-hidden="true" />{verifyLabel}
+    </Button>
+    {!verifyOpen ? <SiteActionFeedback message={feedbackMessage} error={error} siteId={siteId} /> : null}
+  </>
+
   return (
     <div className={styles.actions}>
-      {compact ? <div className="space-y-3">
-        <div ref={guidanceActions}>
-          {currentGuidance === 'ready' ? <SitePromptCopyButton key={`${siteId}:${referenceFlagId}`} siteId={siteId} flagId={referenceFlagId} sourceFlagId={flagId} presentation="preview" /> : <div className="space-y-3 rounded-card bg-muted/30 p-4">
-            <p role="status" className="text-sm leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.repairGuidance[currentGuidance]}</p>
-            {currentGuidance === 'pending' ? <Button type="button" variant="outline" onClick={() => { guidanceRefreshRequested.current = true; router.refresh() }}>{SITE_ACTION_COPY.repairGuidance.refresh}</Button>
-              : <Button variant="outline" asChild><Link href={`/sites/${siteId}`}>{SITE_ACTION_COPY.repairGuidance.overview}</Link></Button>}
-          </div>}
-        </div>
-        <Button variant="outline" disabled={busy || verificationPending} aria-busy={busy || verificationPending || undefined} onClick={() => { clearFeedback(); setVerifyOpen(true) }}><ShieldCheck aria-hidden />{verificationPending ? SITE_BOARD_COPY.verifying : SITE_BOARD_COPY.verifyFix}</Button>
-        {!verifyOpen ? <SiteActionFeedback message={feedbackMessage} error={error} siteId={siteId} /> : null}
+      {evidenceFirst ? <div className="space-y-3">
+        {recheck}
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_DASHBOARD_COPY.previousFixInstructions}</summary>
+          <div className="mt-3">{!compact && currentGuidance === 'ready' ? <p className={styles.description}>{SITE_BOARD_COPY.fixStepBody}</p> : null}{repairInstructions}</div>
+        </details>
+      </div> : compact ? <div className="space-y-3">
+        {repairInstructions}
+        {recheck}
       </div> : <ol className={styles.steps}>
         <li>
           <span className={styles.number} aria-hidden="true">1</span>
-          <div ref={guidanceActions} className={styles.step}>
+          <div className={styles.step}>
             <h3>{SITE_BOARD_COPY.fixStep}</h3>
-            {currentGuidance === 'ready' ? <>
-              <p className={styles.description}>{SITE_BOARD_COPY.fixStepBody}</p>
-              <div className="[&>span]:w-full [&_button]:w-full"><SitePromptCopyButton siteId={siteId} flagId={referenceFlagId} sourceFlagId={flagId} /></div>
-              {guidance?.trim() ? <details className={styles.guidance}>
-                <summary>{SITE_BOARD_COPY.readFixGuidance}<ChevronDown size={14} aria-hidden /></summary>
-                <p>{guidance}</p>
-              </details> : null}
-            </> : <div className="space-y-3">
-              <p role="status" className="text-sm leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.repairGuidance[currentGuidance]}</p>
-              {currentGuidance === 'pending' ? <Button type="button" variant="outline" onClick={() => { guidanceRefreshRequested.current = true; router.refresh() }}>{SITE_ACTION_COPY.repairGuidance.refresh}</Button>
-                : <Button variant="outline" asChild><Link href={`/sites/${siteId}`}>{SITE_ACTION_COPY.repairGuidance.overview}</Link></Button>}
-            </div>}
+            {currentGuidance === 'ready' ? <p className={styles.description}>{SITE_BOARD_COPY.fixStepBody}</p> : null}
+            {repairInstructions}
           </div>
         </li>
 
@@ -165,15 +188,19 @@ function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlag
           <div className={styles.step}>
             <h3>{SITE_BOARD_COPY.verifyStep}</h3>
             <p className={styles.description}>{SITE_BOARD_COPY.verifyStepBody}</p>
-            <Button className="w-full" variant="outline" disabled={busy || verificationPending} aria-busy={busy || verificationPending || undefined} onClick={() => { clearFeedback(); setVerifyOpen(true) }}>
-              <ShieldCheck aria-hidden="true" />
-              {verificationPending ? SITE_BOARD_COPY.verifying : SITE_BOARD_COPY.verifyFix}
-            </Button>
-            {!verifyOpen ? <SiteActionFeedback message={feedbackMessage} error={error} siteId={siteId} /> : null}
+            {recheck}
           </div>
         </li>
       </ol>}
-      {disconnected || verification.error ? <p role="status" className="text-sm text-muted-foreground">{SITE_ACTION_COPY.updatesDisconnected}</p> : null}
+      {awaitingResult && completion.error ? <div className="space-y-2">
+        <p role="status" className="text-sm text-muted-foreground">{verificationCopy.unavailable}</p>
+        <Button variant="outline" loading={completion.isValidating} loadingLabel={verificationCopy.loading}
+          onClick={() => void completion.mutate().catch(() => { /* Keep the result read error visible. */ })}>{verificationCopy.refresh}</Button>
+      </div> : disconnected || verification.error ? <div className="space-y-2">
+        <p role="status" className="text-sm text-muted-foreground">{SITE_ACTION_COPY.updatesDisconnected}</p>
+        {verification.error && !checkFinished ? <Button variant="outline" loading={verification.isValidating} loadingLabel={SITE_ACTION_COPY.loading}
+          onClick={() => void verification.mutate().catch(() => { /* Keep the check status error visible. */ })}>{verificationCopy.refreshStatus}</Button> : null}
+      </div> : null}
       <Dialog open={verifyOpen} onOpenChange={setVerifyOpen}>
         <DialogContent header={<DialogTitle>{SITE_BOARD_COPY.verifyFix}</DialogTitle>}>
           <DialogDescription>{SITE_BOARD_COPY.verifyDescription}</DialogDescription>
@@ -186,7 +213,7 @@ function SiteFlagActionsContent({ compact = false, siteId, flagId, referenceFlag
           <SiteActionFeedback message={siteCheckInProgress && runConflict ? null : message} error={siteCheckInProgress && runConflict ? null : error} siteId={siteId} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setVerifyOpen(false)}>{SITE_ACTION_COPY.cancel}</Button>
-            <Button type="button" variant="default" loading={busy} disabled={verificationPending || siteCheckInProgress} aria-busy={busy || verificationPending || undefined} onClick={() => void verify()}>{busy || verificationPending ? SITE_BOARD_COPY.verifying : SITE_BOARD_COPY.verifyFix}</Button>
+            <Button type="button" variant="default" loading={busy} disabled={verificationPending || siteCheckInProgress} aria-busy={verificationBusy || undefined} onClick={() => void verify()}>{verifyLabel}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -18,6 +18,7 @@ import { loadSiteRecord } from '@/lib/sites/ensure-site'
 import { fixedClock } from '@/lib/time/clock'
 import { CHECK_REGISTRY } from '@/lib/audit/check-registry'
 import { persistFlagDiffSummary } from '@/lib/audit/diff-flags'
+import { FLAG_COMPARISON_TARGET, flagComparisonSchema } from '@/lib/audit/flag-comparison'
 import { initialTaskPlan } from '@/lib/audit/progressive/graph'
 import { executionSpecSchema } from '@/lib/sites/domain/execution-spec'
 import { DEFAULT_AVAILABILITY_EVALUATOR } from '@/lib/sites/domain/outcome-evaluation'
@@ -42,6 +43,7 @@ import { runTrackingChecks } from '@/lib/audit/checks/tracking'
 import { primaryActionAssertions, primaryActionResponseDestinationKey, primaryControlContext, primaryPageContext } from '@/lib/audit/flow/primary-action-evidence'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
+import { FINDING_LABEL_COPY } from '@/lib/marketing/copy/finding-labels'
 
 function securityObservation(auditId: string, pageUrl: string, collectedAt: Date, taskId = auditId + '-security') {
   return { kind: 'site-module-check', version: 1, module: 'security', pageUrl, applicable: true, passed: true, complete: true,
@@ -79,6 +81,29 @@ run('current Site evidence publication in PostgreSQL', () => {
   afterEach(async () => {
     await prisma.audit.deleteMany({ where: { userId } })
     await prisma.user.deleteMany({ where: { id: userId } })
+  })
+
+  it('shows the owner the production checks eligible for the priority schedule in Settings', async () => {
+    const binding = { key: 'http', version: 1, mechanism: 'HTTP_AVAILABILITY', required: true,
+      config: { startUrl: 'https://example.com/' } }
+    const eligible = await prisma.siteOutcome.create({ data: { projectId, name: 'Public page', slug: 'eligible',
+      kind: 'AVAILABILITY', bindings: { create: binding } } })
+    for (const [slug, environment, enabled, required] of [
+      ['staging', 'staging', true, true],
+      ['paused', 'production', false, true],
+      ['optional', 'production', true, false],
+    ] as const) {
+      await prisma.siteOutcome.create({ data: { projectId, name: slug, slug, kind: 'AVAILABILITY', environment, enabled,
+        bindings: { create: { ...binding, required } } } })
+    }
+    await prisma.siteOutcome.create({ data: { projectId, name: 'Binding disabled', slug: 'binding-disabled', kind: 'AVAILABILITY',
+      bindings: { create: { ...binding, enabled: false } } } })
+    const owner = { ownerEvidence: true } as const
+    const settings = await loadSiteHome(projectId, { ...owner, readScope: 'settings' })
+    const overview = await loadSiteHome(projectId, owner)
+    expect(settings?.settings.scheduledOutcomeIds).toEqual([eligible.id])
+    expect(settings?.outcomes.find(outcome => outcome.id === eligible.id)?.name).toBe('Public page')
+    expect(overview?.settings.scheduledOutcomeIds).toBeUndefined()
   })
 
   it.each(['bound', 'unbound'] as const)('selects current %s findings before reading historical editor prompts', async kind => {
@@ -549,7 +574,7 @@ run('current Site evidence publication in PostgreSQL', () => {
     expect(readSiteHomeView(JSON.parse(JSON.stringify(home)), projectId).presentation.result.state).toBe(expected)
     const summary = (await loadSiteSummaries(userId))[0]
     expect(summary.presentation.result).toEqual(home.presentation.result)
-    if (state === 'offline') expect(home.presentation.result.label).toBe('Offline')
+    if (state === 'offline') expect(home.presentation.result.label).toBe('Watched page unavailable')
     expect(home.flags).toHaveLength(0)
     expect(home.presentation.flags.count).toBe(0)
     expect(home.monitoringHistory.find(entry => entry.id === auditId)?.result).toBe('CLEAR')
@@ -1016,11 +1041,17 @@ run('current Site evidence publication in PostgreSQL', () => {
       checkId: 'no-https', problem: 'Original diagnosis', evidence: 'Recorded source evidence', whyItMatters: 'Recorded impact',
       fix: 'Recorded repair guidance', confidence: 1, position: 0, pageUrl: 'https://example.com/' } })
     await persistFlagDiffSummary(null, auditId)
-    const expected = { result: 'FLAG', flagCount: 1, flags: [{ id: flag.id, title: flag.problem }] }
+    const readComparison = async () => flagComparisonSchema.parse((await prisma.auditVerificationReceipt.findFirstOrThrow({
+      where: { auditId, targetKey: FLAG_COMPARISON_TARGET },
+    })).detail)
+    const original = await readComparison()
+    expect(original.summary.newIssues).toContainEqual(expect.objectContaining({ id: flag.id, problem: flag.problem }))
+    const expected = { result: 'FLAG', flagCount: 1, flags: [{ id: flag.id, title: FINDING_LABEL_COPY['no-https'] }] }
     expect((await loadSiteHome(projectId, { ownerEvidence: true }))?.monitoringHistory.find(entry => entry.id === auditId)).toMatchObject(expected)
     await prisma.flag.update({ where: { id: flag.id }, data: { severity: 'POLISH', problem: 'Later corrected wording', status: 'FIXED' } })
     expect((await loadSiteHome(projectId, { ownerEvidence: true }))?.monitoringHistory.find(entry => entry.id === auditId)).toMatchObject(expected)
     expect(await getOwnedRun(userId, runId)).toMatchObject({ result: 'FLAG' })
+    expect(await readComparison()).toEqual(original)
   })
 
   it.each(['another run', 'outside scope', 'mismatched ledger page', 'admitted page'] as const)(

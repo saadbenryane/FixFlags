@@ -76,6 +76,7 @@ export interface FlowScanResult {
   finalUrl: string
   ctaText?: string
   ctaHref?: string | null
+  rankedPrimaryControl?: true
   /** Normalized highlight region for the clicked CTA on the landing step. */
   ctaAnchor?: EvidenceAnchor | null
   httpStatus?: number
@@ -235,9 +236,12 @@ async function runFlowScanWithinBudget(
     const index = element?.getAttribute('data-fixflags-flow-idx')
     return index == null ? [] : [Number(index)]
   }), originalActions.map(target => target.selector)) : undefined
+  const primary = rankCtaCandidate(candidates)
   const cta = originalIndexes ? candidates.find(candidate => originalIndexes.includes(candidate.flowIdx)) ?? null
     : options.expectedActionContexts ? candidates.find(candidate => candidate.context && options.expectedActionContexts!.includes(candidate.context)) ?? null
-      : rankCtaCandidate(candidates.filter(candidate => !candidate.context || !options.excludedActionContexts?.includes(candidate.context)))
+    : options.excludedActionContexts?.length
+      ? rankCtaCandidate(candidates.filter(candidate => !candidate.context || !options.excludedActionContexts?.includes(candidate.context)))
+      : primary
   if (!cta) {
     return { status: options.expectedActionContexts || candidates.length && options.excludedActionContexts?.length ? 'skipped' : 'no_cta', steps, finalUrl: page.url(), multiStep, actionEvidence }
   }
@@ -247,6 +251,7 @@ async function runFlowScanWithinBudget(
     actionEvidence,
     ctaText: cta.text,
     ctaHref: cta.href ?? null,
+    ...(primary?.flowIdx === cta.flowIdx ? { rankedPrimaryControl: true as const } : {}),
     ctaAnchor: await captureCtaAnchor(page, selector),
     multiStep,
   }

@@ -8,6 +8,7 @@ import type { SiteCardArea } from '@/lib/sites/card-areas'
 import { currentFormFeedbackObservation } from './form-validation'
 import { currentTrackingResponseObservation } from '../tracking/contracts'
 import { currentEngagementResponseObservation } from '../network-engagement-evidence'
+import { pageResponseFactSchema } from './page-response-fact'
 
 /** Shared modules can observe several areas. Select admitted evidence before
  * deriving completeness, so unrelated measurements cannot decide this result. */
@@ -35,6 +36,7 @@ export const checkAssertionSchema = z.object({
   eventResponseQualified: z.literal(true).optional(),
   libraryResponseQualified: z.literal(true).optional(),
   pageResponseQualified: z.literal(true).optional(),
+  pageResponse: pageResponseFactSchema.optional(),
   measurements: z.array(z.object({ context: z.string().min(1).max(4200), passed: z.boolean(),
     observed: z.string().min(1).max(2000) }).strict()).max(8).refine(items => new Set(items.map(item => item.context)).size === items.length,
     'Duplicate measured scope').optional(),
@@ -85,7 +87,7 @@ export const UNCOLLECTED_CHECK_LIMITATION = 'The evidence for this check was not
 
 export function uncollectedCheckAssertions(assertions: CheckAssertion[]): CheckAssertion[] {
   return assertions.map(assertion => assertion.complete === false && !assertion.passed ? assertion : {
-    ...assertion, passed: false, complete: false, observed: UNCOLLECTED_CHECK_LIMITATION, measurements: undefined, reason: undefined,
+    ...assertion, passed: false, complete: false, observed: UNCOLLECTED_CHECK_LIMITATION, measurements: undefined, reason: undefined, pageResponse: undefined,
   })
 }
 
@@ -154,6 +156,6 @@ function qualifyEngagementResponse(assertion: CheckAssertion): CheckAssertion {
 
 function qualifyPageResponse(assertion: CheckAssertion): CheckAssertion {
   const limitation = ' The earlier check recorded HTTP status only.'
-  return currentPageResponseObservation(assertion) ? assertion : { ...assertion, passed: false, complete: false,
+  return currentPageResponseObservation(assertion) ? assertion : { ...assertion, passed: false, complete: false, pageResponse: undefined,
     observed: assertion.observed.slice(0, 2000 - limitation.length) + limitation }
 }

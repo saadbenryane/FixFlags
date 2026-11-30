@@ -6,6 +6,7 @@ import { runPerformanceChecks } from '@/lib/audit/checks/performance'
 import { scopePerformanceAssertions } from '@/lib/audit/performance-measurement'
 import { loadSiteFlags, loadSiteResolvedFlags } from '../flags'
 import { loadIncidentRecoveryProofs } from './incident-proofs'
+import { loadPublishedRepairHighlight } from './resolved-finding-sources'
 import type { SiteRecord } from '../types'
 
 const run = process.env.PROGRESSIVE_EXECUTION_DB_REQUIRED === 'true' ? describe : describe.skip
@@ -74,6 +75,35 @@ run('recent independently proven Site recoveries', () => {
     const changed = await prisma.flag.update({ where: { id: row.id }, data: { evidenceTargets: targets } })
     expect((await loadIncidentRecoveryProofs([{ projectId, flags: [changed] }])).get(projectId)?.hasFlag(changed)).not.toBe(true)
     expect(await loadSiteResolvedFlags(site())).toEqual([])
+  })
+
+  it('highlights production fixes only after the independently checked result has been published', async () => {
+    const original = await flag((await incident()).id)
+    const scope = { since: at(110), through: at(140), urgentOnly: false }
+    expect(await loadPublishedRepairHighlight(site(), scope)).toBeNull()
+    await prisma.audit.update({ where: { id: proofId }, data: { improvementProjectedAt: at(120) } })
+    expect(await loadPublishedRepairHighlight(site(), scope)).toMatchObject({ flagId: original.id, verifiedAt: at(100) })
+    expect(await loadPublishedRepairHighlight(site(), { ...scope, through: at(119) })).toBeNull()
+    expect(await loadPublishedRepairHighlight(site(), { ...scope, since: at(120) })).toBeNull()
+    await prisma.flag.update({ where: { id: original.id }, data: { severity: 'IMPORTANT' } })
+    expect(await loadPublishedRepairHighlight(site(), { ...scope, urgentOnly: true })).toBeNull()
+
+    await prisma.audit.update({ where: { id: proofId }, data: { executionSpec: { ...spec, environment: 'staging' } } })
+    expect(await loadPublishedRepairHighlight(site(), scope)).toBeNull()
+    await prisma.audit.update({ where: { id: proofId }, data: { executionSpec: spec } })
+    await prisma.audit.update({ where: { id: sourceId }, data: { executionSpec: { ...spec, environment: 'staging' } } })
+    expect(await loadPublishedRepairHighlight(site(), scope)).toBeNull()
+    await expect(loadPublishedRepairHighlight({ ...site(), userId: 'other-owner' }, scope)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('keeps legacy improvement claims in history without using them as summary proof', async () => {
+    const improvement = await incident('VERIFIED')
+    const original = await flag(improvement.id, 1, null)
+    await prisma.audit.update({ where: { id: proofId }, data: { improvementProjectedAt: at(101) } })
+    await prisma.improvementAttempt.create({ data: { improvementId: improvement.id, sourceAuditId: sourceId, verificationAuditId: proofId,
+      builder: 'legacy-owner', outcome: 'IMPROVED', comparable: true, handoffReference: 'flag:' + original.id } })
+    expect(await loadSiteResolvedFlags(site())).toMatchObject([{ sourceFlagId: original.id, status: 'VERIFIED' }])
+    expect(await loadPublishedRepairHighlight(site(), { since: at(90), through: at(110), urgentOnly: false })).toBeNull()
   })
 
   it('shows a recently repaired longstanding incident beyond repeated newer source captures', async () => {

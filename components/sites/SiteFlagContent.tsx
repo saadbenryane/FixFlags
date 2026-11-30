@@ -36,7 +36,7 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
   const activeVerificationAuditId = verifying && sourceFlagId === (flag?.sourceFlagId ?? flag?.id) ? flag?.activeVerificationAuditId : null
   const otherPaths = [...new Set(flag?.affectedPaths ?? [])].filter(path => path !== flag?.pageUrl)
   const repairActions = flag ? <>
-      {view.actions.copy === 'available' && !resolved && !dismissed ? <SiteFlagActions compact key={key}
+      {view.actions.copy === 'available' && !resolved && !dismissed ? <SiteFlagActions compact evidenceFirst={needsReview} key={key}
         siteId={siteId} flagId={sourceFlagId ?? flag.id} referenceFlagId={flagId ?? flag.id} sourceAuditId={flag.sourceAuditId}
         initial={view} initialFix={flag.fix} repairGuidance={flag.repairGuidance} verifying={verifying}
         initialVerificationAuditId={activeVerificationAuditId} onVerificationSettled={retry} /> :
@@ -65,10 +65,7 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
           {flag.performanceEvidenceSource ? <p className="text-xs leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.flagEvidence[flag.performanceEvidenceSource]}</p> : null}
           {flag.viewport ? <p className="text-muted-foreground">{flag.viewport}</p> : null}
       </section>
-      {needsReview ? <details className="rounded-control bg-muted/30 p-4" key={key}>
-        <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{C.previousFixInstructions}</summary>
-        <div className="mt-4">{repairActions}</div>
-      </details> : null}
+      {needsReview ? repairActions : null}
     </> : failed ? <div role="status" className="space-y-3"><p>{C.flagUnavailable}</p><Button variant="outline" loading={refreshing} loadingLabel={SITE_ACTION_COPY.loading} onClick={() => void retry()}>{SITE_ACTION_COPY.retryResults}</Button></div> : <p role="status" className="text-sm text-muted-foreground">{C.loadingFlag}</p>}
   </>
 }

@@ -37,6 +37,7 @@ import { JudgeProviderError } from '@/lib/audit/judge'
 import { searchEvidence } from '@/lib/sites/search-evidence'
 import { searchReceiptSchema } from '@/lib/audit/search/contracts'
 import { buildCoverageFacts } from '@/lib/sites/coverage'
+import { logger } from '@/lib/logger'
 
 const dispatch = vi.hoisted(() => ({ queues: new Map<string, Queue>() }))
 vi.mock('@/lib/queue/client', () => ({ getAuditTaskQueue: (resource: string) => dispatch.queues.get(resource)!,
@@ -900,6 +901,25 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     } finally { await worker.close() }
   })
 
+  it('logs only bounded diagnostic fields when an unexpected validation failure exhausts its retries', async () => {
+    const { audit, tasks: [task] } = await admission(['http'])
+    await prisma.auditExecutionTask.update({ where: { id: task.id }, data: { workAttempts: TASK_CRASH_LIMIT - 1 } })
+    const diagnostic = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    const evidence = 'private content from a provider or a website'
+    const observer: TaskHandler = { ...handlers.get('http')!,
+      validateResult: () => z.object({ [evidence]: z.string(evidence) }).parse({ [evidence]: 1 }) }
+    try {
+      await executeTask({ auditId: audit.id, taskId: task.id, generation: 1 }, new Map([['http', observer]]))
+      expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } }))
+        .toMatchObject({ workState: 'EXHAUSTED', workErrorCode: 'TASK_INTERRUPTED', workResult: null })
+      expect(diagnostic).toHaveBeenCalledWith('Execution task exhausted after unclassified interruption', {
+        auditId: audit.id, taskId: task.id, kind: 'http', phase: 'validation', attempts: TASK_CRASH_LIMIT,
+        cause: 'schema_validation', issues: ['invalid_type'],
+      })
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(evidence)
+    } finally { diagnostic.mockRestore() }
+  })
+
   it.each(['protected', 'idempotent', 'kind', 'continuation', 'invalid'] as const)('refuses invalid failed-task observations before publishing: %s', async mode => {
     const { audit, tasks } = await admission(['http']), task = tasks[0], commit = vi.fn()
     const observation = { ...serializeArtifact(mode === 'kind' ? 'browser' : 'http', { field: 900 }),
@@ -926,7 +946,8 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     await expect(executeTask({ auditId: audit.id, taskId: task.id, generation: 1 }, new Map([['http', handler]])))
       .rejects.toThrow('Controlled persistence refusal')
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: audit.id } })).toMatchObject({ performanceData: null })
-    expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ workState: 'RUNNING', workResult: null })
+    expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      workState: 'RUNNING', workResult: null, workGeneration: 1, browserMeteredGenerations: 0 })
     expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'task_observation_committed' } })).toBe(0)
     await prisma.auditExecutionTask.update({ where: { id: task.id }, data: { workRecoveryUntil: new Date(0) } })
     await reconcileTasks(audit.id)
@@ -977,7 +998,8 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     await reconcileTasks(audit.id)
     await executeTask({ auditId: audit.id, taskId: task.id, generation: 4 }, registry)
     expect(observed).toEqual([1, 2, 3, 3])
-    expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ workState: 'COMPLETED', workGeneration: 4, workAttempts: 2 })
+    expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      workState: 'COMPLETED', workGeneration: 4, workAttempts: 2, browserMeteredGenerations: 4, browserCapacityMs: 0 })
     expect(await prisma.auditVerificationReceipt.count({ where: { auditId: audit.id, targetKey: 'fixture:continued-observation' } })).toBe(3)
     expect(await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: audit.id, workKind: 'finalize' } })).toMatchObject({ workState: 'READY' })
   })

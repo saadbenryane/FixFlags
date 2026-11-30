@@ -215,7 +215,7 @@ describe('comprehensive homepage experience', () => {
   })
   it('leads with the promise, two URL entries, and the sample story instead of the dashboard', () => {
     render(<CareHomepage />)
-    expect(screen.getByRole('heading', { level: 1, name: /Your AI built it\.\s*We make sure it works\./ })).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Get more out of your website.' })).toBeVisible()
     expect(screen.getByRole('link', { name: C.hero.sampleAction })).toHaveAttribute('href', '/how-it-works#sample')
     expect(screen.getAllByTestId('url-entry')).toHaveLength(2)
     expect(screen.getByText(C.hero.body)).toBeVisible()
@@ -528,7 +528,7 @@ describe('comprehensive homepage experience', () => {
     await waitFor(() => expect(within(dialog).getByRole('textbox', { name: S.guidanceLabel })).toHaveValue(S.availabilityPrompt))
   })
 
-  it('explains all eight product areas immediately after the hero without disclaimer rows', () => {
+  it('explains all eight product areas after the outcomes and sample', () => {
     render(<CareHomepage />)
     const coverage = screen.getByRole('region', { name: C.checks.titleLines.join(' ') })
     expect(C.checks.areas.map(area => area.id).sort()).toEqual([...SITE_CARD_AREAS].sort())
@@ -556,7 +556,7 @@ describe('comprehensive homepage experience', () => {
     expect(within(coverage).queryByText(/Stripe|Payment form missing|Script blocked/)).not.toBeInTheDocument()
     expect(screen.queryByText('Illustrative check examples')).not.toBeInTheDocument()
     const story = screen.getByRole('region', { name: STORY.title })
-    expect(screen.getByRole('heading', { level: 1 }).closest('section')?.nextElementSibling).toBe(story)
+    expect(screen.getByRole('heading', { name: C.outcomes[0].title }).closest('ul')?.nextElementSibling).toBe(story)
     expect(story.nextElementSibling).toBe(coverage)
   })
 
@@ -598,15 +598,15 @@ describe('comprehensive homepage experience', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows real before and after captures in the story, then an honest comparison, in storyboard order', () => {
+  it('leads with customer outcomes and follows the captured example with care and pricing', () => {
     render(<CareHomepage />)
     const story = screen.getByRole('region', { name: STORY.title })
     expect(within(story).getByRole('img', { name: STORY.phone.beforeAlt })).toHaveAttribute('data-src', '/marketing/evidence/purchase-broken.png')
     expect(within(story).getByRole('img', { name: STORY.phone.afterAlt })).toHaveAttribute('data-src', '/marketing/evidence/purchase-verified.png')
     expect(within(story).getByText(STORY.label)).toBeVisible()
-    const compare = screen.getByRole('region', { name: C.compare.titleLines.join(' ') })
-    for (const item of C.compare.items) expect(within(compare).getByRole('heading', { name: item.title })).toBeVisible()
-    const order = [STORY.title, ...[C.checks, C.builtForAi, C.notifications, C.compare].map(section => section.titleLines.join(' '))]
+    for (const outcome of C.outcomes) expect(screen.getByRole('heading', { name: outcome.title })).toBeVisible()
+    expect(screen.getByRole('link', { name: C.questions.pricing })).toHaveAttribute('href', '/pricing')
+    const order = [STORY.title, ...[C.checks, C.builtForAi, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
       .map(name => screen.getByRole('region', { name }))
     for (let index = 1; index < order.length; index++) expect(order[index - 1].compareDocumentPosition(order[index])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()

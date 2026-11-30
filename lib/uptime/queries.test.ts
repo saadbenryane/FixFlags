@@ -82,7 +82,7 @@ describe('Uptime summary reads', () => {
     expect(db.probes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ take: 101 }))
     expect(db.incidents).toHaveBeenCalledOnce()
   })
-  it('keeps an open incident visible when the Site URL has not yet retargeted the monitor', async () => {
+  it('keeps an earlier target incident in history without counting it against the new target', async () => {
     const now = new Date('2026-10-13T12:00:00Z')
     const previous = 'https://previous.example/'
     db.monitor.mockResolvedValue({ id: 'monitor_1', createdAt: new Date('2026-10-01T00:00:00Z'), version: 1, targetUrl: previous, project,
@@ -91,9 +91,9 @@ describe('Uptime summary reads', () => {
     db.incidents.mockResolvedValue([{ id: 'incident_1', targetUrl: previous, reason: 'response_error',
       startedAt: now, confirmedAt: now, recoveredAt: null, supersededAt: null }])
     const summary = await loadUptimeSummary(uptimeReadSite(project), now)
-    expect(summary).toMatchObject({ enabled: true, targetUrl: project.url, state: 'unknown', lastCheckedAt: null, nextCheckAt: null, openIncidentCount: 1 })
+    expect(summary).toMatchObject({ enabled: true, targetUrl: project.url, state: 'unknown', lastCheckedAt: null, nextCheckAt: null, openIncidentCount: 0 })
     const history = await loadUptimeHistory(uptimeReadSite(project), '24h', null, now)
-    expect(history).toMatchObject({ openIncidentCount: 1, state: 'unknown', targetUrl: project.url })
+    expect(history).toMatchObject({ openIncidentCount: 0, state: 'unknown', targetUrl: project.url })
     expect(history!.incidents).toEqual([expect.objectContaining({ id: 'incident_1', targetUrl: previous, recoveredAt: null, supersededAt: null })])
     expect(db.periods).not.toHaveBeenCalled()
     expect(db.probes).not.toHaveBeenCalled()

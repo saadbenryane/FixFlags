@@ -1,10 +1,11 @@
 import { analysisRecoveryEndsAt } from './recovery-window'
 import { randomUUID } from 'node:crypto'
 import { Prisma, type AuditExecutionTask } from '@prisma/client'
+import { ZodError } from 'zod'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { ScanAccessUnavailable } from '../scan-access-grants'
-import { scopeTaskArtifact } from './results'
+import { recordTaskPreview, scopeTaskArtifact } from './results'
 import { getAuditTaskQueue } from '@/lib/queue/client'
 import { DELIVERY_RECHECK_MS, queueForTask, priorityForTask } from './queues'
 import { logUnrecordedPrescriptionCost, publishUnfinishedCoverage, recordSettledPrescriptionCost, settleFailedFinalization, settlePrescriptionAudit } from './incomplete'
@@ -22,6 +23,7 @@ import { claimTaskDelivery, retireObsoleteTaskDeliveries } from './delivery-wind
 import { claimProgressiveRecovery, selectProgressiveRecovery } from './recovery-claim'
 import { isBrowserEvidenceKey } from './collection-requirements'
 import { classifyJudgeProviderFailure, isRetryableJudgeError, JudgeProviderError } from '../judge'
+import { createBrowserCapacityMeter } from '../browser/capacity-meter'
 
 /** A cooperative deadline also has an enforced boundary. Late continuations
  * lose write authority, while the engine retains authority to record failure. */
@@ -454,9 +456,17 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
   })
   if (claimed.count !== 1) return
   const task = await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: original.id } })
-  const owner = { auditId: job.auditId, taskId: task.id, token, generation: job.generation }
+  const browserCapacityMeter = createBrowserCapacityMeter()
+  const owner = { auditId: job.auditId, taskId: task.id, token, generation: job.generation, browserCapacityMeter }
   await withExecutionOwnership(owner, async () => {
     let failedContext: TaskContext | undefined
+    let phase: 'preparation' | 'evaluation' | 'validation' | 'publication' = 'preparation'
+    let collectionPending = false
+    const measuredUsage = () => {
+      const { occupiedMs, complete } = browserCapacityMeter.snapshot()
+      return { browserCapacityMs: { increment: occupiedMs },
+        ...(complete && !collectionPending ? { browserMeteredGenerations: { increment: 1 } } : {}) }
+    }
     try {
     await executionTransaction(async tx => {
       if (handler.kind === 'judge') await tx.audit.updateMany({ where: { id: job.auditId,
@@ -489,21 +499,31 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
       if (runsAfterCompletion(handler.kind)) context.deadline = Math.min(Date.now() + timeoutMs,
         handler.kind === 'prescription' ? Math.min(task.createdAt.getTime() + ANALYSIS_RECOVERY_MS, task.workRecoveryUntil?.getTime() ?? Infinity) : Infinity)
       await withinTaskDeadline(context, async check => {
-        if (handler.replay === 'protected' && task.workAttempts > 1 && !await handler.reconcile!(context))
-          throw new TaskFailure('PROTECTED_EFFECT_UNRESOLVED', false)
-        check()
-        let result = taskArtifactSchema.parse(scopeTaskArtifact(await handler.evaluate(context), original.audit.executionSpec))
+        collectionPending = true
+        let artifact: TaskArtifact
+        try {
+          if (handler.replay === 'protected' && task.workAttempts > 1 && !await handler.reconcile!(context))
+            throw new TaskFailure('PROTECTED_EFFECT_UNRESOLVED', false)
+          check()
+          phase = 'evaluation'
+          artifact = await handler.evaluate(context)
+        } finally { collectionPending = false }
+        phase = 'validation'
+        let result = taskArtifactSchema.parse(scopeTaskArtifact(artifact, original.audit.executionSpec))
         handler.validateResult(result)
         if (result.continuation && (!handler.continuation || handler.replay !== 'read_only')) throw new TaskFailure('CONTINUATION_NOT_SUPPORTED', false)
         check()
+        phase = 'publication'
         await executionTransaction(async tx => {
           result = await commitTaskObservation(context, handler, result, tx, Boolean(result.continuation), check)
           await tx.auditExecutionTask.update({ where: { id: task.id }, data: {
             workResult: result as Prisma.InputJsonValue, workState: result.continuation ? 'READY' : 'COMPLETED', status: result.continuation ? 'PENDING' : 'COMPLETED',
             workErrorCode: null, workLeaseUntil: null,
+            ...measuredUsage(),
             ...(result.continuation ? { workToken: null, workAttempts: 0, workRecoveryUntil: null, workRetryAt: new Date(),
               workDispatchState: 'PENDING', workDispatchLeaseUntil: null } : {}),
           } })
+          if (handler.kind === 'check' && !result.continuation) await recordTaskPreview(context, tx)
           if (handler.kind === 'prescription') await settlePrescriptionAudit(tx, job.auditId)
           await recordProgress(tx, job.auditId, { taskId: task.id, kind: handler.kind, state: result.continuation ? 'READY' : 'COMPLETED', observationReference: task.id })
           check()
@@ -543,11 +563,16 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
             status: failure.code.endsWith('_NOT_APPLICABLE') ? 'NOT_APPLICABLE' : 'FAILED',
             workRetryAt: new Date(decision.nextAt), workRecoveryUntil: new Date(decision.until), workLeaseUntil: null,
             workErrorCode: failure.code, workDispatchState: 'PENDING',
+            ...measuredUsage(),
           } })
           if (!decision.retry && !failure.code.endsWith('_NOT_APPLICABLE')) await publishUnfinishedCoverage(tx, task, failure.code)
           if (!decision.retry) await settleFailedFinalization(tx, task)
           await recordProgress(tx, job.auditId, { taskId: task.id, kind: handler.kind,
             state: decision.retry ? 'RETRY_WAIT' : failure.retryable ? 'EXHAUSTED' : 'BLOCKED' })
+        })
+        if (!decision.retry && failure.code === 'TASK_INTERRUPTED') logger.warn('Execution task exhausted after unclassified interruption', {
+          auditId: job.auditId, taskId: task.id, kind: handler.kind, phase, attempts: task.workAttempts,
+          ...interruptionDiagnostic(error),
         })
       } catch (writeError) {
         if (!(writeError instanceof ExecutionOwnershipLost)) throw writeError
@@ -556,6 +581,17 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
   })
   if (original.workKind === 'prescription') await recordSettledPrescriptionCost(job.auditId).catch(error => logUnrecordedPrescriptionCost(job.auditId, error))
   await continueExecution(job.auditId)
+}
+
+/** Website evidence and provider output can appear in exception messages or
+ * schema paths. Only emit bounded error categories and machine codes. */
+function interruptionDiagnostic(error: unknown) {
+  if (error instanceof ZodError) return { cause: 'schema_validation', issues: [...new Set(error.issues.slice(0, 32).map(issue => issue.code))] }
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return { cause: 'persistence',
+    ...(/^P\d{4}$/.test(error.code) ? { prismaCode: error.code } : {}),
+    ...(typeof error.meta?.code === 'string' && /^[0-9A-Z]{5}$/.test(error.meta.code) ? { sqlState: error.meta.code } : {}),
+  }
+  return { cause: error instanceof TypeError ? 'type_error' : error instanceof RangeError ? 'range_error' : 'unclassified' }
 }
 
 export function classifyTaskFailure(error: unknown, kind?: TaskKind): TaskFailure {

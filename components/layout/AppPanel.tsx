@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import { SidebarNav } from './sidebar'
 import { AvatarMenu } from './AvatarMenu'
-import { SiteSwitcher } from './SiteSwitcher'
+import { SiteSwitcher, type SiteSwitcherSelection } from './SiteSwitcher'
 import { Logo } from '@/components/brand/Logo'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMe } from '@/hooks/useMe'
@@ -16,7 +16,7 @@ import { SiteChromeAuth } from '@/components/sites/SiteChromeAuth'
  */
 export function AppPanel({ current, navigation }: {
   /** The website being viewed; none means all websites. */
-  current?: { id: string; host: string } | null
+  current?: SiteSwitcherSelection | null
   /** That website's sections. Without a website, the panel offers the list of websites. */
   navigation?: ReactNode
 }) {

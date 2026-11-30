@@ -42,22 +42,9 @@
 .manualCopy { display: grid; gap: 8px; margin-top: 12px; font-size: var(--text-caption); }
 .manualCopy textarea { width: 100%; font-family: var(--font-mono), monospace; font-size: var(--text-xs); }
 
-/* Compare: three plain claims on the canvas. Each icon is struck through: the thing FixFlags is not. */
-.compare .textLink { margin-top: 0; }
-.compareList { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(32px, 5vw, 64px); max-width: 1000px; margin: 64px auto 0; padding: 0; list-style: none; }
-.compareList li { display: grid; justify-items: start; align-content: start; }
-.compareIcon {
-  position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: hsl(var(--window));
-  color: hsl(var(--muted-foreground)); box-shadow: var(--shadow-chip);
-}
-.compareIcon::after { content: ''; position: absolute; width: 30px; height: 2px; border-radius: 2px; background: hsl(var(--brand)); transform: rotate(-45deg); box-shadow: 0 0 0 2px hsl(var(--window)); }
-.compareList h3 { margin: 22px 0 0; font-family: var(--font-display), sans-serif; font-size: var(--text-2xl); font-weight: 500; line-height: 1.15; letter-spacing: var(--tracking-display); }
-.compareList p { margin: 10px 0 0; color: hsl(var(--muted-foreground)); font-size: var(--text-md); line-height: 1.6; text-wrap: pretty; }
-
 @media (max-width: 1023px) {
   .handoff { grid-template-columns: minmax(0, 1fr); }
   .reasons { grid-template-columns: minmax(0, 1fr); }
-  .compareList { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 767px) {

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { accountIntentSchema } from '../accounts/contracts'
 import { repairSourcesSchema } from './repair-source'
 import { actionContextSchema } from '@/lib/audit/flow/action-context'
+import { PUBLIC_PREVIEW_RETRY } from '@/lib/audit/public-preview-scope'
 
 /** The areas a category check can cover. A category check inspects page
  * content, so it never covers the Pages card or site reachability. */
@@ -23,6 +24,7 @@ import { scanAccessIntentSchema } from '@/lib/audit/scan-access-intent'
 export const monitoredBehaviorSchema = z.enum(['flow', 'pricing-navigation', 'slow-replay', 'journeys'])
 export const executionSpecSchema = z.object({
   scanAccess: scanAccessIntentSchema.optional(),
+  publicPreviewRetry: z.literal(PUBLIC_PREVIEW_RETRY).optional(),
   engine: z.literal('progressive-v1').optional(),
   browserCollection: z.literal('per-profile-v1').optional(),
   engagementCollection: z.literal('split-v1').optional(),
@@ -49,6 +51,9 @@ export const executionSpecSchema = z.object({
     bindingPolicy: z.string(), bindings: z.array(executionBindingSchema) }).strict()),
   verificationTarget: verificationTargetSchema.nullable(),
 }).strict().superRefine((spec, context) => {
+  if (spec.publicPreviewRetry && (spec.scope !== 'SITE' || spec.environment !== 'production' || spec.scanAccess?.kind !== 'public' ||
+    !spec.reviewDepth || spec.reviewDepth > 2 || spec.outcomes.length || spec.verificationTarget))
+    context.addIssue({ code: 'custom', message: 'Invalid public preview retry scope' })
   if (spec.verificationSources && (spec.scope !== 'DIAGNOSTIC' || spec.verificationTarget?.kind !== 'DIAGNOSTIC' ||
     !spec.verificationSourceFlagIds || spec.verificationSources.flags.length !== spec.verificationSourceFlagIds.length ||
     spec.verificationSources.flags.some(flag => !spec.verificationSourceFlagIds!.includes(flag.id))))

@@ -11,9 +11,10 @@ import { logger } from '@/lib/logger'
 import { systemClock, type Clock } from '@/lib/time/clock'
 import { retargetDefaultAvailability } from './default-availability-target'
 import { WATCH_MESSAGES } from '../watch-state'
-import { normalizeAuditUrl } from '@/lib/audit/url'
+import { normalizeAuditNavigationUrl, normalizeAuditUrl } from '@/lib/audit/url'
 import { createInitialUptimeMonitor } from '@/lib/uptime/monitor-target'
 import { uptimeProjectWhere } from '@/lib/uptime/eligibility'
+import { analysisEnvironmentWhere, siteWideAnalysisAuditWhere } from './analysis-scope'
 
 export const MONITORING_SCHEDULE_UNAVAILABLE = WATCH_MESSAGES.scheduleUnavailable
 
@@ -24,8 +25,8 @@ function defaultCadence(policy: EffectiveEntitlements) {
 
 type DefaultMonitoringOptions = {
   restored?: boolean
-  /** The caller is admitting the Site's first check now; that check is the first run. */
-  startsWithCheck?: boolean
+  /** The address of a production Site check being admitted in this transaction. */
+  startingCheckUrl?: string
 }
 
 /**
@@ -34,9 +35,15 @@ type DefaultMonitoringOptions = {
  * new owner reads the results they signed up for instead of a repeat check.
  * A failed or partial check, or none, leaves the first run due now.
  */
-async function firstScheduledRunAt(tx: Prisma.TransactionClient, projectId: string, cadence: WatchInterval, now: Date, startsWithCheck: boolean) {
-  if (startsWithCheck) return calcWatchNextRun(cadence, now)
-  const latest = await tx.audit.findFirst({ where: { projectId }, orderBy: { createdAt: 'desc' },
+async function firstScheduledRunAt(tx: Prisma.TransactionClient, project: { id: string; url: string }, cadence: WatchInterval, now: Date, startingCheckUrl?: string) {
+  const target = normalizeAuditNavigationUrl(project.url)
+  if (!target.ok) return now
+  const startingCheck = startingCheckUrl ? normalizeAuditNavigationUrl(startingCheckUrl) : null
+  if (startingCheck?.ok && startingCheck.url === target.url) return calcWatchNextRun(cadence, now)
+  const latest = await tx.audit.findFirst({ where: { projectId: project.id, url: { in: [...new Set([project.url, target.url])] },
+    AND: [analysisEnvironmentWhere('production'), { OR: [siteWideAnalysisAuditWhere,
+      { parentId: null, executionSpec: { equals: Prisma.DbNull }, runRequests: { none: {} } },
+    ] }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { status: true, completedAt: true, reportCompleteness: true } })
   if (!latest || latest.status === 'FAILED') return now
   if (latest.status !== 'COMPLETED') return calcWatchNextRun(cadence, now)
@@ -91,7 +98,7 @@ export async function ensureDefaultMonitoring(tx: Prisma.TransactionClient, proj
   })
   if (!project.watchInterval || policyHalted) {
     const firstRunAt = options.restored || policyHalted ? now
-      : await firstScheduledRunAt(tx, projectId, cadence, now, options.startsWithCheck === true)
+      : await firstScheduledRunAt(tx, project, cadence, now, options.startingCheckUrl)
     const changed = await tx.project.updateMany({
       where: { id: projectId, userId, url: project.url, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' }, watchInterval: project.watchInterval, watchNextRunAt: null,
         watchPausedAt: project.watchPausedAt ?? null,
@@ -100,6 +107,7 @@ export async function ensureDefaultMonitoring(tx: Prisma.TransactionClient, proj
         watchLastError: options.restored || policyHalted ? project.watchLastError : null,
         ...(policyHalted ? { watchEveryMinutes: project.watchEveryMinutes, watchLeaseUntil: project.watchLeaseUntil } : {}) },
       data: { watchInterval: toStoredWatchInterval(cadence), watchNextRunAt: firstRunAt, watchPausedAt: null,
+        ...(options.restored || policyHalted ? { watchBroadRetryAt: null, watchBroadFailureCount: 0 } : {}),
         ...(policyHalted ? { watchLeaseUntil: null, watchLastError: null } : {}),
         ...(options.restored ? { watchEveryMinutes: null, watchLeaseUntil: null, watchLastError: null, watchConsecutiveFailures: 0 } : {}),
         ...(project.monitoringSetupRetryAt ? { monitoringSetupRetryAt: null } : {}),

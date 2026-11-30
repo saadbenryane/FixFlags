@@ -12,7 +12,7 @@ const sqlOf = (strings: TemplateStringsArray, values: unknown[]): Call => {
 const ruleOf = (sql: string): Rule => sql.includes('UPDATE audit_execution_tasks') ? 'markup' : sql.includes('e.event IN') ? 'progress' : 'expired'
 
 function fakeDatabase(audits: Array<{ id: string; settledBefore: boolean; createdBeforeEvents: boolean }>,
-  counts: Partial<Record<Rule, number[]>>, size = [4_000_000_000, 3_900_000_000], usage = { total: 100, live: 90 }) {
+  counts: Partial<Record<Rule, number[]>>, size = [4_000_000_000, 3_900_000_000]) {
   const calls: Call[] = [], unsafe: string[] = [], reads: Call[] = []
   const queue: Record<Rule, number[]> = { expired: [...counts.expired ?? []], progress: [...counts.progress ?? []], markup: [...counts.markup ?? []] }
   const sizes = [...size]
@@ -24,7 +24,6 @@ function fakeDatabase(audits: Array<{ id: string; settledBefore: boolean; create
     $executeRawUnsafe: vi.fn(async (sql: string) => { unsafe.push(sql); return 0 }),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const call = sqlOf(strings, values); reads.push(call)
-      if (call.sql.includes('pg_total_relation_size')) return [{ total: BigInt(usage.total), live: BigInt(usage.live) }]
       return call.sql.includes('pg_database_size') ? [{ bytes: BigInt(sizes.shift() ?? 0) }] : audits
     }),
   } as unknown as RetentionDatabase
@@ -39,9 +38,9 @@ describe('run data retention', () => {
 
   it('deletes each audit in bounded batches until a short batch, then vacuums the touched tables', async () => {
     const { database, calls, unsafe } = fakeDatabase([old], { expired: [10, 10, 3], progress: [4], markup: [2] })
-    const result = await runDataRetention({ database, now, batchSize: 10, markupBatchSize: 10, rewrite: false })
+    const result = await runDataRetention({ database, now, batchSize: 10, markupBatchSize: 10 })
     expect(result).toMatchObject({ expiredEvents: 23, progressEvents: 4, compactedMarkup: 2, complete: true,
-      databaseBytesBefore: 4_000_000_000, databaseBytesAfter: 3_900_000_000, storageRatio: 0.78 })
+      databaseBytesBefore: 4_000_000_000, databaseBytesAfter: 3_900_000_000, databaseToVolumeCapRatio: 0.78 })
     expect(calls).toHaveLength(5)
     expect(unsafe).toEqual(['VACUUM (ANALYZE) audit_pipeline_events', 'VACUUM (ANALYZE) audit_execution_tasks'])
   })
@@ -89,25 +88,17 @@ describe('run data retention', () => {
     expect(result).toMatchObject({ expiredEvents: 20, complete: false })
   })
 
-  it('rewrites the event table only when it is mostly free space and small', async () => {
-    const MB = 1024 * 1024
-    const rewrite = vi.fn(async () => {})
-    const free = fakeDatabase([old], { expired: [5] }, undefined, { total: 900 * MB, live: 80 * MB })
-    expect((await runDataRetention({ database: free.database, now, rewrite })).eventsRewritten).toBe('rewritten')
-    expect(rewrite).toHaveBeenCalledWith('audit_pipeline_events')
-    const busy = fakeDatabase([old], {}, undefined, { total: 2000 * MB, live: 1500 * MB })
-    rewrite.mockClear()
-    expect((await runDataRetention({ database: busy.database, now, rewrite })).eventsRewritten).toBe('not-needed')
-    expect(rewrite).not.toHaveBeenCalled()
-    const locked = fakeDatabase([old], {}, undefined, { total: 900 * MB, live: 80 * MB })
-    const timeout = vi.fn(async () => { throw new Error('canceling statement due to lock timeout') })
-    expect((await runDataRetention({ database: locked.database, now, rewrite: timeout })).eventsRewritten).toBe('skipped')
+  it('keeps scheduled maintenance to regular vacuum even after event deletion', async () => {
+    const { database, unsafe, reads } = fakeDatabase([old], { expired: [5] })
+    await runDataRetention({ database, now })
+    expect(unsafe).toEqual(['VACUUM (ANALYZE) audit_pipeline_events'])
+    expect(reads.some(read => read.sql.includes('pg_total_relation_size'))).toBe(false)
   })
 
   it('vacuums tasks between markup batches so compaction reuses space', async () => {
     const audits = Array.from({ length: 4 }, (_, index) => ({ ...week, id: 'audit-' + index }))
     const { database, unsafe } = fakeDatabase(audits, { markup: [400, 1000, 0, 1000, 0, 1000, 0, 1000, 0] })
-    await runDataRetention({ database, now, markupBatchSize: 1000, rewrite: false })
+    await runDataRetention({ database, now, markupBatchSize: 1000 })
     expect(unsafe.filter(sql => sql === 'VACUUM audit_execution_tasks')).toHaveLength(1)
   })
 

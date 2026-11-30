@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIXFLAGS_LANDING_SCOPE } from '@/lib/growth/reporting-targets'
+import { publicPreviewEventKey } from '../public-preview-event'
 
 const findLifecycleEvents = vi.hoisted(() => vi.fn())
 const findAudits = vi.hoisted(() => vi.fn())
@@ -30,6 +31,22 @@ const claim = (id: string, userId: string) => ({
 })
 
 describe('Site first-value funnel', () => {
+  it('computes observed preview latency from admission and keeps historical and claimed starts distinct', () => {
+    const ids = ['fast', 'slow', 'no-preview', 'too-early', 'after-window', 'missing', 'historical']
+    const asOf = new Date(createdAt.getTime() + 30_000)
+    const starts = ids.map(id => ({ idempotencyKey: `analyze_started:${id}`,
+      createdAt: new Date(createdAt.getTime() + 100), properties: { anonymous: true, publicPreviewVersion: id === 'historical' ? undefined : 1 } }))
+    const audits = ids.filter(id => id !== 'missing').map(id => ({ id, status: 'CHECKING', utmSource: null, source: 'HOMEPAGE',
+      ...(id === 'slow' ? owned('owner') : unclaimed) }))
+    const preview = (id: string, ms: number) => ({ idempotencyKey: publicPreviewEventKey(id), createdAt: new Date(createdAt.getTime() + ms) })
+    expect(calculateSiteFirstValueFunnel({ starts, audits, results: [], asOf,
+      previews: [preview('fast', 50), preview('slow', 18_000), preview('too-early', -1), preview('after-window', 30_001),
+        preview('missing', 120), preview('historical', 200)] })).toMatchObject({ analysisCompleted: 0, customerUsefulnessAssessed: false,
+      publicPreview: { trackedStarts: 6, available: 2, medianMs: 50, p90Ms: 18_000 } })
+    expect(calculateSiteFirstValueFunnel({ starts, audits, results: [], asOf }).publicPreview)
+      .toEqual({ trackedStarts: 6, available: 0, medianMs: null, p90Ms: null })
+  })
+
   it('keeps completed analyses with missing receipts separate from active work', () => {
     const statuses = ['COMPLETED', 'COMPLETED', 'FAILED', 'QUEUED', 'CAPTURING', 'CHECKING', 'JUDGING', 'FINALIZING']
     const audits = statuses.map((status, index) => ({
@@ -231,6 +248,7 @@ describe('Site first-value funnel', () => {
       stillRunning: 0,
       completedWithoutReceipt: 0,
       missingAudit: 0,
+      publicPreview: { trackedStarts: 0, available: 0, medianMs: null, p90Ms: null },
       sources: [
         { source: 'search', started: 2, analysisCompleted: 2, firstUsefulResult: 2, claimed: 1 },
         { source: 'tool page', started: 1, analysisCompleted: 0, firstUsefulResult: 0, claimed: 0 },

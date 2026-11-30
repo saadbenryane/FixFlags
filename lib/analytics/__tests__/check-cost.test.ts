@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { distribution, loadCheckCostSummary, summarizeCheckCosts } from '../check-cost'
 
-const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { audit: { findMany } } }))
+const { queryRaw } = vi.hoisted(() => ({ queryRaw: vi.fn() }))
+vi.mock('@/lib/db', () => ({ prisma: { $queryRaw: queryRaw } }))
 
 describe('check cost summary', () => {
   it('reports median and p90 over measured runs and counts unmeasured runs as missing', () => {
@@ -10,42 +10,29 @@ describe('check cost summary', () => {
     expect(distribution([])).toEqual({ count: 0, missing: 0, medianUsd: null, p90Usd: null, totalUsd: 0 })
   })
 
-  it('separates anonymous first checks from owned checks and totals each active Site', () => {
+  it('groups by original execution and totals each Site with owned checks', () => {
     const summary = summarizeCheckCosts([
-      { userId: null, parentId: null, projectId: null, costUsd: 0.05 },
-      { userId: null, parentId: null, projectId: 'p0', costUsd: 0.07 },
-      { userId: 'u1', parentId: null, projectId: 'p1', costUsd: 0.2 },
-      { userId: 'u1', parentId: 'a', projectId: 'p1', costUsd: 0.3 },
-      { userId: 'u2', parentId: null, projectId: 'p2', costUsd: 0.4 },
-      { userId: 'u2', parentId: 'b', projectId: 'p2', costUsd: null },
-      { userId: 'u3', parentId: null, projectId: null, costUsd: 0.1 },
+      { owned: false, projectId: null, cohort: 'anonymousFirstCheck', costUsd: 0.05, browserCapacityMs: 100 },
+      { owned: true, projectId: 'p1', cohort: 'anonymousFirstCheck', costUsd: 0.2, browserCapacityMs: 200 },
+      { owned: true, projectId: 'p1', cohort: 'watchSiteCheck', costUsd: 0.3, browserCapacityMs: 4_000 },
+      { owned: true, projectId: 'p2', cohort: 'watchOutcomeCheck', costUsd: 0.4, browserCapacityMs: 0 },
+      { owned: true, projectId: 'p2', cohort: 'watchOtherCheck', costUsd: null, browserCapacityMs: null },
+      { owned: true, projectId: null, cohort: 'otherCheck', costUsd: 0.1, browserCapacityMs: 10 },
     ], 30)
     expect(summary.anonymousFirstCheck).toMatchObject({ count: 2, medianUsd: 0.05 })
-    expect(summary.ownedCheck).toMatchObject({ count: 5, missing: 1 })
-    expect(summary.perActiveSite).toMatchObject({ count: 2, missing: 1, medianUsd: 0.5 })
+    expect(summary.watchSiteCheck).toMatchObject({ count: 1, medianUsd: 0.3 })
+    expect(summary.watchOutcomeCheck).toMatchObject({ count: 1, medianUsd: 0.4, browser: { medianMs: 0, measured: 1 } })
+    expect(summary.watchOtherCheck).toMatchObject({ count: 1, missing: 1 })
+    expect(summary.otherCheck).toMatchObject({ count: 1, medianUsd: 0.1 })
+    expect(summary.perActiveSite).toMatchObject({ count: 2, missing: 1, medianUsd: 0.5, browser: { medianMs: 4200, measured: 1 } })
     expect(summary.windowDays).toBe(30)
   })
 
-  it('includes failed terminal runs and leaves estimates with a legacy basis unpriced', async () => {
-    const since = new Date('2026-10-24')
-    findMany.mockResolvedValueOnce([
-      { userId: 'u1', parentId: null, projectId: 'p1', runCost: { estimatedCostUsd: '0.20', pricingBasis: 'CONFIGURED_ESTIMATE' } },
-      { userId: 'u1', parentId: null, projectId: 'p1', runCost: { estimatedCostUsd: '0.01', pricingBasis: 'LEGACY_ESTIMATE' } },
-    ])
-
-    const summary = await loadCheckCostSummary(since, 30)
-
-    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { createdAt: { gte: since }, status: { in: ['COMPLETED', 'FAILED'] } },
-    }))
-    expect(summary?.ownedCheck).toMatchObject({ count: 2, missing: 1, medianUsd: 0.2 })
-    expect(summary?.perActiveSite).toMatchObject({ count: 1, missing: 1, medianUsd: null })
-  })
-
   it('withholds distributions when the window exceeds the query budget', async () => {
-    findMany.mockResolvedValueOnce(Array.from({ length: 20_001 }))
+    const since = new Date('2026-10-24')
+    queryRaw.mockResolvedValueOnce(Array.from({ length: 20_001 }))
 
-    await expect(loadCheckCostSummary(new Date('2026-10-24'), 30)).resolves.toBeNull()
-    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 20_001 }))
+    await expect(loadCheckCostSummary(since, 30)).resolves.toBeNull()
+    expect(queryRaw).toHaveBeenLastCalledWith(expect.any(Array), since, 20_001)
   })
 })

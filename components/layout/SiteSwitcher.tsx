@@ -12,12 +12,13 @@ import { APP_NAV_COPY } from '@/lib/marketing/copy/navigation'
 import type { SiteSummary } from '@/lib/sites/application/list-sites'
 
 const C = APP_NAV_COPY.switcher
+export type SiteSwitcherSelection = { id: string; name: string; host: string }
 
 /**
  * The top of the app panel: which website you are looking at, and the way to every other one.
  * The list loads when the menu first opens, so the panel costs nothing until it is used.
  */
-export function SiteSwitcher({ current }: { current?: { id: string; host: string } | null }) {
+export function SiteSwitcher({ current }: { current?: SiteSwitcherSelection | null }) {
   const [sites, setSites] = useState<SiteSummary[] | null>(null)
   const [failed, setFailed] = useState(false)
   async function load() {
@@ -30,10 +31,10 @@ export function SiteSwitcher({ current }: { current?: { id: string; host: string
   }
   return <DropdownMenu onOpenChange={open => { if (open) void load() }}>
     <DropdownMenuTrigger asChild>
-      <button type="button" aria-label={`${C.label}: ${current?.host ?? C.all}`}
+      <button type="button" aria-label={`${C.label}: ${current?.name ?? C.all}`}
         className="flex min-h-12 w-full items-center gap-3 rounded-control bg-muted/50 px-3 text-left text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-background text-muted-foreground shadow-hairline"><LayoutGrid className="h-4 w-4" aria-hidden /></span>
-        <span className="min-w-0 flex-1 truncate">{current?.host ?? C.all}</span>
+        <bdi className="min-w-0 flex-1 truncate">{current?.name ?? C.all}</bdi>
         <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
       </button>
     </DropdownMenuTrigger>
@@ -43,13 +44,21 @@ export function SiteSwitcher({ current }: { current?: { id: string; host: string
       </DropdownMenuItem>
       {failed ? <DropdownMenuLabel className="font-normal text-muted-foreground">{C.failed}</DropdownMenuLabel>
         : !sites ? <DropdownMenuLabel className="font-normal text-muted-foreground">{C.loading}</DropdownMenuLabel>
-        : sites.map(site => <DropdownMenuItem key={site.id} asChild>
-          <Link href={`/sites/${site.id}` as Route} className="gap-2">
-            <SiteCaptureThumb className="h-6 w-8 shrink-0 overflow-hidden rounded" src={site.presentation.identity.preview?.url ?? null} />
-            <span className="min-w-0 flex-1 truncate">{site.hostname || site.name}</span>
-            {current?.id === site.id ? <Check className="h-4 w-4" aria-hidden /> : null}
-          </Link>
-        </DropdownMenuItem>)}
+        : sites.map(site => {
+          const active = current?.id === site.id
+          const name = active ? current.name : site.name
+          const host = active ? current.host : site.hostname
+          return <DropdownMenuItem key={site.id} asChild>
+            <Link href={`/sites/${site.id}` as Route} className="gap-2">
+              <SiteCaptureThumb className="h-6 w-8 shrink-0 overflow-hidden rounded" src={site.presentation.identity.preview?.url ?? null} />
+              <span className="grid min-w-0 flex-1">
+                <bdi className="truncate">{name}</bdi>
+                {host && host !== name ? <span className="truncate text-xs text-muted-foreground">{host}</span> : null}
+              </span>
+              {active ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+            </Link>
+          </DropdownMenuItem>
+        })}
     </DropdownMenuContent>
   </DropdownMenu>
 }

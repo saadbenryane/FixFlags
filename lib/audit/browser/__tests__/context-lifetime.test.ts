@@ -5,6 +5,7 @@ import { browserCapacity } from '../../progressive/capacity'
 import { createAuditPage } from '../page-session'
 import { DESKTOP_CAPTURE_PROFILE } from '../capture-profile'
 import { openAuditContext, auditContextDiagnostics, CONTEXT_SETUP_TIMEOUT_MS } from '../context-lifetime'
+import { createBrowserCapacityMeter } from '../capacity-meter'
 import * as executions from '../../execution-ownership'
 
 function deferred<T>() {
@@ -27,6 +28,24 @@ const target = 'https://example.com/'
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('physical browser context lifetime', () => {
+  it('starts the meter after admission and counts only confirmed slot release', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
+    const held = await Promise.all(Array.from({ length: browserCapacity.capacity }, () => browserCapacity.acquire()))
+    const meter = createBrowserCapacityMeter(), context = controlledContext()
+    const browser = controlledBrowser(async () => context as unknown as BrowserContext)
+    const capture = openAuditContext(browser as unknown as Browser, {}, { meter }, async () => 'ready')
+    try {
+      await vi.advanceTimersByTimeAsync(200)
+      expect(meter.snapshot()).toEqual({ occupiedMs: 0, complete: true })
+    } finally { held.forEach(release => release()) }
+    expect(await capture).toBe('ready')
+    await vi.advanceTimersByTimeAsync(75)
+    expect(meter.snapshot()).toEqual({ occupiedMs: 0, complete: false })
+    await context.close()
+    await context.close()
+    expect(meter.snapshot()).toEqual({ occupiedMs: 75, complete: true })
+  })
+
   it('attributes owned, unowned and expired native contexts without inventing resource release', async () => {
     vi.useFakeTimers()
     const owned = controlledContext(), unowned = controlledContext()

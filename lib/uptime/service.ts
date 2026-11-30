@@ -18,6 +18,7 @@ const UPTIME_DISPATCH_CONCURRENCY = 4
 const UPTIME_RETENTION_BATCH_SIZE = 5_000
 const slot = (now: Date) => new Date(uptimeSlotStart(now.getTime()))
 const nextSlot = (now: Date) => new Date(slot(now).getTime() + UPTIME_INTERVAL_MS)
+const incidentHttpStatus = (status: number | null) => status !== null && Number.isInteger(status) && status >= 100 && status <= 599 ? status : null
 const scheduleProjectSelect = { id: true, userId: true, url: true, deletedAt: true, watchInterval: true, watchNextRunAt: true,
   watchPausedAt: true, user: { select: { id: true, lifecycleStatus: true } } } satisfies Prisma.ProjectSelect
 
@@ -268,7 +269,8 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
       if (transition.event === 'opened') {
         const failureOrigin = observation.statusCode === null ? finalUrl : null
         const opened = await tx.uptimeIncident.create({ data: { monitorId: monitor.id, version: job.version, targetUrl: monitor.targetUrl,
-          startedAt: current.pendingFailureAt!, confirmedAt: observedAt, reason: observation.reason, failureOrigin } })
+          startedAt: current.pendingFailureAt!, confirmedAt: observedAt, reason: observation.reason, failureOrigin,
+          failureStatusCode: incidentHttpStatus(observation.statusCode) } })
         await tx.uptimeNotification.create({ data: { incidentId: opened.id, kind: 'DOWN' } })
       } else if (transition.event === 'recovered' && incident) {
         // Changing the outage receipt in this transaction fences a concurrent
@@ -278,7 +280,8 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
             OR: [{ leaseUntil: null }, { leaseUntil: { lt: clock.now() } }] },
           data: { status: 'SKIPPED', leaseUntil: null },
         })
-        await tx.uptimeIncident.update({ where: { id: incident.id }, data: { recoveredAt: observedAt } })
+        await tx.uptimeIncident.update({ where: { id: incident.id }, data: { recoveredAt: observedAt,
+          recoveryStatusCode: incidentHttpStatus(observation.statusCode) } })
         await tx.uptimeNotification.create({ data: { incidentId: incident.id, kind: 'RECOVERED' } })
       }
       await tx.uptimeMonitor.update({ where: { id: monitor.id }, data: {

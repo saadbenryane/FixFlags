@@ -33,6 +33,7 @@ import { siteCaptureAvailability } from '../captures'
 import { applyCardEvidence } from './card-evidence'
 import { categoryEvidenceBaselines, loadCategoryEvidence } from './category-evidence'
 import { projectCurrentSiteEvidence } from './current-evidence'
+import { loadPublishedRepairHighlight } from './resolved-finding-sources'
 import { hasUnresolvedFlagEvidence } from '@/lib/audit/attention'
 import { loadExecutionProgress } from './execution-progress'
 import { loadSiteAnalysisSelection } from './legacy-analysis'
@@ -44,6 +45,12 @@ import { siteViewerActions } from '../viewer-actions'
 import { executionPageCoverage, recordedPageEvidenceScope } from '../page-coverage'
 import { projectSiteHomeForViewer } from '../viewer-projection'
 import { recordedOverlayCapture } from '../overlay-capture'
+import { ownerJourneyPriority } from '@/lib/audit/journey/review-scope'
+import { parseProductIntelligence } from '@/lib/audit/product-intelligence'
+import { normalizeAuditNavigationUrl } from '@/lib/audit/url'
+import { loadObservedSiteContext } from './observed-site-context'
+import { watchReviewRecovery } from '../watch-state'
+import { scheduledOutcomesWhere } from './scheduled-scope'
 
 export type { BoardCardView }
 
@@ -104,6 +111,7 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
   const siteId = site.siteId
   const now = new Date()
   const settingsEvidence = options.readScope === 'settings' && options.ownerEvidence
+  const recentFixWindow = { since: new Date(now.getTime() - 7 * 86_400_000), through: now, urgentOnly: false }
 
   const selection = await loadSiteAnalysisSelection(site)
   // History only needs the site and its analysis selection, so it overlaps the
@@ -119,7 +127,7 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
 
   const [
     { flags, recommendations }, outcomes, pageCount, checkedPages,
-    projectSettings, resolvedFlags, prior, categoryRuns, monitoringHistoryView,
+    projectSettings, resolvedFlags, prior, categoryRuns, monitoringHistoryView, publishedFix,
   ] = await Promise.all([
     loadSiteFindings(site),
     listSiteOutcomes(site, now),
@@ -130,6 +138,9 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
       select: {
         notificationLevel: true,
         notifyOnRecovery: true,
+        ...(settingsEvidence ? { journeyFocus: true, productIntelligence: true } : {}),
+        ...(settingsEvidence || site.watchBroadRetryAt ? { siteOutcomes: { where: scheduledOutcomesWhere(site.projectId),
+          select: { id: true }, ...(!settingsEvidence ? { take: 1 } : {}) } } : {}),
         shopifyShops: { take: 1, select: { shopDomain: true, uninstalledAt: true } },
       },
     }) : null,
@@ -137,7 +148,16 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     priorPromise,
     categoryEvidencePromise,
     monitoringHistoryPromise,
+    options.ownerEvidence && site.projectId && !settingsEvidence ? loadPublishedRepairHighlight(site, recentFixWindow) : null,
   ])
+  const recentFix = publishedFix && !flags.some(flag => (flag.sourceFlagId ?? flag.id) === publishedFix.flagId ||
+    publishedFix.improvementId && flag.improvementId === publishedFix.improvementId) ? publishedFix : null
+  const settingsEntry = settingsEvidence && normalizeAuditNavigationUrl(site.url)
+  const observedContext = settingsEntry && settingsEntry.ok && site.projectId && site.userId && projectSettings
+    ? await loadObservedSiteContext(prisma, { projectId: site.projectId, userId: site.userId, pageUrl: settingsEntry.url, now, siteName: true,
+      journey: projectSettings.journeyFocus === null && ownerJourneyPriority(null, parseProductIntelligence(projectSettings.productIntelligence)).length === 0 })
+    : null
+  const observedJourneyFocus = observedContext?.journey
   const inFlight = isAuditInFlight(audit?.status)
   const { coverage, coverageMaxAgeMs, categoryEvidence, pendingAreas, pageScope, hasLastKnown, assessmentComplete } = projectCurrentSiteEvidence({
     audit: audit ? { ...audit, pages: checkedPages } : null, prior, flags, categories: categoryRuns, now,
@@ -237,7 +257,8 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     actions: siteViewerActions(Boolean(options.ownerEvidence && site.projectId), options.viewerAuthenticated),
     counts: siteScopeCounts(flags, checkedPages, pageCount),
     captures, captureAvailability: siteCaptureAvailability(captures, audit), uptime,
-    uptimeEvents: uptimeEvents?.map(event => ({ ...event, startedAt: event.startedAt.toISOString(), confirmedAt: event.confirmedAt.toISOString(), recoveredAt: event.recoveredAt?.toISOString() ?? null, supersededAt: event.supersededAt?.toISOString() ?? null })),
+    uptimeEvents,
+    recentVerifiedFix: recentFix ? { flagId: recentFix.flagId, title: recentFix.title, verifiedAt: recentFix.verifiedAt.toISOString() } : undefined,
     inventoryPageCount: pageCount,
     activeRuns,
     site,
@@ -274,6 +295,8 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
       interval: site.watchInterval,
       everyMinutes: site.watchEveryMinutes ?? null,
       nextRunAt: site.watchNextRunAt?.toISOString() ?? null,
+      reviewRecovery: watchReviewRecovery({ state: watchState, retryAt: site.watchBroadRetryAt, nextRunAt: site.watchNextRunAt, now,
+        hasPriorityChecks: Boolean(projectSettings?.siteOutcomes?.length) }),
       lastRunAt: site.watchLastRunAt?.toISOString() ?? null,
       lastError: site.watchLastError,
       covered: watching,
@@ -288,7 +311,13 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
       },
     },
     settings: {
+      ...(settingsEvidence && projectSettings ? { scheduledOutcomeIds: (projectSettings.siteOutcomes ?? []).map(outcome => outcome.id) } : {}),
       ...(settingsEvidence ? { github: { configured: isGithubRepoAccessConfigured(), status: github ? github.revokedAt ? 'revoked' as const : 'connected' as const : 'not_connected' as const, login: github?.githubLogin ?? null } } : {}),
+      ...(settingsEvidence && projectSettings ? { journeyFocus: projectSettings.journeyFocus } : {}),
+      ...(observedContext?.siteName && observedContext.siteName.name !== site.name ? { observedSiteName: observedContext.siteName } : {}),
+      ...(observedJourneyFocus ? { observedJourneyFocus: {
+        focus: observedJourneyFocus.focus, observedAt: observedJourneyFocus.observedAt,
+      } } : {}),
       ...(accountChecks ? { accountChecks } : {}),
       notificationLevel: projectSettings?.notificationLevel ?? null,
       notifyOnRecovery: projectSettings?.notifyOnRecovery ?? null,

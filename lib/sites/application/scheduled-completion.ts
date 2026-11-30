@@ -12,14 +12,18 @@ import { SiteRunRefusal } from './run-refusal'
 import { incompleteScheduledAnalysisWhere } from '@/lib/audit/progressive/recorded-completeness'
 import { scheduledContextSchema, readScheduledContext, watchRunTargetsSite, watchTargetHash, type ScheduledContext } from './scheduled-observation'
 
-import { loadFreshScheduledBroadSource, scheduledOutcomesWhere } from './scheduled-scope'
+import { loadFreshScheduledBroadSource, pendingScheduledBroadRetry, scheduledOutcomesWhere } from './scheduled-scope'
 import { recordCompletionAttempt, selectScheduledCompletionCandidates, updateUnlockedWatchProject, type WatchWriteAuthority } from './scheduled-watch-storage'
 import { WATCH_MESSAGES } from '../watch-state'
 
 type ScheduledOwner = { projectId: string; userId: string; interval: ScheduledRunClaim['interval']; operator?: AdminDomainActor }
+const BROAD_FAILURES_BEFORE_DAILY_RETRY = 4
+const DAILY_RETRY_MS = 24 * 60 * 60_000
+
 async function lockScheduledSite(tx: Prisma.TransactionClient, input: ScheduledOwner) {
-  const [site] = await tx.$queryRaw<Array<ScheduledClaimProject & { watchConsecutiveFailures: number }>>`
-    SELECT p.url, p."watchTargetRevision", p."watchInterval", p."watchEveryMinutes", p."watchNextRunAt", p."watchLastAttemptAt", p."watchLeaseUntil", p."watchPausedAt", p."watchConsecutiveFailures"
+  const [site] = await tx.$queryRaw<Array<ScheduledClaimProject & { watchConsecutiveFailures: number;
+    watchBroadRetryAt: Date | null; watchBroadFailureCount: number }>>`
+    SELECT p.url, p."watchTargetRevision", p."watchInterval", p."watchEveryMinutes", p."watchNextRunAt", p."watchLastAttemptAt", p."watchLeaseUntil", p."watchPausedAt", p."watchConsecutiveFailures", p."watchBroadRetryAt", p."watchBroadFailureCount"
     FROM projects p JOIN users u ON u.id = p."userId" WHERE p.id = ${input.projectId} AND p."userId" = ${input.userId}
       AND p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' FOR UPDATE OF p`
   if (!site) throw staleScheduledClaim()
@@ -38,17 +42,20 @@ export async function settleIdleScheduledCare(input: ScheduledOwner & { targetUr
     if (site.url !== input.targetUrl) throw staleScheduledClaim()
     if (input.claim) assertScheduledClaim(site, input.claim)
     const retained = await loadFreshScheduledBroadSource(tx, { ...input, targetRevision: site.watchTargetRevision, now: input.admittedAt })
-    if (!retained) return { scope: 'SITE' as const, outcomes: [] }
+    const deadline = retained?.renewAt ?? pendingScheduledBroadRetry(site.watchBroadRetryAt, input.admittedAt)
+    if (!deadline) return { scope: 'SITE' as const, outcomes: [] }
     const outcomes = await tx.siteOutcome.findMany({ where: scheduledOutcomesWhere(input.projectId), select: { id: true }, orderBy: { id: 'asc' } })
     if (outcomes.length) return { scope: 'OUTCOMES' as const, outcomes }
     if (input.claim) {
-      const nextRunAt = new Date(Math.min(calcWatchNextRun(input.interval, input.admittedAt, input.everyMinutes).getTime(), retained.renewAt.getTime()))
+      const nextRunAt = new Date(Math.min(calcWatchNextRun(input.interval, input.admittedAt, input.everyMinutes).getTime(), deadline.getTime()))
       const changed = await tx.project.updateMany({ where: { id: input.projectId, userId: input.userId, deletedAt: null, watchPausedAt: null,
         watchNextRunAt: input.claim.scheduledAt, watchLastAttemptAt: input.claim.attemptedAt, watchLeaseUntil: input.claim.leaseUntil },
-        data: { watchNextRunAt: nextRunAt, watchLeaseUntil: null, watchConsecutiveFailures: 0, watchLastError: null } })
+        data: { watchNextRunAt: nextRunAt, watchLeaseUntil: null, watchConsecutiveFailures: 0,
+          ...(retained ? { watchLastError: null, watchBroadRetryAt: null, watchBroadFailureCount: 0 }
+            : { watchLastError: WATCH_MESSAGES.broadRetryPending }) } })
       if (changed.count !== 1) throw staleScheduledClaim()
     }
-    return { scope: 'NONE' as const, retainedAuditId: retained.id }
+    return { scope: 'NONE' as const, retainedAuditId: retained?.id ?? null }
   })
 }
 
@@ -80,10 +87,10 @@ export async function commitScheduledRun(input: { projectId: string; userId: str
       projectId: input.projectId, targetUrl: site.url, targetRevision: site.watchTargetRevision, interval: input.claim.interval,
       everyMinutes: input.claim.everyMinutes, now: input.admittedAt,
     }) : null
-    // A narrow check cannot renew the broad evidence it skipped. If that
-    // source disappeared, leave broad work due rather than adding a new period.
+    const broadDeadline = retainedBroad?.renewAt ?? pendingScheduledBroadRetry(site.watchBroadRetryAt, input.admittedAt)
+    // A narrow check neither renews broad evidence nor postpones its retry.
     const nextRunAt = spec.scope === 'OUTCOMES'
-      ? Math.min(nextCadenceAt.getTime(), retainedBroad?.renewAt.getTime() ?? input.admittedAt.getTime())
+      ? Math.min(nextCadenceAt.getTime(), broadDeadline?.getTime() ?? input.admittedAt.getTime())
       : nextCadenceAt.getTime()
     const scheduled = scheduledContextSchema.parse({ version: 1, targetHash: watchTargetHash(site.url),
       ...(site.watchTargetRevision > 1 ? { targetRevision: site.watchTargetRevision } : {}), interval: input.claim.interval,
@@ -93,7 +100,8 @@ export async function commitScheduledRun(input: { projectId: string; userId: str
     await tx.runRequest.update({ where: { id: input.runId }, data: { context: { ...context, scheduled } } })
     const changed = await tx.project.updateMany({ where: { id: input.projectId, userId: input.userId, deletedAt: null, watchPausedAt: null,
       watchNextRunAt: input.claim.scheduledAt, watchLastAttemptAt: input.claim.attemptedAt, watchLeaseUntil: input.claim.leaseUntil },
-      data: { watchNextRunAt: new Date(scheduled.nextRunAt), watchLeaseUntil: null } })
+      data: { watchNextRunAt: new Date(scheduled.nextRunAt), watchLeaseUntil: null,
+        ...(retainedBroad && site.watchBroadFailureCount > 0 ? { watchBroadRetryAt: null, watchBroadFailureCount: 0 } : {}) } })
     if (changed.count !== 1) throw staleScheduledClaim()
     return run.status === 'COMPLETED' && run.audit?.status === 'COMPLETED'
   })
@@ -121,17 +129,25 @@ export async function reconcileScheduledCompletions(limit = 20, clock: Clock = s
       const saved: ScheduledContext = parsed.data
       const failed = row.status === 'FAILED' || row.incomplete
       const delay = [15, 60, 360][Math.min(saved.failures, 2)] * 60_000
+      const broad = row.scope === 'SITE'
+      const broadFailures = Math.min(row.watchBroadFailureCount + 1, BROAD_FAILURES_BEFORE_DAILY_RETRY)
+      const broadRetryAt = broad && broadFailures >= BROAD_FAILURES_BEFORE_DAILY_RETRY
+        ? new Date(row.completedAt.getTime() + DAILY_RETRY_MS) : null
+      const retryAt = broadRetryAt?.getTime() ?? row.completedAt.getTime() + delay
       const result = await updateUnlockedWatchProject(row.projectId, { userId: row.userId, url: row.targetUrl, deletedAt: null, watchPausedAt: null,
         watchTargetRevision: saved.targetRevision ?? 1,
         user: { lifecycleStatus: 'ACTIVE' }, watchInterval: toStoredWatchInterval(saved.interval), watchEveryMinutes: saved.everyMinutes,
         watchNextRunAt: new Date(saved.nextRunAt), watchLastAttemptAt: new Date(saved.attemptedAt), watchLeaseUntil: null,
         watchConsecutiveFailures: saved.failures, watchLastError: row.watchLastError,
+        watchBroadRetryAt: row.watchBroadRetryAt, watchBroadFailureCount: row.watchBroadFailureCount,
         audits: { some: { id: row.auditId, userId: row.userId, status: row.status as 'FAILED' | 'COMPLETED', completedAt: row.completedAt,
           ...(row.incomplete ? incompleteScheduledAnalysisWhere : { NOT: incompleteScheduledAnalysisWhere }),
           runRequests: { some: { id: row.id, status: row.status as 'FAILED' | 'COMPLETED', context: { equals: row.context as Prisma.InputJsonValue } } } } },
-      }, failed ? { watchNextRunAt: new Date(Math.min(saved.nextRunAt, row.completedAt.getTime() + delay)),
-        watchConsecutiveFailures: saved.failures + 1, watchLastError: WATCH_MESSAGES.retryPending }
-        : { watchConsecutiveFailures: 0, watchLastError: null }, { authority })
+      }, failed ? { watchNextRunAt: new Date(Math.min(saved.nextRunAt, retryAt)),
+        watchConsecutiveFailures: saved.failures + 1, watchLastError: broadRetryAt ? WATCH_MESSAGES.broadRetryPending : WATCH_MESSAGES.retryPending,
+        ...(broad ? { watchBroadRetryAt: broadRetryAt, watchBroadFailureCount: broadFailures } : {}) }
+        : { watchConsecutiveFailures: 0, watchLastError: !broad && row.watchBroadRetryAt ? WATCH_MESSAGES.broadRetryPending : null,
+          ...(broad ? { watchBroadRetryAt: null, watchBroadFailureCount: 0 } : {}) }, { authority })
       changed += result.count
     } catch (error) {
       if (error instanceof AdminActionError) throw error

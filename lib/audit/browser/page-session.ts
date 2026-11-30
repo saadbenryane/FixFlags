@@ -173,6 +173,7 @@ export async function createAuditPage(
     ...(options.storageState ? { storageState: options.storageState } : {}),
     ...(options.allowLocalhost ? { proxy: publicBrowserProxyOptions(browser, true) } : {}),
   }, { deadline: options.deadline, signal: execution?.signal, scope: execution?.taskId ? 'task' : execution ? 'execution' : 'standalone',
+    meter: execution?.browserCapacityMeter,
     owner: execution ? { auditId: execution.auditId, taskId: execution.taskId, generation: execution.generation } : undefined,
     priority: options.resourcePriority === 'availability' ? 1 : 0 }, async (context, assertActive) => {
   assertActive()

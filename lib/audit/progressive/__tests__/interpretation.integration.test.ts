@@ -97,7 +97,7 @@ run('exact interpretation on existing task lineage', () => {
       expect((await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: a.task.id } })).workResult).toEqual(original)
     }
   })
-  it('reuses an installed-SDK interpretation for fresh compatible facts despite new provider timestamps, while partial capture evaluates independently', async () => {
+  it('reuses an installed-SDK interpretation only for matching facts and known coverage', async () => {
     const { runTriageStep } = await import('../../pipeline/triage-step')
     const url = 'https://interpretation.example', requests: unknown[] = []
     const answer = { pageJob: 'Help teams plan releases', pageType: 'homepage', verdict: 'Recorded review', score: 95,
@@ -126,7 +126,7 @@ run('exact interpretation on existing task lineage', () => {
       const desktop = pageSpeedMeasurementFixture(url)
       const input = { url, metadata, desktop, mobile: null, flags: [], desktopBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9YGtNwAAAAASUVORK5CYII=',
         mobileBase64: null, completeness: 'FULL' as 'FULL' | 'PARTIAL', observationScope: { pageUrl: url, finalUrl: url, profile: 'controlled-public-desktop', access: 'public' } }
-      async function observed(f: Awaited<ReturnType<typeof fixture>>, value = input) {
+      async function observed(f: Awaited<ReturnType<typeof fixture>>, value: Parameters<typeof runTriageStep>[1] = input) {
         return withExecutionOwnership(f.owner, async () => {
           const result = await runTriageStep({ auditId: f.audit.id, deadline: Date.now() + 40_000, startedAt: new Date(),
             clock: { now: () => new Date() }, trace: { executionId: f.task.id, traceId: f.audit.id, attempt: 1 },
@@ -148,6 +148,25 @@ run('exact interpretation on existing task lineage', () => {
       expect(requests).toHaveLength(2)
       expect(independent.usage.inputTokens).toBe(1500)
       expect((await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: partial.task.id } })).interpretationSourceId).toBeNull()
+
+      const partialSource = await fixture(), partialMatch = await fixture(), changedGaps = await fixture(), unknownGaps = await fixture()
+      const partialInput = { ...input, completeness: 'PARTIAL' as const, coverageGaps: ['page-search', 'page-performance'] }
+      const firstPartial = await observed(partialSource, partialInput)
+      expect(requests).toHaveLength(3)
+      const reusedPartial = await observed(partialMatch, { ...partialInput, coverageGaps: ['page-performance', 'page-search', 'page-search'] })
+      expect(requests).toHaveLength(3)
+      expect(reusedPartial.output).toEqual(firstPartial.output)
+      expect(reusedPartial.usage).toMatchObject({ inputTokens: 0, outputTokens: 0 })
+      expect((await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: partialMatch.task.id } })).interpretationSourceId).toBe(partialSource.task.id)
+      expect(await prisma.auditPipelineEvent.count({ where: { auditId: partialMatch.audit.id, event: 'triage_provider_attempt' } })).toBe(0)
+
+      await observed(changedGaps, { ...partialInput, coverageGaps: ['page-search'] })
+      await observed(unknownGaps, { ...partialInput, coverageGaps: ['unknown'] })
+      expect(requests).toHaveLength(5)
+      const separate = await prisma.auditExecutionTask.findMany({ where: { id: { in: [changedGaps.task.id, unknownGaps.task.id] } } })
+      expect(separate).toHaveLength(2)
+      expect(separate.every(task => task.interpretationSourceId === null)).toBe(true)
+      expect(separate.find(task => task.id === unknownGaps.task.id)?.interpretationKey).toBeNull()
     } finally {
       transport.client = null; server.closeAllConnections()
       await new Promise<void>(resolve => server.close(() => resolve()))

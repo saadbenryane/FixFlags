@@ -2,14 +2,14 @@ import { prisma } from '@/lib/db'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { UPTIME_INTERVAL_MS, uptimeTimelineBounds, uptimeTimelineSegments, type ProbeResult,
-  type UptimeHistory, type UptimePeriodEvidence, type UptimeProbeView, type UptimeSummary } from './domain'
+  type UptimeHistory, type UptimeIncidentView, type UptimePeriodEvidence, type UptimeProbeView, type UptimeSummary } from './domain'
 import { uptimeProjectInclude } from './eligibility'
 import { uptimeHistorySchema, uptimeSummarySchema } from './contracts'
-import { projectUptimeStatus, uptimeStatusMonitorSelect, uptimeStatusProjectSelect, type UptimeStatus } from './status'
+import { currentUptimeIncidents, projectUptimeStatus, uptimeStatusMonitorSelect, uptimeStatusProjectSelect, type UptimeStatus } from './status'
 import { readSiteEvidence, type SiteEvidenceScope } from '@/lib/sites/application/site-evidence-read'
 import { SiteRunRefusal } from '@/lib/sites/application/run-refusal'
 import { recordedUptimeFinalUrl } from './probe'
-import type { Project, UptimeMonitor } from '@prisma/client'
+import type { Project, UptimeIncident, UptimeMonitor } from '@prisma/client'
 
 function windowStart(window: UptimeHistory['window'], now: Date) {
   return new Date(now.getTime() - (window === '24h' ? 1 : window === '7d' ? 7 : 30) * 86400_000)
@@ -17,6 +17,13 @@ function windowStart(window: UptimeHistory['window'], now: Date) {
 const projectionSelect = { id: true, ...uptimeStatusMonitorSelect, project: { include: uptimeProjectInclude } } as const
 const statusProjectSelect = { ...uptimeStatusProjectSelect, watchTargetRevision: true,
   uptimeMonitor: { select: { id: true, ...uptimeStatusMonitorSelect } } } as const
+const incidentSelect = { id: true, targetUrl: true, reason: true, failureOrigin: true, failureStatusCode: true, recoveryStatusCode: true,
+  startedAt: true, confirmedAt: true, recoveredAt: true, supersededAt: true } as const
+
+function incidentView(row: Pick<UptimeIncident, keyof typeof incidentSelect>): UptimeIncidentView {
+  return { ...row, startedAt: row.startedAt.toISOString(), confirmedAt: row.confirmedAt.toISOString(),
+    recoveredAt: row.recoveredAt?.toISOString() ?? null, supersededAt: row.supersededAt?.toISOString() ?? null }
+}
 
 type UptimeSnapshot<T> = {
   project: Pick<Project, 'url' | 'watchTargetRevision' | 'watchPausedAt' | 'watchInterval'>
@@ -122,9 +129,9 @@ async function readUptime(projectId: string, window: UptimeHistory['window'], cu
       { confirmedAt: { gte: from } }, { recoveredAt: null, supersededAt: null },
       { recoveredAt: { gte: from } }, { supersededAt: { gte: from } },
     ] },
-      orderBy: { confirmedAt: 'desc' }, take: 100 }) : [],
+      orderBy: { confirmedAt: 'desc' }, take: 100, select: incidentSelect }) : [],
   ])
-  const openIncidentCount = monitor.incidents.filter(incident => incident.version === monitor.version).length
+  const openIncidentCount = targetMatches ? currentUptimeIncidents(monitor, now).length : 0
   const probes: UptimeProbeView[] = rows.slice(0, 100).map(row => ({ id: row.id, targetUrl: row.targetUrl,
     scheduledAt: row.scheduledAt.toISOString(), observedAt: row.observedAt.toISOString(), attempt: row.attempt,
     result: row.result as ProbeResult, confirmed: row.confirmed, reason: row.reason,
@@ -135,8 +142,7 @@ async function readUptime(projectId: string, window: UptimeHistory['window'], cu
   const value = uptimeHistorySchema.parse({ ...projectUptimeStatus(monitor.project, monitor, now), openIncidentCount,
     historyScope: { key: `${monitor.id}:${monitor.version}`, from: from.toISOString(), through: now.toISOString() },
     segments: uptimeTimelineSegments(bounds, periods, monitor.createdAt.getTime()),
-    window, probes, incidents: incidents.map(row => ({ id: row.id, targetUrl: row.targetUrl, reason: row.reason, failureOrigin: row.failureOrigin,
-      startedAt: row.startedAt.toISOString(), confirmedAt: row.confirmedAt.toISOString(), recoveredAt: row.recoveredAt?.toISOString() ?? null, supersededAt: row.supersededAt?.toISOString() ?? null })),
+    window, probes, incidents: incidents.map(incidentView),
     nextCursor: lastProbe ? `u1.${lastProbe.id}.${cursorSignature(scope, window, lastProbe.id)}` : null })
   return { project: monitor.project, monitor, value }
 }
@@ -165,7 +171,9 @@ export async function loadUptimeEvents(site: SiteEvidenceScope) {
   if (!projectId) return []
   return readSiteEvidence(site, async () => {
     const monitor = await prisma.uptimeMonitor.findUnique({ where: { projectId }, select: { id: true } })
-    return monitor ? prisma.uptimeIncident.findMany({ where: { monitorId: monitor.id }, orderBy: { confirmedAt: 'desc' }, take: 50,
-      select: { id: true, targetUrl: true, startedAt: true, confirmedAt: true, recoveredAt: true, supersededAt: true, reason: true } }) : []
+    if (!monitor) return []
+    const rows = await prisma.uptimeIncident.findMany({ where: { monitorId: monitor.id }, orderBy: { confirmedAt: 'desc' }, take: 50,
+      select: incidentSelect })
+    return rows.map(incidentView)
   })
 }

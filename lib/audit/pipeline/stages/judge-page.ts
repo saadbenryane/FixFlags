@@ -28,6 +28,7 @@ interface JudgePageInput {
   mobileBase64: string | null
   completeness: 'FULL' | 'PARTIAL'
   observationScope?: CaptureObservationScope
+  coverageGaps?: readonly string[]
 }
 
 /**

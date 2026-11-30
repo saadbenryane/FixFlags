@@ -28,7 +28,7 @@ export const TERMS_SECTIONS = {
   accountsAndBilling: {
     title: 'Accounts, pricing and billing',
     body:
-      `You can start a check of a public URL without an account. Seeing its results, saving the Site, rechecking fixes, and keeping watch require signing in. ${PUBLIC_OFFER.free} ${PUBLIC_OFFER.model} ${PUBLIC_OFFER.paid} ${PUBLIC_OFFER.availability} ${PUBLIC_OFFER.noCharge} ${PUBLIC_OFFER.usage} Existing subscribers can manage their subscription in the Stripe portal and keep their existing billing terms.`,
+      `You can check a public URL and see a limited preview without an account. Sign in to save the Site, access the full results, recheck fixes, and keep watch. ${PUBLIC_OFFER.free} ${PUBLIC_OFFER.model} ${PUBLIC_OFFER.paid} ${PUBLIC_OFFER.availability} ${PUBLIC_OFFER.noCharge} ${PUBLIC_OFFER.usage} Existing subscribers can manage their subscription in the Stripe portal and keep their existing billing terms.`,
   },
   discountTiers: {
     title: 'Launch discount tiers',

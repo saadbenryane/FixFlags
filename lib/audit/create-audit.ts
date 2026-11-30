@@ -31,7 +31,10 @@ import {
   trackAnonymousAuditId,
 } from '@/lib/audit/usage'
 import { ensureProductProject } from '@/lib/audit/ensure-product-project'
-import { canonicalProductHost } from '@/lib/audit/product-intelligence'
+import { canonicalProductHost, parseProductIntelligence, type ProductIntelligence } from '@/lib/audit/product-intelligence'
+import { journeyPriorityForFocus, ownerJourneyPriority } from '@/lib/audit/journey/review-scope'
+import { JOURNEY_FOCUS_ADMISSION, loadObservedSiteContext } from '@/lib/sites/application/observed-site-context'
+import type { SiteJourneyFocus } from '@/lib/sites/settings-contract'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
 import { readGeneratedAvailability } from '@/lib/sites/application/default-availability-target'
 import { admittedOutcomeAuthorization, snapshotOutcomeAuthorization } from '@/lib/sites/domain/outcome-authorization'
@@ -50,6 +53,8 @@ import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 import { anonymousReviewDepth, asReviewDepth, type ReviewDepth } from '@/lib/audit/review-depth'
 import type { Plan } from '@prisma/client'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
+import { PUBLIC_PREVIEW_RETRY_STARTED, PUBLIC_PREVIEW_TELEMETRY_VERSION } from '@/lib/analytics/public-preview-event'
+import { PUBLIC_PREVIEW_RETRY, failedPreviewRoot, privatePublicPreview, publicPreviewRetrySpecWhere } from './public-preview-scope'
 import { assertAdminDomainActor } from '@/lib/admin/domain-actor'
 import { assertScheduledClaim, staleScheduledClaim, type ScheduledClaimProject } from '@/lib/sites/application/scheduled-admission'
 import { RateLimitError, RateLimitUnavailableError } from '@/lib/security/rate-limit'
@@ -207,6 +212,7 @@ export async function createAndEnqueueAudit(
   // requested auditMode and slow replay. This choke point is shared by every
   // create path (checks, roast, MCP, watch).
   const isAnonTeaser = !userId && !options.parentId
+  const previewRetry = !userId && options.retryParent
 
   // Identity and abuse control are separate concerns. The visitor key owns the
   // board; the client IP only bounds abuse. Resolved here so every create path
@@ -227,7 +233,7 @@ export async function createAndEnqueueAudit(
   }
 
   const includeAi = await resolveIncludeAiForNewAudit(userId)
-  const reviewDepth = await resolveStoredReviewDepth({
+  const reviewDepth = previewRetry ? parentAudit?.reviewDepth === 2 ? 2 : 1 : await resolveStoredReviewDepth({
     isAnonTeaser,
     parentId: options.parentId,
     userId,
@@ -247,9 +253,12 @@ export async function createAndEnqueueAudit(
   const resolvedScanAccess = options.scanAccess ?? null
   if (resolvedScanAccess && !userId) throw new ParentAuditError('Sign in to use website access settings.', 401)
 
-  const executionSpec = options.executionSpec ?? await buildExecutionSpec({
+  const preparedSpec = options.executionSpec ?? await buildExecutionSpec({
     projectId: projectId ?? '', targetUrl: url, environment: 'production', scope: 'SITE', outcomes: [],
   })
+  const executionSpec = { ...preparedSpec }
+  // This marker describes admission, so it cannot be inherited from a prior run.
+  delete executionSpec.publicPreviewRetry
   if (executionSpec.targetUrl !== url) throw new ParentAuditError('Execution target does not match admission', 400)
 
   const data = {
@@ -257,7 +266,7 @@ export async function createAndEnqueueAudit(
     userId,
     // New evidence is private from admission. Explicit retries retain an
     // existing public report's visibility without publishing new first checks.
-    isPublic: Boolean(options.retryParent && parentAudit?.isPublic === true &&
+    isPublic: Boolean(!previewRetry && options.retryParent && parentAudit?.isPublic === true &&
       !options.runRequestId && !options.runRequestAdmission && !resolvedScanAccess),
     projectId,
     scanAccessEncrypted: resolvedScanAccess ? encryptScanAccess(resolvedScanAccess) : null,
@@ -268,13 +277,14 @@ export async function createAndEnqueueAudit(
     skipUsageCount: options.skipUsageCount ?? false,
     // Capture pipeline only: SINGLE is teaser (reduced). CRITICAL_PATH is full
     // pasted-page capture. How far judgment goes is reviewDepth, not this enum.
-    auditMode: isAnonTeaser
+    auditMode: isAnonTeaser || previewRetry
       ? ('SINGLE' as const)
       : (options.auditMode ?? ('CRITICAL_PATH' as const)),
     ...(options.parentId ? { monitoringMode: 'FULL' as const } : {}),
     status: 'QUEUED' as const,
     progress: PIPELINE_PROGRESS.QUEUED,
-    executionSpec: { ...executionSpec, reviewDepth, scanAccess: { kind: resolvedScanAccess ? 'explicit' : 'public', origin: new URL(url).origin } } as Prisma.InputJsonValue,
+    executionSpec: { ...executionSpec, reviewDepth, scanAccess: { kind: resolvedScanAccess ? 'explicit' : 'public', origin: new URL(url).origin },
+      ...(previewRetry ? { publicPreviewRetry: PUBLIC_PREVIEW_RETRY } : {}) } as Prisma.InputJsonValue,
     recoveryUntil: new Date(Date.now() + 60 * 60_000),
     dispatchState: 'PENDING' as const,
     dispatchNextAt: new Date(Date.now() + Math.max(0, options.delayMs ?? 0)),
@@ -319,6 +329,9 @@ export async function createAndEnqueueAudit(
     audit = await productTransaction(async (tx) => {
       let watchTargetRevision = 1
       let monitoringSite: { id: string; url: string } | undefined
+      let productIntelligence: ProductIntelligence | null = null
+      let journeyFocus: SiteJourneyFocus | null = null
+      const initialWatch = executionSpec.scope === 'SITE' && executionSpec.environment === 'production' ? { startingCheckUrl: url } : {}
       const cleanup = Boolean(options.operator && executionSpec.scope === 'ACCOUNT_CHECKS' && executionSpec.accountChecks?.mode === 'cleanup')
       const policy = await loadEffectiveEntitlements(userId,tx)
       if(!policy || !policy.available && !cleanup) throw new ParentAuditError('This account cannot start new work.',403)
@@ -326,8 +339,9 @@ export async function createAndEnqueueAudit(
       if (options.runRequestAdmission) {
         // An existing Site command retains its selected identity. Only new-URL
         // admission may create or restore a Site through hostname resolution.
-        const [ownedProject] = await tx.$queryRaw<Array<ScheduledClaimProject & { id: string; canonicalHost: string | null }>>`
-          SELECT "id", "url", "canonicalHost", "watchTargetRevision", "watchInterval", "watchEveryMinutes",
+        const [ownedProject] = await tx.$queryRaw<Array<ScheduledClaimProject & { id: string; canonicalHost: string | null;
+          productIntelligence: Prisma.JsonValue; journeyFocus: SiteJourneyFocus | null }>>`
+          SELECT "id", "url", "canonicalHost", "productIntelligence", "journeyFocus", "watchTargetRevision", "watchInterval", "watchEveryMinutes",
             "watchNextRunAt", "watchLastAttemptAt", "watchLeaseUntil", "watchPausedAt" FROM "projects"
           WHERE "id" = ${options.runRequestAdmission.projectId} AND "userId" = ${userId}
             AND (${cleanup} OR "deletedAt" IS NULL)
@@ -344,15 +358,19 @@ export async function createAndEnqueueAudit(
         if (!cleanup && canonicalProductHost(url) !== (ownedProject.canonicalHost ?? canonicalProductHost(ownedProject.url)))
           throw new ParentAuditError('Choose a page on the same Site as the original check.', 400)
         projectId = ownedProject.id
-        if (!cleanup && await ensureDefaultMonitoring(tx, projectId, userId, undefined, { startsWithCheck: true }) &&
+        productIntelligence = parseProductIntelligence(ownedProject.productIntelligence)
+        journeyFocus = ownedProject.journeyFocus
+        if (!cleanup && await ensureDefaultMonitoring(tx, projectId, userId, undefined, initialWatch) &&
           executionSpec.scope === 'SITE' && executionSpec.environment === 'production') monitoringSite = ownedProject
       } else if (!cleanup) {
         try {
-          const ownedProject = await ensureProductProject(userId, url, tx, { startsWithCheck: true })
+          const ownedProject = await ensureProductProject(userId, url, tx, initialWatch)
           if (options.parentId && projectId && projectId !== ownedProject.id) {
             throw new ParentAuditError('Choose a page on the same Site as the original check.', 400)
           }
           projectId = ownedProject.id
+          productIntelligence = ownedProject.productIntelligence
+          journeyFocus = ownedProject.journeyFocus
         } catch (error) {
           if (error instanceof ProductLimitReached) throw new AuditLimitError('UPGRADE_REQUIRED', {
             action: 'upgrade', message: PLAN_LIMIT_NOTICE.copy['site-limit'].body,
@@ -536,10 +554,21 @@ export async function createAndEnqueueAudit(
         }
       }
       data.scanAccessEncrypted = access.config ? encryptScanAccess(access.config) : null
+      // Freeze only the order for ordinary journey reviews. The owner's free
+      // text stays in Site memory and never changes a comparison's scope.
+      const usesJourneyPriority = admittedSpec.environment === 'production' && !options.verificationAttemptId &&
+        (admittedSpec.scope === 'SITE' || admittedSpec.scope === 'CATEGORY' && admittedSpec.category?.area === 'conversion')
+      const journeyPriority = usesJourneyPriority ? ownerJourneyPriority(journeyFocus, productIntelligence) : undefined
+      const observed = projectId && journeyPriority?.length === 0 && access.intent.kind === 'public'
+        ? (await loadObservedSiteContext(tx, { projectId, userId, pageUrl: url, now: new Date(), journey: true })).journey : null
       data.executionSpec = { ...admittedSpec, reviewDepth, scanAccess: access.intent } as Prisma.InputJsonValue
       if (access.config) data.isPublic = false
       const created = await tx.audit.create({
-        data: { ...data, projectId, planAtAdmission: user.plan, journeyReviewIncluded: true },
+        data: { ...data, projectId, planAtAdmission: user.plan, journeyReviewIncluded: true,
+          journeyPriority: observed ? [journeyPriorityForFocus(observed.focus)] : journeyPriority,
+          ...(observed ? { verificationReceipts: { create: { targetKey: JOURNEY_FOCUS_ADMISSION,
+            pageUrl: url, source: 'SYSTEM', status: 'COMPLETED', detail: observed } } } : {}),
+        },
         select: { id: true, parentId: true },
       })
       if (options.runRequestAdmission) {
@@ -568,10 +597,12 @@ export async function createAndEnqueueAudit(
       })
     })
   } else {
-    audit = await executionTransaction(async (tx) => {
+    const admit = previewRetry ? productTransaction : executionTransaction
+    audit = await admit(async (tx) => {
+      const canonicalHost = canonicalProductHost(url)
       await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(
-          hashtextextended(${`fixflags:anon-url-reuse:${visitorKey}:${url}`}, 0)
+          hashtextextended(${`fixflags:anon-site-admission:${visitorKey}:${canonicalHost}`}, 0)
         )
       `
       const windowStart = new Date(Date.now() - ANON_URL_REUSE_WINDOW_MS)
@@ -579,28 +610,36 @@ export async function createAndEnqueueAudit(
       // URL alone handed a stranger's scan to a first-time visitor, who then had
       // no claim cookie for it and so signed up to an empty account.
       //
-      // The visitor's own board for this host is the only reuse candidate: it is
-      // keyed by (sessionKey, canonicalHost) and already records the audit that
-      // produced it, so "my last scan of this site" needs no new state.
-      const canonicalHost = canonicalProductHost(url)
+      // The board identifies who owns the latest review. Its hostname groups
+      // pages, while the review's submitted URL identifies the evidence to reuse.
       const ownedSite = await tx.provisionalSite.findUnique({
         where: {
           sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost },
         },
         select: { primaryAuditId: true, claimedProjectId: true },
       })
+      if (previewRetry) {
+        if (!visitorKey || !ownedSite || ownedSite.claimedProjectId) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
+        const root = await tx.audit.findFirst({ where: { ...failedPreviewRoot, id: options.parentId, url }, select: { id: true } })
+        if (!root) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
+        const prior = await tx.audit.findFirst({ where: { ...privatePublicPreview, url, parentId: root.id,
+          executionSpec: publicPreviewRetrySpecWhere }, select: { id: true, status: true, parentId: true } })
+        if (ownedSite.primaryAuditId !== root.id && (!prior || ownedSite.primaryAuditId !== prior.id))
+          throw new ParentAuditError('This website has a newer check. Refresh to see it.', 409)
+        if (prior) return packageAudit(tx, { ...prior, reused: true })
+      }
       // Someone already saved this browser's board for the website. Leave that
       // claim on the account and continue as a new visitor with a new board.
-      if (ownedSite?.claimedProjectId) {
+      if (!previewRetry && ownedSite?.claimedProjectId) {
         visitorKey = await rotateVisitorKey()
       }
       const ownedAuditId = ownedSite?.claimedProjectId ? null : ownedSite?.primaryAuditId
-      if (ownedAuditId && (!options.retryParent || ownedAuditId !== options.parentId)) {
+      if (!previewRetry && ownedAuditId) {
         const owned = await tx.audit.findFirst({
           where: {
             id: ownedAuditId,
             userId: null,
-            ...(options.retryParent ? { parentId: options.parentId } : {}),
+            url,
             AND: [
               { status: { not: 'FAILED' } },
               {
@@ -618,21 +657,18 @@ export async function createAndEnqueueAudit(
         }
       }
 
-      const anonCheck = options.retryParent && options.skipUsageCount ? { allowed: true, code: undefined, action: undefined, error: undefined } : await checkAnonymousAuditAllowed()
-      if (!anonCheck.allowed) {
-        throw new AuditLimitError(anonCheck.code ?? 'AUTH_REQUIRED', {
-          action: anonCheck.action ?? 'signup',
-          message: anonCheck.error,
+      if (!previewRetry) {
+        const anonCheck = await checkAnonymousAuditAllowed()
+        if (!anonCheck.allowed) throw new AuditLimitError(anonCheck.code ?? 'AUTH_REQUIRED', {
+          action: anonCheck.action ?? 'signup', message: anonCheck.error,
         })
-      }
-      if (options.clientId) {
-        try {
-          await enforceAnonymousIpSoftCeiling(options.clientId)
-        } catch (error) {
-          if (!(error instanceof RateLimitError) || error instanceof RateLimitUnavailableError) throw error
-          throw new AuditLimitError('AUTH_REQUIRED', {
-            action: 'signup', message: PLAN_LIMIT_NOTICE.copy['anon-scan-limit'].body,
-          })
+        if (options.clientId) {
+          try {
+            await enforceAnonymousIpSoftCeiling(options.clientId)
+          } catch (error) {
+            if (!(error instanceof RateLimitError) || error instanceof RateLimitUnavailableError) throw error
+            throw new AuditLimitError('AUTH_REQUIRED', { action: 'signup', message: PLAN_LIMIT_NOTICE.copy['anon-scan-limit'].body })
+          }
         }
       }
 
@@ -656,6 +692,7 @@ export async function createAndEnqueueAudit(
   }
 
   if (audit.reused) {
+    if (previewRetry && audit.status === 'QUEUED') await dispatchAudit(audit.id)
     return {
       auditId: audit.id,
       status: audit.status,
@@ -667,15 +704,17 @@ export async function createAndEnqueueAudit(
 
   await dispatchAudit(audit.id)
 
+  const startEvent = previewRetry ? PUBLIC_PREVIEW_RETRY_STARTED : 'analyze_started'
   await recordSiteLifecycleEvent({
-    name: 'analyze_started',
-    idempotencyKey: `analyze_started:${audit.id}`,
+    name: startEvent,
+    idempotencyKey: `${startEvent}:${audit.id}`,
     userId: userId ?? null,
     projectId: projectId ?? null,
     properties: {
       anonymous: !userId,
       trigger: options.recheckTrigger ?? 'manual',
       firstCheck: !options.parentId,
+      publicPreviewVersion: isAnonTeaser && executionSpec.scope === 'SITE' ? PUBLIC_PREVIEW_TELEMETRY_VERSION : undefined,
       journeyId: options.attribution?.journeyId ?? undefined,
       guideEntry: !userId && !options.parentId ? options.attribution?.guideEntry : undefined,
     },

@@ -10,6 +10,14 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
 }
 
 describe('monitoring panel placement', () => {
+  it.each([true, false])('distinguishes a full review retry from a priority check (enabled: %s)', enabled => {
+    render(<SiteMonitoringMenu label="Full review delayed" state="attention" nextCheck="Next scheduler tick"
+      reviewRecovery={{ retryAt: '2026-11-30T12:00:00.000Z', priorityCheckAt: enabled ? '2026-11-30T10:00:00.000Z' : null }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Monitoring: Full review delayed' }))
+    expect(screen.getByText('Full review retry').parentElement?.querySelector('time')).toHaveAttribute('datetime', '2026-11-30T12:00:00.000Z')
+    expect(Boolean(screen.queryByText('Next priority check'))).toBe(enabled)
+    expect(screen.queryByText('Next scheduler tick')).not.toBeInTheDocument()
+  })
   it('keeps monitoring settings behind an explicit customer navigation', () => {
     render(<SiteMonitoringMenu label="Off" state="unknown" nextCheck="No monitoring schedule" manageHref="/sites/example/settings#watch" />)
     expect(screen.queryByRole('link', { name: 'Manage' })).not.toBeInTheDocument()

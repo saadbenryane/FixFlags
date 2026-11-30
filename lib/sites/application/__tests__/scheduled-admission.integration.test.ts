@@ -17,10 +17,20 @@ import { expireUnownedExecution } from '@/lib/audit/execution-ownership'
 import { reconcileOutcomeRunsForAudit } from '../run-reconciliation'
 import { fixedClock } from '@/lib/time/clock'
 import { calcWatchNextRun } from '@/lib/audit/watch-interval'
+import { saveOwnedReportProductContract } from '@/lib/audit/save-product-contract'
+import { buildUserProductContract } from '@/lib/audit/product-contract'
+import { PATCH as patchSiteSettings } from '@/app/api/sites/[siteId]/settings/route'
+import { GET as readSite } from '@/app/api/sites/[siteId]/route'
+import { JOURNEY_FOCUS_OBSERVATION } from '@/lib/audit/flow/journey-focus-observation'
+import { SITE_NAME_OBSERVATION } from '@/lib/audit/checks/site-name-observation'
+import { JOURNEY_FOCUS_ADMISSION } from '../observed-site-context'
 
 const queue = vi.hoisted(() => ({ add: vi.fn(async () => ({ id: 'queued' })) }))
+const session = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/queue/client', () => ({ getAuditQueue: () => queue }))
 vi.mock('@/lib/audit/ai-report-entitlement', () => ({ resolveIncludeAiForNewAudit: async () => false }))
+vi.mock('@/lib/auth', () => ({ auth: { api: { getSession: session } } }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }))
 
 const run = process.env.DEFAULT_MONITORING_DB_REQUIRED === 'true' ? describe : describe.skip
 run('scheduled admission against the current monitoring claim', () => {
@@ -32,6 +42,7 @@ run('scheduled admission against the current monitoring claim', () => {
     queue.add.mockReset().mockResolvedValue({ id: 'queued' })
     now = new Date(); scheduledAt = new Date(now.getTime() - 60_000); leaseUntil = new Date(now.getTime() + 600_000)
     userId = 'scheduled-admission-' + randomUUID()
+    session.mockReset().mockResolvedValue({ user: { id: userId } })
     await prisma.user.create({ data: { id: userId, email: userId + '@example.test' } })
     const project = await prisma.project.create({ data: { userId, name: 'Scheduled admission', url: 'https://example.com/',
       canonicalHost: 'example.com', watchInterval: 'WEEKLY', watchNextRunAt: scheduledAt,
@@ -57,6 +68,166 @@ run('scheduled admission against the current monitoring claim', () => {
     everyMinutes: null, admittedAt: now, claim: { ...input().claim, targetUrl: 'https://example.com/', interval: 'weekly' as const,
       everyMinutes: null, scheduledAt } })
 
+  it('carries an explicit private Settings choice into Watch and returns to automatic ordering when cleared', async () => {
+    const originalContext = {
+      purpose: 'Help visitors find a service', firstValueJourney: 'Compare pricing and pick a plan.',
+      criticalOutcomes: ['Reach the right destination'], source: 'user', updatedAt: now.toISOString(),
+    }
+    await prisma.project.update({ where: { id: projectId }, data: { productIntelligence: originalContext } })
+    const endpoint = `https://fixflags.test/api/sites/${projectId}`
+    const context = { params: Promise.resolve({ siteId: projectId }) }
+    const save = (journeyFocus: string | null) => patchSiteSettings(new Request(endpoint + '/settings', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ journeyFocus }),
+    }), context)
+
+    const stranger = await prisma.user.create({ data: { email: randomUUID() + '@example.test' } })
+    try {
+      session.mockResolvedValue({ user: { id: stranger.id } })
+      expect((await save('CONTACT')).status).toBe(404)
+      expect((await readSite(new Request(endpoint + '?scope=settings'), context)).status).toBe(404)
+    } finally {
+      await prisma.user.delete({ where: { id: stranger.id } })
+      session.mockResolvedValue({ user: { id: userId } })
+    }
+
+    expect((await save('UNSUPPORTED')).status).toBe(400)
+    const settings = await save('CONTACT')
+    expect(settings.status).toBe(200)
+    expect(settings.headers.get('cache-control')).toBe('private, no-store')
+    expect(await settings.json()).toEqual({ ok: true, journeyFocus: 'CONTACT' })
+    expect(await (await readSite(new Request(endpoint + '?scope=settings'), context)).json())
+      .toMatchObject({ settings: { journeyFocus: 'CONTACT' } })
+    expect((await (await readSite(new Request(endpoint), context)).json()).settings).not.toHaveProperty('journeyFocus')
+
+    const scheduled = await requestScheduledSiteRun(input())
+    const priority = (id: string) => prisma.audit.findUniqueOrThrow({ where: { id }, select: { journeyPriority: true } })
+    expect(await priority(scheduled.auditId!)).toEqual({ journeyPriority: ['contact-support'] })
+    expect(await (await save(null)).json()).toEqual({ ok: true, journeyFocus: null })
+    expect(await priority(scheduled.auditId!)).toEqual({ journeyPriority: ['contact-support'] })
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { productIntelligence: true, accountChecksEnabled: true } }))
+      .toEqual({ productIntelligence: originalContext, accountChecksEnabled: false })
+
+    await prisma.audit.update({ where: { id: scheduled.auditId! }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    await prisma.runRequest.update({ where: { id: scheduled.runId! }, data: { status: 'COMPLETED', completedAt: new Date(), leaseUntil: null } })
+    const next = await requestSiteRun({ projectId, userId, scope: 'SITE', source: 'WEB', outcomeIds: [] })
+    expect(await priority(next.auditId!)).toEqual({ journeyPriority: ['pricing-evaluation'] })
+  })
+
+  it('uses an owned observed journey when automatic, then retires it when the next review lacks comparable evidence', async () => {
+    const source = await idleSource()
+    const observedAt = new Date(source.completedAt!.getTime() - 1_000).toISOString()
+    const task = await prisma.auditExecutionTask.create({ data: { auditId: source.id, targetKey: 'task:p0:flow',
+      pageUrl: source.url, source: 'EXECUTION', status: 'COMPLETED', workState: 'COMPLETED', workKind: 'flow' } })
+    const receipt = await prisma.auditVerificationReceipt.create({ data: {
+      auditId: source.id, taskId: task.id, targetKey: JOURNEY_FOCUS_OBSERVATION, scopeKey: 'CONTACT',
+      pageUrl: source.url, source: 'EXECUTION', status: 'COMPLETED', detail: { version: 1, focus: 'CONTACT', observedAt },
+    } })
+    const endpoint = `https://fixflags.test/api/sites/${projectId}`
+    const context = { params: Promise.resolve({ siteId: projectId }) }
+    const settings = async () => (await readSite(new Request(endpoint + '?scope=settings'), context)).json()
+    expect(await settings()).toMatchObject({ settings: { journeyFocus: null, observedJourneyFocus: { focus: 'CONTACT', observedAt } } })
+    expect((await (await readSite(new Request(endpoint), context)).json()).settings).not.toHaveProperty('observedJourneyFocus')
+
+    const check = () => requestSiteRun({ projectId, userId, source: 'WEB', scope: 'SITE', outcomeIds: [] })
+    const observed = await check()
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: observed.auditId! } })).toMatchObject({ journeyPriority: ['contact-support'] })
+    expect(await prisma.auditVerificationReceipt.findFirst({ where: { auditId: observed.auditId!, targetKey: JOURNEY_FOCUS_ADMISSION } }))
+      .toMatchObject({ detail: { focus: 'CONTACT', observedAt, sourceAuditId: source.id, sourceReceiptId: receipt.id } })
+    await prisma.audit.update({ where: { id: observed.auditId! }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    await prisma.runRequest.update({ where: { id: observed.runId }, data: { status: 'COMPLETED', completedAt: new Date(), leaseUntil: null } })
+    expect((await settings()).settings).not.toHaveProperty('observedJourneyFocus')
+    const next = await check()
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: next.auditId! } })).toMatchObject({ journeyPriority: [] })
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: observed.auditId! } })).toMatchObject({ journeyPriority: ['contact-support'] })
+  })
+
+  it('keeps a homepage name suggestion private and changes the workspace name only on owner confirmation', async () => {
+    const source = await idleSource()
+    const observedAt = source.createdAt.toISOString()
+    const task = await prisma.auditExecutionTask.create({ data: { auditId: source.id, targetKey: 'task:p0:browser',
+      pageUrl: source.url, source: 'EXECUTION', status: 'COMPLETED', workState: 'COMPLETED', workKind: 'browser' } })
+    await prisma.auditVerificationReceipt.create({ data: { auditId: source.id, taskId: task.id,
+      pageUrl: source.url, targetKey: SITE_NAME_OBSERVATION, scopeKey: 'product', source: 'EXECUTION', status: 'COMPLETED',
+      detail: { version: 1, name: 'Northside Bookkeeping', observedAt } } })
+    const endpoint = `https://fixflags.test/api/sites/${projectId}`
+    const context = { params: Promise.resolve({ siteId: projectId }) }
+    const read = (scope = '') => readSite(new Request(endpoint + scope), context)
+    const save = (siteName: string) => patchSiteSettings(new Request(endpoint + '/settings', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ siteName }),
+    }), context)
+
+    const stranger = await prisma.user.create({ data: { email: randomUUID() + '@example.test' } })
+    try {
+      session.mockResolvedValue({ user: { id: stranger.id } })
+      expect((await save('Foreign name')).status).toBe(404)
+      expect((await read('?scope=settings')).status).toBe(404)
+    } finally {
+      await prisma.user.delete({ where: { id: stranger.id } })
+      session.mockResolvedValue({ user: { id: userId } })
+    }
+
+    expect(await (await read('?scope=settings')).json()).toMatchObject({ site: { name: 'Scheduled admission' },
+      settings: { observedSiteName: { name: 'Northside Bookkeeping', observedAt } } })
+    expect((await (await read()).json()).settings).not.toHaveProperty('observedSiteName')
+    expect((await save('\u202eMisleading name')).status).toBe(400)
+
+    const monitoring = () => prisma.project.findUniqueOrThrow({ where: { id: projectId },
+      select: { url: true, watchTargetRevision: true, watchNextRunAt: true, watchLeaseUntil: true } })
+    const schedule = await monitoring()
+    const response = await save(' Northside Bookkeeping ')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(await response.json()).toEqual({ ok: true, siteName: 'Northside Bookkeeping' })
+    expect(await monitoring()).toEqual(schedule)
+    const current = await (await read('?scope=settings')).json()
+    expect(current.site.name).toBe('Northside Bookkeeping')
+    expect(current.settings).not.toHaveProperty('observedSiteName')
+  })
+
+  it('uses saved owner context in a scheduled review and preserves that order after a later correction', async () => {
+    const report = await idleSource()
+    const priorWeek = new Date(now.getTime() - 8 * 86_400_000)
+    await prisma.audit.update({ where: { id: report.id }, data: { createdAt: priorWeek, completedAt: priorWeek } })
+    const save = (firstValueJourney: string) => saveOwnedReportProductContract(report.id, userId, buildUserProductContract({
+      purpose: 'Help visitors find a service',
+      firstValueJourney,
+      criticalOutcomes: ['Reach the right destination'],
+    }))
+    await save('Contact the team for a private quote.')
+    const scheduled = await requestScheduledSiteRun(input())
+    expect(scheduled).toMatchObject({ reused: false, runId: expect.any(String), auditId: expect.any(String) })
+    const read = (id: string) => prisma.audit.findUniqueOrThrow({ where: { id }, select: { executionSpec: true, journeyPriority: true } })
+    const original = await read(scheduled.auditId!)
+    expect(original).toMatchObject({ executionSpec: { scope: 'SITE' }, journeyPriority: ['contact-support'] })
+    expect(JSON.stringify(original)).not.toContain('private quote')
+    expect((await prisma.runRequest.findUniqueOrThrow({ where: { id: scheduled.runId! } })).executionSpec).toEqual(original.executionSpec)
+
+    await save('Sign up for a trial.')
+    expect(await read(scheduled.auditId!)).toEqual(original)
+    expect(await requestScheduledSiteRun({ ...input(), claim: undefined })).toMatchObject({
+      runId: scheduled.runId, auditId: scheduled.auditId, reused: true,
+    })
+    await prisma.audit.update({ where: { id: scheduled.auditId! }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    await prisma.runRequest.update({ where: { id: scheduled.runId! }, data: { status: 'COMPLETED', completedAt: new Date(), leaseUntil: null } })
+    const current = await requestSiteRun({ projectId, userId, scope: 'SITE', source: 'WEB', outcomeIds: [] })
+
+    expect(await read(current.auditId!)).toMatchObject({ executionSpec: { scope: 'SITE' }, journeyPriority: ['signup'] })
+    expect(await read(scheduled.auditId!)).toEqual(original)
+  })
+
+  it('ignores inferred context at admission even when it names a supported journey', async () => {
+    await prisma.project.update({ where: { id: projectId }, data: { productIntelligence: {
+      purpose: 'Help visitors find a service',
+      firstValueJourney: 'Sign up for a trial',
+      criticalOutcomes: ['Reach the right destination'],
+      source: 'heuristic',
+      updatedAt: now.toISOString(),
+    } } })
+    const started = await requestSiteRun({ projectId, userId, scope: 'SITE', source: 'WEB', outcomeIds: [] })
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: started.auditId! }, select: { journeyPriority: true } }))
+      .toEqual({ journeyPriority: [] })
+  })
+
   it('records a fresh attempt marker while advancing cadence from the real admission time', async () => {
     await prisma.project.update({ where: { id: projectId }, data: { watchLeaseUntil: null } })
     const scope = { clock: fixedClock(now), onlyProjectId: projectId }
@@ -78,8 +249,8 @@ run('scheduled admission against the current monitoring claim', () => {
     await prisma.audit.update({ where: { id: original.auditId! }, data: { status: 'COMPLETED',
       createdAt: new Date(now.getTime() - 5000), completedAt: new Date(now.getTime() - 4000) } })
     await prisma.runRequest.update({ where: { id: original.runId! }, data: { status: 'COMPLETED', completedAt: new Date(), leaseUntil: null } })
-    await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'http://example.com:8080' })
-    if (returned) await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'https://example.com' })
+    await updateOwnedSiteIdentity({ projectId, userId }, { url: 'http://example.com:8080' })
+    if (returned) await updateOwnedSiteIdentity({ projectId, userId }, { url: 'https://example.com' })
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({
       watchTargetRevision: returned ? 3 : 2, watchLeaseUntil: null, watchNextRunAt: expect.any(Date),
     })
@@ -112,7 +283,7 @@ run('scheduled admission against the current monitoring claim', () => {
   it('runs the newly due origin and keeps a late failure from changing its clock', async () => {
     const prior = await requestScheduledSiteRun(input())
     const target = 'http://example.com:8080'
-    await updateOwnedSiteIdentity({ projectId, userId }, { origin: target })
+    await updateOwnedSiteIdentity({ projectId, userId }, { url: target })
     const due = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
     expect(due).toMatchObject({ watchTargetRevision: 2, watchLeaseUntil: null, watchConsecutiveFailures: 0 })
     expect(due.watchNextRunAt!.getTime()).toBeLessThanOrEqual(Date.now())

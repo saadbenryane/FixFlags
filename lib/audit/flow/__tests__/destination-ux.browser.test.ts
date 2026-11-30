@@ -11,11 +11,32 @@ import type { FlowScanResult } from '../run-flow-scan'
 import { runFlowScan } from '../run-flow-scan'
 import { primaryActionAssertions, primaryActionResponseDestinationKey } from '../primary-action-evidence'
 import * as screenshotStorage from '@/lib/storage/screenshots'
+import { observeJourneyFocus } from '../journey-focus-observation'
 
 const run = process.env.KEYBOARD_BROWSER_REQUIRED === 'true' ? describe : describe.skip
 run('native destination observations', () => {
   afterAll(closeBrowser)
   afterEach(() => vi.unstubAllGlobals())
+  it('suggests the observed primary contact journey through a real browser navigation', async () => {
+    const context = await (await getAuditBrowser()).newContext()
+    try {
+      const page = await context.newPage()
+      const entry = 'https://example.com/start'
+      await page.route('**', route => route.fulfill({ contentType: 'text/html', body: route.request().url() === entry
+        ? '<!doctype html><main><h1>Bookkeeping for teams</h1><a href="/contact">Contact us</a></main>'
+        : '<!doctype html><title>Contact the team</title><main><h1>Tell us about your team</h1><p>Our bookkeeping team can discuss your business needs.</p></main>' }))
+      await page.goto(entry)
+      const result = await runFlowScan(page, 'customer-journey-fixture', entry, {
+        mode: 'primary', captureSteps: false,
+      })
+      expect(observeJourneyFocus(entry, result)).toBe('CONTACT')
+      expect(observeJourneyFocus(entry, { ...result, ctaText: 'Sign up' })).toBeUndefined()
+      expect(observeJourneyFocus(entry, { ...result, rankedPrimaryControl: undefined })).toBeUndefined()
+      expect(observeJourneyFocus(entry, { ...result, finalUrl: 'https://other.example/contact' })).toBeUndefined()
+      expect(observeJourneyFocus(entry, { ...result, status: 'error_response' })).toBeUndefined()
+    } finally { await context.close() }
+  })
+
   it('records the actual HTTP redirect destination for the original public Checkout link', async () => {
     const methods: string[] = []
     const server = createServer((request, response) => {

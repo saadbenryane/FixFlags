@@ -1,13 +1,13 @@
 ---
 status: supporting
 authority: product
-reviewed_at: 2026-10-10
+reviewed_at: 2026-11-23
 supersedes: []
 ---
 
 # FixFlags business model
 
-The accepted commercial direction is one Site product, sold per website. [Business and plan strategy](../knowledge/strategy.md) owns the rationale, [the product masterplan](product-masterplan.md) owns the launch gate, and `lib/billing/plans.ts` owns implemented plan behavior.
+The accepted direction is one Site product. [Business and plan strategy](../knowledge/strategy.md) owns the rationale, [the product masterplan](product-masterplan.md) owns the launch gate, and [beta policy](../lib/billing/beta-policy.ts) owns public waitlist pricing. [Plan code](../lib/billing/plans.ts) owns existing plan behavior. The [commercial validation plan](product/commercial-plan.md) proposes a separate pilot pricing hypothesis.
 
 ## Public packaging
 
@@ -15,13 +15,14 @@ Open beta currently includes all supported features, custom scheduling, and unre
 
 | Plan | Price | Website relationship |
 | --- | --- | --- |
-| Free | $0 | Uptime monitoring; full supported access on one website during open beta |
-| Pro | Planned $49 per website per month | 30 website checks per month, scheduled or manual |
-| Studio | Planned $99 per website per month | 90 website checks per month, with planned checks after published updates |
+| Free | $0 | Uptime monitoring and full supported access on one website during open beta |
+| Pro | Planned $49/month | One website |
+| Team | Planned $149/month | Five websites |
+| Agency | Planned $399/month | 25 websites |
 
-Both paid plans include custom automatic scheduling. One website check is a bounded run of the available FixFlags suite across configured coverage. Scheduled, manual, and Studio integration-triggered checks use the same allowance. Uptime monitoring runs separately on its configured schedule and must continue when the complete-check allowance is exhausted. Studio update triggers require a supported repository or deployment integration and remain planned.
+Public pricing lists planned add-ons of $19 per extra website per month and $29 per 1,000 checks. Paid cadence, quotas, add-on enforcement and deployment coverage require launch acceptance. A website check is a bounded run across its configured coverage. Uptime runs on a separate schedule.
 
-Paid checkout is closed. Pro and Studio calls to action join the waitlist. Stripe must remain closed until the per-Site cost baseline and complete test-mode checkout evidence close blocker B5 in the product masterplan.
+Paid checkout is closed. Pro, Team and Agency calls to action join the waitlist. Agency stores TEAM with its own source. Any paid Agency release needs dedicated entitlement and checkout identity. The per-Site cost baseline and complete test-mode checkout evidence are commercial gates.
 
 Internal plan identifiers remain `FREE`, `BUILDER`, and `TEAM`. Internal 3/30/90 review pools and legacy deep-review fields are compatibility and enforcement details, not customer packaging. Existing subscribers and price-bound allowances must be migrated explicitly, never silently repriced or downgraded.
 
@@ -39,7 +40,7 @@ Plans change the monthly website-check allowance and available triggers, not evi
 
 ## Economics gate
 
-The target paid cost envelope is approximately $12 per Site per month at the $49 list price. Measure real `auditRunCost` for Watch and Analyze before paid launch. If bounded daily verification cannot stay inside that envelope, reduce the verification scope or keep checkout closed. Do not weaken evidence or overstate monitoring to preserve a price.
+The October $12 ceiling reflected a single $49 Site. Account-level bundles have different realized per-Site prices at capacity. Recalculate the ceiling by bundle using reconciled direct service, support and payment costs. Measure the whole execution cohort and allocate actual infrastructure. Keep the evidence standard fixed when adjusting cadence, scope or price.
 
 ## Parked products
 

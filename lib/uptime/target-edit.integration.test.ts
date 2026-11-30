@@ -67,7 +67,7 @@ run('owner edits to an automatically monitored target', () => {
       })
       expect(await loadUptimeHistory(access, '24h', null, new Date(boundary.getTime() + 1))).toMatchObject({ incidents: [] })
       expect(await loadUptimeEvents(access)).toMatchObject([{ id: incident.id, targetUrl: monitor.targetUrl,
-        recoveredAt: null, supersededAt: changed.supersededAt }])
+        recoveredAt: null, supersededAt: changed.supersededAt!.toISOString() }])
       expect((await edit(site.url)).status).toBe(200)
       release(); await pending
       expect(await prisma.uptimeProbe.count({ where: { monitorId: monitor.id } })).toBe(0)

@@ -470,11 +470,11 @@ function buildAvailabilityReply(uptime: ChatUptimeContext | null): ProductAnswer
   else if (!uptime.status.enabled) reply = 'Uptime monitoring is paused. Resume monitoring to receive automatic availability checks.'
   else if (uptime.assessment?.state === 'FLAG') {
     reply = uptime.assessment.observedState === 'offline'
-      ? 'Your website was offline in the latest uptime check. Restore website reachability first. FixFlags will verify recovery with a fresh uptime check.'
+      ? 'The monitored page was unavailable in the latest uptime check. Open the uptime details to see the recorded failure. A fresh successful response confirms recovery.'
       : 'There is an unresolved uptime incident. Current evidence has not established recovery.'
-  } else if (uptime.assessment?.state === 'CLEAR') reply = 'The latest uptime check found your website online.'
+  } else if (uptime.assessment?.state === 'CLEAR') reply = 'The monitored page responded to the latest uptime check.'
   else if (uptime.status.state === 'checking') reply = 'FixFlags is confirming a possible availability problem. An outage has not been confirmed.'
-  else reply = 'Website availability is currently unknown. A fresh uptime check is needed to confirm reachability.'
+  else reply = 'Availability of the monitored page is currently unknown. A fresh uptime check is needed to confirm reachability.'
   return { reply, flagIds: [], uptime: true }
 }
 

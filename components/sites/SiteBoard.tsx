@@ -43,7 +43,8 @@ import { helpHrefForFailureCode } from '@/lib/help/contextual'
 import { recoveryReplacesRecheck } from '@/lib/sites/execution-recovery'
 import { runBanner } from '@/lib/sites/presentation'
 import { formatAlertDate,NO_ALERT_DELIVERY,siteWatchAlertNotice } from '@/lib/sites/watch-alert-notice'
-import { ArrowRight, RefreshCw } from 'lucide-react'
+import { ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react'
+import { formatEvidenceTimestamp } from '@/lib/time/format'
 import type { Route } from 'next'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
@@ -169,12 +170,13 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
     disconnected,
   })
   const primaryProblem = topProblem(view.flags)
+  const recentFix = ownsSite ? view.recentVerifiedFix : undefined
   const [reportedBuilder, setReportedBuilder] = useState<string | null>(null)
   // Fix this first owns the one primary button when it shows; copying everything then follows quietly.
   const siteActions = <div role="group" aria-label={B.actions} className="flex flex-wrap items-center gap-2">{view.flags.length ? <SiteFixBundleButton key={siteId} siteId={siteId} availability={view.actions.copy} secondary={Boolean(primaryProblem) && !checking} reveal /> : null}{!checking ? checkAction() : null}</div>
 
   return (
-    <SiteWorkspaceLocationProvider value={{ siteId, viewMode, selectedCard }}><SiteShell siteId={siteId} auditId={view.audit.id ?? undefined} actions={view.actions} activeRoute={viewMode} onWorkspaceNavigate={openWorkspace} title={view.presentation.identity.host} description="" presentation={view.presentation} watch={watch} statusMessage={toast}
+    <SiteWorkspaceLocationProvider value={{ siteId, viewMode, selectedCard }}><SiteShell siteId={siteId} auditId={view.audit.id ?? undefined} actions={view.actions} activeRoute={viewMode} onWorkspaceNavigate={openWorkspace} title={view.actions.ownership === 'owner' ? view.presentation.identity.name : view.presentation.identity.host} description="" presentation={view.presentation} watch={watch} statusMessage={toast}
       analysisStatus={<SiteAnalysisDetails view={view} disconnected={disconnected} readUnavailable={readUnavailable} onRetry={refresh} />}
       headerAction={viewMode === 'pages' ? !checking ? checkAction() : null : siteActions}
       identityDetail={viewMode === 'home' ? <DetectedToolsCard items={technologies} inline /> : undefined}>
@@ -214,6 +216,15 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
             const target = document.querySelector<HTMLElement>('[data-attention="true"]') ?? document.getElementById('website-checks')
             target?.focus({ preventScroll: true }); target?.scrollIntoView({ behavior: 'instant', block: 'start' })
           }} />}
+          recentFix={recentFix ? <section aria-label={B.recentVerifiedFix} className="flex items-start gap-3 rounded-card bg-muted/30 p-4">
+            <CheckCircle2 size={19} className="mt-0.5 shrink-0 text-success" aria-hidden />
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">{B.recentVerifiedFix} <time className="ml-1 inline-block" dateTime={recentFix.verifiedAt}>{formatEvidenceTimestamp(recentFix.verifiedAt)}</time></p>
+              <Link href={siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/flags/${encodeURIComponent(recentFix.flagId)}`, { siteId, viewMode: 'home', selectedCard: null }) as Route} className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{recentFix.title}</span><ArrowRight size={14} className="shrink-0" aria-hidden />
+              </Link>
+            </div>
+          </section> : null}
           trend={hasFlagTrend(monitoringPoints) ? <SiteMonitoringHistory variant="overview" points={monitoringPoints} events={timelineEvents} emptyMessage={B.noHistory} /> : null} uptime={ownsSite ? <div id="category-uptime" tabIndex={-1} className="rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><UptimeCard siteId={siteId} summary={view.uptime ?? null} summaryReadAt={view.readAt}
           verification={confirmedOutcomes.filter(outcome => outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads').map(outcome => <OutcomeSummaryCard key={outcome.id}
             compact layout="row" name={SITE_ACTION_COPY.outcome.availability} expectation={outcome.expectation ?? outcome.summary} coverage={outcomeCoverageLabel(outcome.environment, outcome.bindings)} href={siteDetailContextHref(`/sites/${siteId}/outcomes/${encodeURIComponent(outcome.id)}`, { siteId, viewMode, selectedCard }) as Route}

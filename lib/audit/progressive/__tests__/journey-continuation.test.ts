@@ -17,8 +17,8 @@ import { OBSERVATION_COHORT_TARGET, OBSERVATION_TARGET, observationBatchStart } 
 
 const handler = lifecycleHandlers.find(handler => handler.kind === 'journeys')!
 const pageUrl = 'https://example.com/'
-const context = (): TaskContext => ({
-  audit: { id: 'audit', projectId: 'owned-site', productContract: null, executionSpec: { version: 1, engine: 'progressive-v1',
+const context = (journeyPriority: string[] = []): TaskContext => ({
+  audit: { id: 'audit', projectId: 'owned-site', productContract: null, journeyPriority, executionSpec: { version: 1, engine: 'progressive-v1',
     targetUrl: pageUrl, environment: 'production', scope: 'SITE', checks: { 'journey-signup-no-form': 1 }, outcomes: [], verificationTarget: null } },
   task: { id: 'journeys', workResult: null, workGeneration: 1 }, input: { pageUrl, position: 0, primary: true, role: 'primary' },
   dependencies: new Map(), deadline: Date.now() + 60_000,
@@ -33,6 +33,18 @@ beforeEach(() => {
 })
 
 describe('journey observation continuation', () => {
+  it('uses the admitted owner priority for the next ordinary journey', async () => {
+    mocks.history.mockResolvedValue([])
+    mocks.metadata = null
+    const current = context(['contact-support'])
+    current.audit.productContract = { source: 'user', purpose: 'Offer an app', firstValueJourney: 'Sign up for a trial', criticalOutcomes: [] }
+
+    const first = await handler.evaluate(current)
+    expect(mocks.run.mock.calls.at(-1)![2].journeyRuns).toEqual([{ journeyType: 'first-visit' }])
+    await handler.evaluate({ ...current, task: { ...current.task, workResult: first as never, workGeneration: current.task.workGeneration + 1 } })
+    expect(mocks.run.mock.calls.at(-1)![2].journeyRuns).toEqual([{ journeyType: 'contact-support' }])
+  })
+
   it('collects original routes with native observations when full-document metadata is unavailable', async () => {
     mocks.metadata = null
     const result = await handler.evaluate(context())

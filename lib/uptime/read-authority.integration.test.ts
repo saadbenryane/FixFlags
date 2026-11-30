@@ -104,8 +104,8 @@ run('Uptime private read authority', () => {
             }), fixedClock(now))
             return
           }
-          await updateOwnedSiteIdentity({ projectId: project.id, userId: owner.id }, { origin: target })
-          if (reader === 'return') await updateOwnedSiteIdentity({ projectId: project.id, userId: owner.id }, { origin: project.url })
+          await updateOwnedSiteIdentity({ projectId: project.id, userId: owner.id }, { url: target })
+          if (reader === 'return') await updateOwnedSiteIdentity({ projectId: project.id, userId: owner.id }, { url: project.url })
         }
         const readMonitor = prisma.uptimeMonitor.findUnique.bind(prisma.uptimeMonitor)
         const readProject = prisma.project.findUnique.bind(prisma.project)

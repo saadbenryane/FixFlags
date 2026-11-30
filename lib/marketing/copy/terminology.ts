@@ -226,6 +226,7 @@ export const SITE_BOARD_COPY = {
  * render these facts; they do not translate storage or pipeline state.
  */
 export const SITE_PRESENTATION_COPY = {
+  fullReviewDelayed: 'Full review delayed',
   result: {
     checking: 'Checking',
     flags: 'Flags found',

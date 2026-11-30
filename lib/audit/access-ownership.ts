@@ -41,7 +41,7 @@ export function canRetryAnonymousAudit(
   auditId: string,
   anonAuditIds: string[]
 ): boolean {
-  if (audit.userId !== null || audit.projectId !== null) return false
+  if (audit.userId !== null || audit.projectId !== null || audit.isPublic) return false
   return anonAuditIds.includes(auditId)
 }
 

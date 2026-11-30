@@ -277,7 +277,7 @@ export function calculateWatchLaunchReadiness(input: {
   const economics: WatchReadinessGate = costEligible.length === 0
     ? { status: 'collecting', summary: 'No completed Watch execution is available for cost projection yet.' }
     : missingCostExecutions > 0
-      ? { status: 'unavailable', summary: `${missingCostExecutions}/${costEligible.length} completed Watch executions lack durable cost records.` }
+      ? { status: 'unavailable', summary: `${missingCostExecutions}/${costEligible.length} completed Watch executions lack a current cost estimate with measured browser capacity.` }
       : projectedDailyCareCostUsd !== null && projectedDailyCareCostUsd <= MAX_MONTHLY_DAILY_CARE_COST_USD
         ? { status: 'passed', summary: `$${projectedDailyCareCostUsd.toFixed(2)} projected monthly daily-care COGS per Site from p50 Watch cost.` }
         : { status: 'failed', summary: `$${projectedDailyCareCostUsd?.toFixed(2) ?? 'N/A'} projected monthly daily-care COGS per Site exceeds $${MAX_MONTHLY_DAILY_CARE_COST_USD}.` }
@@ -361,7 +361,7 @@ export async function loadWatchLaunchReadiness(
             watchNotificationStatus: true,
             watchNotificationAttempts: true,
             watchNotificationLeaseUntil: true,
-            runCost: { select: { estimatedCostUsd: true } },
+            runCost: { select: { estimatedCostUsd: true, pricingBasis: true, browserCapacityComplete: true, browserCapacityMs: true } },
             flags: {
               select: {
                 id: true,
@@ -388,7 +388,8 @@ export async function loadWatchLaunchReadiness(
       assessments: run.assessments.map((assessment) => ({ state: assessment.state })),
       audit: run.audit ? {
         ...run.audit,
-        estimatedCostUsd: run.audit.runCost?.estimatedCostUsd?.toNumber() ?? null,
+        estimatedCostUsd: run.audit.runCost?.pricingBasis === 'CONFIGURED_ESTIMATE' && run.audit.runCost.browserCapacityComplete &&
+          run.audit.runCost.browserCapacityMs !== null ? run.audit.runCost.estimatedCostUsd?.toNumber() ?? null : null,
         flags: run.audit.flags.map((flag) => ({
           ...flag,
           improvementId: flag.improvementOccurrence?.improvementId ?? null,

@@ -19,6 +19,7 @@ export function SiteSettingsView(props: { siteId: string; view: SiteHomeView; fi
 
 function SiteSettingsContent({ siteId, fixtures }: { siteId: string; fixtures: OutcomeFixtureView[] }) {
   const { view, refresh, disconnected, readUnavailable } = useSharedSiteResource(siteId)
+  const scheduledIds = view.settings.scheduledOutcomeIds && new Set(view.settings.scheduledOutcomeIds)
   return (
     <SiteShell
       actions={view.actions}
@@ -30,7 +31,8 @@ function SiteSettingsContent({ siteId, fixtures }: { siteId: string; fixtures: O
       watch={view.watch}
       analysisStatus={<SiteAnalysisDetails view={view} disconnected={disconnected} readUnavailable={readUnavailable} onRetry={refresh} />}
     >
-      <SiteSettingsControls key={`monitoring:${siteId}`} siteId={siteId} initial={view.settings} watch={view.watch} onRefresh={refresh}>
+      <SiteSettingsControls key={siteId} siteId={siteId} websiteName={view.site.name} websiteAddress={view.site.url} initial={view.settings} watch={view.watch}
+        priorityChecks={scheduledIds && view.outcomes.filter(outcome => scheduledIds.has(outcome.id))} onRefresh={refresh}>
         {view.site.projectId ? <SiteScanAccessSettings key={`scan-access:${view.site.projectId}`} siteId={siteId} /> : null}
         {view.site.projectId ? <SiteDeployChecksPanel key={`deploy:${view.site.projectId}`} /> : null}
         {view.site.projectId ? <SiteSignupSetupPanel key={`signup-setup:${view.site.projectId}`} siteId={siteId} fixtures={fixtures} /> : null}

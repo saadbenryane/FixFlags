@@ -21,8 +21,7 @@ export default async function SiteDashboardPage({
   // Owner visits use the claimed project. The browser that started the scan
   // stays on the provisional board, which is the only one that visitor can open.
   const resolvedId = access.decision.site.siteId
-  // Results belong to an account. The visitor who started the check watches
-  // it run, then signs up; the claim keeps the same Site and evidence.
+  // The starting visitor sees a scoped preview. Claiming preserves the Site and evidence.
   if (access.decision.role !== 'owner') {
     const gate = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
     return <AuditShell session={null}><SiteResultsGate initial={gate} /></AuditShell>

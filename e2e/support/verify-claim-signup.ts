@@ -7,11 +7,12 @@ type Message = { to: string | string[]; subject: string; text: string }
 
 export async function verifyClaimSignup(input: {
   page: Page; db: PrismaClient; email: string; password: string; origin: string
+  surface?: 'page'
   messages: () => Promise<Message[]>; stillAnonymous: () => Promise<void>
 }) {
   const { page, db, email, password, origin } = input
-  const authentication = page.getByRole('dialog').filter({ has: page.getByLabel('Email') })
-  await expect(authentication).toBeVisible()
+  const authentication = input.surface === 'page' ? page : page.getByRole('dialog').filter({ has: page.getByLabel('Email') })
+  await expect(authentication.getByLabel('Email')).toBeVisible()
   await authentication.getByLabel('Email').fill(email)
   await authentication.getByLabel('Password', { exact: true }).fill(password)
   await authentication.getByRole('button', { name: AUTH.signUp.cta, exact: true }).click()

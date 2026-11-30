@@ -13,7 +13,7 @@ export const PUBLIC_SITE_COPY = {
     title: 'How FixFlags works.',
     body: 'Four steps, from your web address to a fix you know worked.',
     steps: [
-      { id: 'check', label: PRODUCT_STORY.loop[0], title: 'Enter your website.', body: 'We check your homepage for free. Save your website to check more of its pages and keep getting scheduled checks.' },
+      { id: 'check', label: PRODUCT_STORY.loop[0], title: 'Enter your website.', body: 'We check the public page you enter for free. Save your website to check more pages and keep getting scheduled checks.' },
       { id: 'flag', label: PRODUCT_STORY.loop[1], title: 'See what needs fixing.', body: 'See broken pages, slow loading, and other problems. Each problem, called a Flag, shows what happened and where.' },
       { id: 'fix', label: PRODUCT_STORY.loop[2], title: 'Copy and paste the fix.', body: 'Paste the instructions where you built your website. Review and publish the update.' },
     ],

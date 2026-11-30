@@ -7,7 +7,7 @@ supersedes: []
 
 # Canonical sources
 
-This is the sole authority map for product and engineering documentation. The September 21 [independent-monitor vision](knowledge/vision.md) supersedes earlier report-first, Shopify-only, and website-care direction where they conflict.
+This is the sole authority map for product and engineering documentation. The November 29 [website optimization and protection vision](knowledge/vision.md) governs customer positioning. Independent observation and verification remain product foundations.
 
 Document status and metadata rules are defined in [docs/document-status-policy.md](docs/document-status-policy.md). A file's presence in the repository does not make it current.
 
@@ -15,7 +15,7 @@ Document status and metadata rules are defined in [docs/document-status-policy.m
 
 | Concept | Canonical source | Boundary |
 | --- | --- | --- |
-| Purpose and audience | [knowledge/vision.md](knowledge/vision.md) | Accepted 2026-09-21 owner direction |
+| Purpose and audience | [knowledge/vision.md](knowledge/vision.md) | Accepted 2026-11-29 owner direction |
 | Customer objects and navigation | [docs/product-architecture.md](docs/product-architecture.md) | Site, Outcomes, Flags, execution methods, Agent, history |
 | Customer language | [docs/voice-and-copy.md](docs/voice-and-copy.md) | Durable voice, vocabulary, and claim boundaries; exact rendered strings live in `lib/marketing/copy/` |
 | Evidence and health truth | [knowledge/evidence-rules.md](knowledge/evidence-rules.md) | Coverage, certainty, lifecycle, and independent recovery |
@@ -46,6 +46,7 @@ Document status and metadata rules are defined in [docs/document-status-policy.m
 
 ## Compatibility and supporting sources
 
+- [November 23 commercial recommendation](docs/product/product-strategy.md) links the dated [implementation audit](docs/product/repository-audit.md), living [customer evidence](docs/product/customer-evidence.md), and [commercial validation plan](docs/product/commercial-plan.md). These guide offer validation. The accepted product, release gates and rendered copy retain their existing authorities.
 - [knowledge/report-contract.md](knowledge/report-contract.md) governs existing report routes only. It does not define the target experience.
 - [docs/business-model.md](docs/business-model.md) summarizes current packaging; strategy and code remain authoritative for intent and enforcement.
 - [docs/knowledge-base-ia.md](docs/knowledge-base-ia.md) covers Help, Docs, and FAQ surfaces while public content remains partly report-shaped.

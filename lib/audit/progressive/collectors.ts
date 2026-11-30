@@ -34,6 +34,7 @@ import { browserCollectionRequirements, httpCollectionRequirements } from './col
 import { PAGE_COLLECTION_UNAVAILABLE } from '@/lib/marketing/copy/page-evidence'
 import { dedupeConsoleErrors } from '../console-evidence'
 import { hasRecordedDesktopCollection } from './browser-evidence'
+import { observedSiteName, SITE_NAME_OBSERVATION } from '../checks/site-name-observation'
 import { displayDestination } from '../checks/destination-evidence'
 import { trackingRequestKey } from '../tracking/identity'
 import { isObservedPageCaptureFailure, isPublicSignInRedirect } from '../browser/page-capture'
@@ -234,6 +235,22 @@ export const collectionHandlers: TaskHandler[] = [
         ...peers.flatMap(peer => screenshotSnapshotSchema.shape.consoleErrors.parse(peer.errors))]).slice(0, 500)
       const desktop = context.input.device !== 'mobile'
       const collected = Boolean(metadata) || hasRecordedDesktopCollection(snapshot, context.input.pageUrl)
+      if (desktop && context.input.primary) {
+        const spec = readExecutionSpec(context.audit.executionSpec)
+        const { pageUrl } = context.input
+        const identity = spec?.scope === 'SITE' && spec.environment === 'production' && !spec.verificationTarget &&
+          spec.scanAccess?.kind === 'public' && spec.targetUrl === pageUrl ? observedSiteName(pageUrl, snapshot) : undefined
+        if (identity) {
+          const auditId = context.audit.id
+          await tx.auditVerificationReceipt.upsert({
+            where: { auditId_targetKey_scopeKey: { auditId, targetKey: SITE_NAME_OBSERVATION, scopeKey: 'product' } },
+            create: { auditId, taskId: context.task.id, pageUrl, targetKey: SITE_NAME_OBSERVATION, source: 'EXECUTION',
+              status: 'COMPLETED', executionGeneration: context.task.workGeneration,
+              detail: { version: 1, ...identity } },
+            update: {},
+          })
+        }
+      }
       await tx.auditPage.update({ where: { id: pageId }, data: {
         consoleErrors: consoleErrors as Prisma.InputJsonValue,
         ...(desktop ? { status: collected ? 'CHECKING' : 'FAILED', title: metadata?.title,

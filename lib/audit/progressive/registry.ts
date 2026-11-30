@@ -8,7 +8,7 @@ import type { NativeHttpEvidence } from '../native-http-evidence'
 export const taskAuditSelect = {
   id: true, url: true, status: true, parentId: true, userId: true, projectId: true, isPublic: true,
   createdAt: true, startedAt: true, recoveryUntil: true, executionSpec: true, includeAi: true,
-  productContract: true, reviewDepth: true, scanAccessEncrypted: true,
+  productContract: true, journeyPriority: true, reviewDepth: true, scanAccessEncrypted: true,
 } satisfies Prisma.AuditSelect
 export type TaskAudit = Prisma.AuditGetPayload<{ select: typeof taskAuditSelect }>
 export type TaskDependency = Pick<AuditExecutionTask, 'id' | 'auditId' | 'targetKey' | 'workKind' | 'workState' | 'workInput' | 'workResult'>

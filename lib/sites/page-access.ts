@@ -15,7 +15,7 @@ export async function requireSitePageAccess(siteId: string, fallbackPath: string
 }
 
 /** Result-bearing pages: a non-owner returns to the Site, where the results
- * gate shows the check and the signup continuation. */
+ * preview and continuation are available. */
 export async function requireSiteResultsPage(siteId: string, fallbackPath: string) {
   const access = await requireSitePageAccess(siteId, fallbackPath)
   if (access.decision.role !== 'owner') redirect(`/sites/${encodeURIComponent(access.decision.site.siteId)}`)

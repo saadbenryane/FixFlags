@@ -17,6 +17,26 @@ export type HomepageCopyResult = { source: HomepageCopySource; message: string }
 
 const N = C.notifications
 
+export function HomepageOutcomes() {
+  return <ul className={t.outcomes}>
+    {C.outcomes.map(outcome => <li key={outcome.title}>
+      <h2>{outcome.title}</h2>
+      <p>{outcome.body}</p>
+    </li>)}
+  </ul>
+}
+
+export function HomepageQuestions() {
+  return <section className={t.questions} aria-labelledby="homepage-questions">
+    <h2 id="homepage-questions">{C.questions.title}</h2>
+    {C.questions.items.map(item => <details key={item.question}>
+      <summary>{item.question}<ChevronDown size={16} aria-hidden="true" /></summary>
+      <p>{item.answer}</p>
+    </details>)}
+    <Link href="/pricing" className={s.textLink}>{C.questions.pricing}<ArrowRight size={16} aria-hidden="true" /></Link>
+  </section>
+}
+
 /** After launch: a fortnight of daily checks on the example site, the one email that mattered, and when FixFlags writes. */
 export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTMLButtonElement) => void }) {
   return <section className={s.section} aria-labelledby="homepage-loop-heading">

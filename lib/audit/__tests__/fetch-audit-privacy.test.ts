@@ -23,6 +23,9 @@ describe('completed report private projection', () => {
       to: 'owner@example.com', html: '<p>Private delivery body</p>',
     } })).toEqual({ id: 'audit-1' })
   })
+  it('keeps owner-derived journey priorities out of report responses', () => {
+    expect(stripInternalAuditFields({ id: 'audit-1', journeyPriority: ['contact-support'] })).toEqual({ id: 'audit-1' })
+  })
   it('removes private replay, memory, pipeline, and watch data for anonymous access', () => {
     expect(redactCompletedPrivateReportData(privateData, false)).toEqual({
       project: null,

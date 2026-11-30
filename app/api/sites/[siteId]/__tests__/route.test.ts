@@ -37,15 +37,32 @@ it('retains signed provisional access without requiring an owned project or crea
   expect(mocks.home).not.toHaveBeenCalled()
 })
 
-it('gives the visitor who started the check its progress, never the Site board', async () => {
+it.each(['', '?scope=preview'])('gives the starting visitor progress through the authorized read (%s)', async query => {
   const site = { ...siteViewFixture().site, kind: 'provisional', projectId: null, userId: null, url: 'https://preview.example/path' }
   mocks.access.mockResolvedValue({ ok: true, decision: { role: 'provisional_session', authenticated: false, site } })
   mocks.gate.mockResolvedValue({ kind: 'results_gate', siteId: 'request-alias', host: 'preview.example', state: 'ready', stage: 3, continuation: 'sign_in' })
-  const response = await GET(request(''), context)
+  const response = await GET(request(query), context)
   expect(await response.json()).toEqual({ kind: 'results_gate', siteId: 'request-alias', host: 'preview.example', state: 'ready', stage: 3, continuation: 'sign_in' })
   expect(mocks.gate).toHaveBeenCalledWith(site, false)
   expect(mocks.home).not.toHaveBeenCalled()
   expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+})
+
+it('uses the requested alias and returns only an ownership signal on the preview poll', async () => {
+  const response = await GET(request('?scope=preview'), context)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(await response.json()).toEqual({ kind: 'site_owned', siteId: 'request-alias' })
+  expect(mocks.owner).toHaveBeenCalledTimes(2)
+  expect(mocks.home).not.toHaveBeenCalled()
+})
+
+it('withholds the ownership signal if owner authority changes before publication', async () => {
+  mocks.owner.mockResolvedValueOnce({ id: 'project' }).mockResolvedValueOnce(null)
+  const response = await GET(request('?scope=preview'), context)
+  expect(response.status).toBe(404)
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(await response.json()).not.toHaveProperty('kind')
 })
 
 it('withholds identity for an inaccessible Site without exposing whether it exists', async () => {

@@ -198,7 +198,7 @@ describe('independent scheduled Site maintenance', () => {
 
 describe('run data retention tick', () => {
   const result = { expiredEvents: 3, progressEvents: 2, compactedMarkup: 1, vacuumed: ['audit_pipeline_events'], complete: true,
-    databaseBytesBefore: 4_100_000_000, databaseBytesAfter: 4_000_000_000, storageCapBytes: 5_000_000_000, storageRatio: 0.8 }
+    databaseBytesBefore: 4_100_000_000, databaseBytesAfter: 4_000_000_000, storageCapBytes: 5_000_000_000, databaseToVolumeCapRatio: 0.8 }
 
   it('runs once per daily lock and reports storage pressure', async () => {
     mocks.retention.mockResolvedValue(result)
@@ -206,7 +206,7 @@ describe('run data retention tick', () => {
     expect(mocks.lock).toHaveBeenCalledWith('run-data-retention', 23 * 60 * 60 * 1000)
     expect(mocks.retention).toHaveBeenCalledTimes(1)
     expect(logger.warn).toHaveBeenCalledWith('Run data retention completed with database storage warning',
-      expect.objectContaining({ expiredEvents: 3, storagePercent: 80, pressure: 'warning' }))
+      expect.objectContaining({ expiredEvents: 3, databaseToVolumeCapPercent: 80, databasePressure: 'warning' }))
   })
 
   it('skips when another worker already ran it today', async () => {
@@ -216,9 +216,9 @@ describe('run data retention tick', () => {
   })
 
   it('logs urgent pressure and failures as errors', async () => {
-    mocks.retention.mockResolvedValueOnce({ ...result, storageRatio: 0.9 })
+    mocks.retention.mockResolvedValueOnce({ ...result, databaseToVolumeCapRatio: 0.9 })
     await runDataRetentionTick()
-    expect(logger.error).toHaveBeenCalledWith('Run data retention completed with urgent database storage pressure', expect.objectContaining({ pressure: 'urgent' }))
+    expect(logger.error).toHaveBeenCalledWith('Run data retention completed with urgent database storage pressure', expect.objectContaining({ databasePressure: 'urgent' }))
     mocks.retention.mockRejectedValueOnce(new Error('boom'))
     await runDataRetentionTick()
     expect(logger.error).toHaveBeenCalledWith('Run data retention failed', expect.any(Error))

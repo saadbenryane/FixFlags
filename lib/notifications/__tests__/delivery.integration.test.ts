@@ -7,6 +7,10 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, nextSummaryAt } from '../preferences'
 import * as summaries from '@/lib/sites/application/list-sites'
 import { scheduleSummaries } from '../schedule'
 import { NOTIFICATIONS_COPY } from '@/lib/marketing/copy/notifications'
+import { assessPageResponse } from '@/lib/audit/checks/page-response'
+import { updateOwnedSiteIdentity } from '@/lib/sites/application/settings-commands'
+import { loadSiteRecord } from '@/lib/sites/ensure-site'
+import { loadSiteFlagDetail } from '@/lib/sites/flags'
 
 const provider = vi.hoisted(() => ({ send: vi.fn(), reserved: false }))
 vi.mock('@/lib/email/client', () => ({ resend: { emails: { send: provider.send } } }))
@@ -44,7 +48,7 @@ run('summary delivery using real database claims', () => {
     expect(provider.send).toHaveBeenCalledOnce()
     const receipt = await prisma.notificationDigest.findFirstOrThrow({ where: { userId: id } })
     expect(receipt).toMatchObject({ status: 'SENT', providerId: 'accepted', attempts: 1 })
-    expect(provider.send.mock.calls[0][0].text).toContain('No completed check yet.')
+    expect(provider.send.mock.calls[0][0].text).toContain('No completed website review yet.')
     expect((await prisma.notificationPreference.findUniqueOrThrow({ where: { userId: id } })).nextSendAt!.getTime()).toBeGreaterThan(now.getTime())
   })
   it('admits independent current accounts ahead of obsolete receipts and an older account backlog', async () => {
@@ -135,7 +139,7 @@ run('summary delivery using real database claims', () => {
     expect(provider.send.mock.calls[1][1].idempotencyKey).toEqual(first[1].idempotencyKey)
     expect(await prisma.notificationDigest.findFirst({ where: { userId: id } })).toMatchObject({ status: 'SENT', attempts: 2 })
   })
-  it.each(['removed', 'transferred', 'muted', 'paused', 'recipient', 'suspended', 'preferences', 'urgent-only', 'cadence', 'target'] as const)('refuses a queued summary after %s changes', async change => {
+  it.each(['removed', 'transferred', 'muted', 'paused', 'recipient', 'suspended', 'preferences', 'urgent-only', 'cadence', 'target', 'target revision'] as const)('refuses a queued summary after %s changes', async change => {
     const { id, now, site } = await fixture()
     provider.send.mockResolvedValueOnce({ error: { message: 'Try later' }, data: null })
     await deliverWebsiteSummaries(now)
@@ -145,6 +149,7 @@ run('summary delivery using real database claims', () => {
     if (change === 'urgent-only') await prisma.project.update({ where: { id: site.id }, data: { notificationLevel: 'CRITICAL_ONLY' } })
     if (change === 'cadence') await prisma.project.update({ where: { id: site.id }, data: { watchInterval: 'WEEKLY' } })
     if (change === 'target') await prisma.project.update({ where: { id: site.id }, data: { url: 'https://other.example.com/' } })
+    if (change === 'target revision') await prisma.project.update({ where: { id: site.id }, data: { watchTargetRevision: { increment: 2 } } })
     if (change === 'recipient') await prisma.user.update({ where: { id }, data: { email: `${randomUUID()}@notification.test` } })
     if (change === 'suspended') await prisma.user.update({ where: { id }, data: { lifecycleStatus: 'SUSPENDED' } })
     if (change === 'preferences') await saveNotificationPreferences(id, { ...DEFAULT_NOTIFICATION_PREFERENCES, cadence: 'OFF' }, now)
@@ -157,7 +162,110 @@ run('summary delivery using real database claims', () => {
     expect(provider.send).toHaveBeenCalledOnce()
     expect(await prisma.notificationDigest.findFirst({ where: { userId: id } })).toMatchObject({ status: 'SKIPPED' })
   })
-  it('reports confirmed urgent findings without a generic coverage warning', async () => {
+  it('reports only recorded recoveries for the current watched page and advances the window after acceptance', async () => {
+    const { id, site, now } = await fixture()
+    const targetUrl = site.url + 'pricing'
+    await prisma.project.update({ where: { id: site.id }, data: { url: targetUrl, watchTargetRevision: 3, notifyOnRecovery: true } })
+    await prisma.notificationPreference.update({ where: { userId: id }, data: { cadence: 'WEEKLY' } })
+    const monitor = await prisma.uptimeMonitor.create({ data: { projectId: site.id, targetUrl, version: 3,
+      state: 'online', lastCheckedAt: now, nextProbeAt: now } })
+    const day = 86400_000
+    const confirmedAt = new Date(now.getTime() - 3 * day)
+    const recovery = { monitorId: monitor.id, targetUrl, version: 3, reason: 'response_error',
+      startedAt: confirmedAt, confirmedAt, failureStatusCode: 404, recoveryStatusCode: 200, recoveredAt: new Date(now.getTime() - 2 * day) }
+    await prisma.uptimeIncident.createMany({ data: [
+      recovery, { ...recovery, version: 2 }, { ...recovery, targetUrl: site.url + 'old-pricing' },
+      { ...recovery, recoveredAt: new Date(now.getTime() + 9 * day) },
+      { ...recovery, confirmedAt: new Date(now.getTime() - 9 * day), recoveredAt: new Date(now.getTime() - 8 * day) },
+    ] })
+    provider.send.mockImplementation(async () => ({ data: { id: randomUUID() }, error: null }))
+    await deliverWebsiteSummaries(now)
+    expect(provider.send).toHaveBeenCalledOnce()
+    expect(provider.send.mock.calls[0][0]).toMatchObject({ subject: 'Weekly summary: 1 page recovery recorded',
+      text: expect.stringContaining('1 page recovery recorded since') })
+    expect(provider.send.mock.calls[0][0].text).toContain('Watched page /pricing.')
+    const accepted = await prisma.notificationDigest.findFirstOrThrow({ where: { userId: id, status: 'SENT' } })
+    expect(accepted.payload).toMatchObject({ observedThrough: now.toISOString(), sites: [{ id: site.id, url: targetUrl, watchTargetRevision: 3 }] })
+    // An accepted summary can precede the next delivery by more than one
+    // nominal week. Include the recorded change in that gap.
+    const next = new Date(now.getTime() + 8 * day)
+    const laterFailure = new Date(now.getTime() + 60_000)
+    await prisma.uptimeIncident.create({ data: { ...recovery, startedAt: laterFailure, confirmedAt: laterFailure,
+      recoveredAt: new Date(laterFailure.getTime() + 15_000) } })
+    await prisma.notificationPreference.update({ where: { userId: id }, data: { nextSendAt: new Date(next.getTime() + day) } })
+    await prisma.notificationDigest.create({ data: { userId: id, revision: accepted.revision, scheduledAt: next, nextAttemptAt: next } })
+    await deliverWebsiteSummaries(next)
+    expect(provider.send).toHaveBeenCalledTimes(2)
+    expect(provider.send.mock.calls[1][0]).toMatchObject({ subject: 'Weekly summary: 1 page recovery recorded' })
+    const following = new Date(next.getTime() + 60_000)
+    await prisma.notificationDigest.create({ data: { userId: id, revision: accepted.revision, scheduledAt: following, nextAttemptAt: following } })
+    await deliverWebsiteSummaries(following)
+    expect(provider.send).toHaveBeenCalledTimes(3)
+    expect(provider.send.mock.calls[2][0].text).not.toContain('recovery recorded')
+  })
+  it('honors recovery email preferences and reports a stale incident as unresolved', async () => {
+    const { site, now } = await fixture()
+    await prisma.project.update({ where: { id: site.id }, data: { notifyOnRecovery: false } })
+    const prior = new Date(now.getTime() - 3600_000)
+    const monitor = await prisma.uptimeMonitor.create({ data: { projectId: site.id, targetUrl: site.url, state: 'offline',
+      lastCheckedAt: prior, nextProbeAt: now } })
+    const incident = { monitorId: monitor.id, targetUrl: site.url, version: 1, reason: 'response_error',
+      startedAt: prior, confirmedAt: prior, failureStatusCode: 503 }
+    await prisma.uptimeIncident.createMany({ data: [incident, { ...incident, recoveredAt: new Date(prior.getTime() + 15_000), recoveryStatusCode: 200 }] })
+    await deliverWebsiteSummaries(now)
+    expect(provider.send).toHaveBeenCalledOnce()
+    expect(provider.send.mock.calls[0][0]).toMatchObject({ subject: 'Daily summary: 1 watched page needs attention',
+      text: expect.stringContaining('An earlier outage remains open. We haven’t confirmed recovery.') })
+    expect(provider.send.mock.calls[0][0].text).not.toMatch(/recovery recorded|unavailable in the latest uptime check/)
+  })
+  it('links a verified page repair to its original Flag and keeps a recurrence visible', async () => {
+    const { id, site, now } = await fixture()
+    const url = site.url + 'pricing'
+    await prisma.project.update({ where: { id: site.id }, data: { url, notifyOnRecovery: true } })
+    await prisma.notificationPreference.update({ where: { userId: id }, data: { cadence: 'WEEKLY' } })
+    const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000)
+    const spec = { version: 1, engine: 'progressive-v1', scope: 'SITE', environment: 'production', targetUrl: url,
+      checks: { 'page-http-error': 1 }, outcomes: [], verificationTarget: null }
+    const review = { userId: id, projectId: site.id, url, status: 'COMPLETED' as const, executionSpec: spec }
+    const source = await prisma.audit.create({ data: { ...review, createdAt: at(130), completedAt: at(125) } })
+    const verification = await prisma.audit.create({ data: { ...review, parentId: source.id, createdAt: at(120), completedAt: at(119), improvementProjectedAt: at(118) } })
+    const observe = (status: number, at: Date) => assessPageResponse(url, { url, finalUrl: url, status,
+      headers: { 'content-type': 'text/html' }, body: '<title>Pricing fixture</title><h1>Pricing</h1>',
+      complete: true, reason: null, redirects: [], collectedAt: at.toISOString() })
+    const updated = observe(200, at(119))
+    await prisma.auditVerificationReceipt.create({ data: { auditId: verification.id, targetKey: 'module:page-response',
+      pageUrl: url, scopeKey: 'page:' + url, source: 'DETERMINISTIC', status: 'COMPLETED',
+      detail: { kind: 'site-module-check', version: 1, module: 'page-response',
+        pageUrl: url, applicable: true, passed: true, complete: true, assertions: updated.assertions,
+        execution: { auditId: verification.id, taskId: 'page-response-fixture', checkVersion: 1, source: 'http', collectedAt: at(119).toISOString() } } } })
+    const observed = { ...observe(503, at(125)).flags[0], whyItMatters: 'Visitors could not see pricing', position: 0 }
+    const original = await prisma.flag.create({ data: { ...observed, auditId: source.id, status: 'FIXED', resolvedInId: verification.id,
+      problem: 'Pricing returned a server error' } })
+    const later = await prisma.audit.create({ data: { ...review, createdAt: at(80), completedAt: at(75) } })
+    await prisma.flag.create({ data: { ...observed, auditId: later.id, status: 'REGRESSED', problem: 'Pricing is returning an error again' } })
+
+    provider.send.mockImplementation(async () => ({ data: { id: randomUUID() }, error: null }))
+    await deliverWebsiteSummaries(now)
+    expect(provider.send).toHaveBeenCalledOnce()
+    expect(provider.send.mock.calls[0][0].text).toContain('Recently verified fix')
+    expect(provider.send.mock.calls[0][0].text).toContain('Pricing is returning an error again')
+    expect(provider.send.mock.calls[0][0].html).toContain(`/sites/${site.id}/flags/${original.id}?source=summary-email`)
+    const view = await loadSiteRecord(site.id)
+    expect(view).toMatchObject({ userId: id })
+    expect(await loadSiteFlagDetail(view!, original.id)).toMatchObject({
+      sourceFlagId: original.id, verificationState: 'verified', resolvedInId: verification.id,
+    })
+
+    const accepted = await prisma.notificationDigest.findFirstOrThrow({ where: { userId: id, status: 'SENT' } })
+    const next = new Date(now.getTime() + 60_000)
+    await updateOwnedSiteIdentity({ projectId: site.id, userId: id }, { url: site.url + 'contact' })
+    await prisma.notificationDigest.create({ data: { userId: id, revision: accepted.revision, scheduledAt: next, nextAttemptAt: next } })
+    await deliverWebsiteSummaries(next)
+    expect(provider.send).toHaveBeenCalledTimes(2)
+    expect(provider.send.mock.calls[1][0].text).toContain('Pricing is returning an error again')
+    expect(provider.send.mock.calls[1][0].text).not.toContain('Recently verified fix')
+  })
+  it('reports confirmed urgent findings and shows limited coverage', async () => {
     const { id, site, now } = await fixture()
     await prisma.project.update({ where: { id: site.id }, data: { notificationLevel: 'CRITICAL_ONLY' } })
     const audit = await prisma.audit.create({ data: { userId: id, projectId: site.id, url: site.url,
@@ -171,7 +279,7 @@ run('summary delivery using real database claims', () => {
     expect(provider.send.mock.calls[0][0].text).toContain('- Controlled problem')
     expect(provider.send.mock.calls[0][0].html).toContain(`${NOTIFICATIONS_COPY.summary.fixAction}</a>`)
     expect(provider.send.mock.calls[0][0].html).toContain(`/sites/${site.id}/flags?source=summary-email`)
-    expect(provider.send.mock.calls[0][0].text).not.toContain('Some checks could not finish.')
+    expect(provider.send.mock.calls[0][0].text).toContain('Coverage was limited.')
   })
   it('keeps existing website problems after a newer targeted check completes', async () => {
     const { id, site, now } = await fixture()

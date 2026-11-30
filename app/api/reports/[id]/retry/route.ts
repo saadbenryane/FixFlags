@@ -4,6 +4,7 @@ import { handleRouteError, apiError } from '@/lib/api/errors'
 import { auditAccessSourceSelect, canManageAudit, canRetryAnonymousAudit } from '@/lib/audit/access'
 import { resolveSessionUser } from '@/lib/audit/fetch-audit'
 import { retryAudit } from '@/lib/audit/retry-audit'
+import { ParentAuditError } from '@/lib/audit/create-audit'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { readClaimedAnonymousIds } from '@/lib/audit/usage'
 import { headers } from 'next/headers'
@@ -13,6 +14,12 @@ export async function POST(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const response = await retryReport(params)
+  response.headers.set('Cache-Control', 'private, no-store')
+  return response
+}
+
+async function retryReport(params: Promise<{ id: string }>) {
   try {
     const { id } = await params
     const session = await resolveSessionUser()
@@ -42,6 +49,7 @@ export async function POST(
       anonymousAuditIds: anonAuditIds, visitorKey: await peekVisitorKey(), clientId })
     return NextResponse.json(result)
   } catch (err) {
+    if (err instanceof ParentAuditError) return apiError(err.message, err.status)
     return handleRouteError(err)
   }
 }

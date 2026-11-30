@@ -7,18 +7,21 @@ import type { Route } from 'next'
 import { ChevronDown, Radio } from 'lucide-react'
 import { MONITORING_SCHEDULE_COPY as C } from '@/lib/marketing/copy/monitoring'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
+import type { WatchReviewRecovery } from '@/lib/sites/watch-state'
+import { formatEvidenceTimestamp } from '@/lib/time/format'
 import styles from './SiteMonitoringMenu.module.css'
 
-export function SiteMonitoringMenu({ label, state, nextCheck, onManage, manageHref, manageLabel = C.edit }: {
+export function SiteMonitoringMenu({ label, state, nextCheck, reviewRecovery, onManage, manageHref, manageLabel = C.edit }: {
   label: string
   state: 'healthy' | 'attention' | 'unknown'
   nextCheck: string | ((now: number) => string)
+  reviewRecovery?: WatchReviewRecovery
   onManage?: () => void
   manageHref?: Route
   manageLabel?: string
 }) {
   const [open, setOpen] = useState(false)
-  const now = useMinuteClock(open && typeof nextCheck === 'function')
+  const now = useMinuteClock(open && !reviewRecovery && typeof nextCheck === 'function')
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -93,7 +96,10 @@ export function SiteMonitoringMenu({ label, state, nextCheck, onManage, manageHr
     </InteractiveButton>
     {open ? <div ref={panel} id={id} role="region" aria-label={C.title} className={styles.panel} style={position}>
       <strong>{C.title}</strong>
-      <p>{typeof nextCheck === 'function' ? nextCheck(now ?? Date.now()) : nextCheck}</p>
+      {reviewRecovery ? <dl className="grid gap-3 text-xs">
+        {reviewRecovery.priorityCheckAt ? <div><dt className="font-medium">{C.priorityCheck}</dt><dd className="mt-1 text-muted-foreground"><time dateTime={reviewRecovery.priorityCheckAt}>{formatEvidenceTimestamp(reviewRecovery.priorityCheckAt)}</time></dd></div> : null}
+        <div><dt className="font-medium">{C.fullReviewRetry}</dt><dd className="mt-1 text-muted-foreground"><time dateTime={reviewRecovery.retryAt}>{formatEvidenceTimestamp(reviewRecovery.retryAt)}</time></dd></div>
+      </dl> : <p>{typeof nextCheck === 'function' ? nextCheck(now ?? Date.now()) : nextCheck}</p>}
       {onManage ? <InteractiveButton type="button" className={styles.manage} onClick={() => { setOpen(false); onManage() }}>{C.edit}</InteractiveButton>
         : manageHref ? <Link className={styles.manage} href={manageHref} onClick={() => setOpen(false)}>{manageLabel}</Link> : null}
     </div> : null}

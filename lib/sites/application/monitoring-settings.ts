@@ -61,6 +61,7 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     let data: Prisma.ProjectUpdateManyMutationInput
     if (action === 'pause') {
       data = { watchPausedAt: project.watchPausedAt ?? now, watchNextRunAt: null, watchLeaseUntil: null,
+        watchBroadRetryAt: null, watchBroadFailureCount: 0,
         watchLastError: WATCH_MESSAGES.paused }
     } else if (interval) {
       data = { watchPausedAt: null, watchInterval: toStoredWatchInterval(interval), watchEveryMinutes: interval === 'custom' ? everyMinutes : null }
@@ -68,10 +69,11 @@ export async function setProjectWatch(input: { projectId: string; userId: string
       // Repeated saves preserve both due intent and a live scheduler lease.
       if (!sameCadence || !project.watchNextRunAt) Object.assign(data, {
         watchNextRunAt: now,
-        watchLeaseUntil: null, watchConsecutiveFailures: 0, watchLastError: null,
+        watchLeaseUntil: null, watchConsecutiveFailures: 0, watchLastError: null, watchBroadRetryAt: null, watchBroadFailureCount: 0,
       })
     } else {
       data = { watchPausedAt: project.watchPausedAt ?? now, watchInterval: null, watchEveryMinutes: null, watchNextRunAt: null, watchLeaseUntil: null,
+        watchBroadRetryAt: null, watchBroadFailureCount: 0,
         watchLastError: WATCH_MESSAGES.paused }
     }
     const changed = await tx.project.updateMany({

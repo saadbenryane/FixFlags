@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeSite, saveSiteSettings } from '../settings-commands'
+import { siteSettingsWriteSchema } from '../../settings-contract'
 const db = vi.hoisted(() => ({ lock: vi.fn(), updateMany: vi.fn(), update: vi.fn(), accounts: vi.fn(), messages: vi.fn(), shops: vi.fn(), deleted: vi.fn(), runs: vi.fn(), audits: vi.fn(), cancelRuns: vi.fn(),
   researchChoice: vi.fn(), researchEvent: vi.fn() }))
 vi.mock('@/lib/db', () => ({ prisma: { $transaction: (run: (tx: unknown) => unknown) => run({
@@ -11,6 +12,17 @@ vi.mock('@/lib/db', () => ({ prisma: { $transaction: (run: (tx: unknown) => unkn
 const owner = { projectId: 'project', userId: 'owner' }
 beforeEach(() => { vi.clearAllMocks(); db.lock.mockResolvedValue([{ id: 'project' }]); db.updateMany.mockResolvedValue({ count: 1 }); db.accounts.mockResolvedValue([]); db.runs.mockResolvedValue([]); db.audits.mockResolvedValue([]); db.researchChoice.mockResolvedValue(null) })
 describe('tenant-scoped Site lifecycle commands', () => {
+  it('saves and clears the customer journey through the active owner scope', async () => {
+    await expect(saveSiteSettings(owner, { journeyFocus: 'CONTACT' })).resolves.toEqual({ ok: true, journeyFocus: 'CONTACT' })
+    await expect(saveSiteSettings(owner, { journeyFocus: null })).resolves.toEqual({ ok: true, journeyFocus: null })
+    expect(db.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'project', userId: 'owner', deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+      data: { journeyFocus: null },
+    })
+    expect(db.messages).not.toHaveBeenCalled()
+    expect(db.deleted).not.toHaveBeenCalled()
+    expect(siteSettingsWriteSchema.safeParse({ journeyFocus: 'CONTACT' }).success).toBe(false)
+  })
   it('requires the current owner for settings and does not clear messages for a foreign Site', async () => {
     db.updateMany.mockResolvedValue({ count: 0 })
     await expect(saveSiteSettings(owner, { accountChecksEnabled: false })).rejects.toMatchObject({ status: 404 })

@@ -2,6 +2,7 @@ import type { WatchInterval } from '@/lib/sites/watch-schedule'
 import { scheduleFromWatch, scheduleLabel } from './monitoring-schedule'
 import { monitoringIsOverdue } from './monitoring-freshness'
 export type WatchBoardState = 'off' | 'watching' | 'paused' | 'delayed' | 'quota'
+export type WatchReviewRecovery = { retryAt: string; priorityCheckAt: string | null }
 
 export const WATCH_MESSAGES = {
   paused: 'Paused. This Site is not on a check schedule.',
@@ -9,6 +10,7 @@ export const WATCH_MESSAGES = {
   scheduleUnavailable: 'This schedule is not available on your plan. Choose an available monitoring schedule.',
   allowanceUsed: 'Watch paused because this month’s Site check allowance is used. It will resume after renewal or an upgrade.',
   retryPending: 'The scheduled check did not finish. FixFlags will try again.',
+  broadRetryPending: 'The full website review did not finish. FixFlags will retry it.',
 } as const
 
 const allowanceMessages = new Set([WATCH_MESSAGES.allowanceUsed, 'This month’s Site check allowance is used.',
@@ -54,4 +56,17 @@ export function watchBoardLabel(state: WatchBoardState, interval: WatchInterval 
 /** A configured schedule is covered only while its due commitment is current. */
 export function watchIsCovered(state: WatchBoardState): boolean {
   return state === 'watching'
+}
+
+export function waitingForFullReview(error: string | null, retryAt?: Date | null): boolean {
+  return error === WATCH_MESSAGES.broadRetryPending && Boolean(retryAt)
+}
+
+/** The scheduler can wake early to run enabled required bindings or advance an
+ * idle slot. Only the former is a scheduled customer check. */
+export function watchReviewRecovery(input: { state: WatchBoardState; retryAt?: Date | null; nextRunAt: Date | null;
+  hasPriorityChecks: boolean; now: Date }): WatchReviewRecovery | undefined {
+  const { state, retryAt, nextRunAt, hasPriorityChecks, now } = input
+  if (!retryAt || !nextRunAt || state === 'paused' || state === 'quota' || state === 'off') return
+  return { retryAt: retryAt.toISOString(), priorityCheckAt: hasPriorityChecks && retryAt > now && nextRunAt < retryAt ? nextRunAt.toISOString() : null }
 }

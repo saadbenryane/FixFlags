@@ -8,6 +8,7 @@ const MODEL_IDENTITIES: Record<string, string> = {
 const modelIdentity = (model: string) => MODEL_IDENTITIES[model] ?? model
 
 const MODEL_RATES: Record<string, { input: number; output: number; contextTokens?: number; cacheReadMultiplier?: number; cacheWriteMultiplier?: number;
+  inferenceGeoUnavailable?: true;
   longContext?: { after: number; input: number; output: number } }> = {
   // https://developers.openai.com/api/docs/models/gpt-4o-mini
   'gpt-4o-mini': { input: 0.15, output: 0.6, contextTokens: 128_000 },
@@ -18,7 +19,9 @@ const MODEL_RATES: Record<string, { input: number; output: number; contextTokens
   // Verified 2026-11-05: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
   'claude-sonnet-5': { input: 2, output: 10 },
   // https://platform.claude.com/docs/en/models/haiku-4-5/overview
-  'claude-haiku-4-5': { input: 1, output: 5, contextTokens: 200_000 },
+  // Haiku 4.5 uses standard pricing and has no inference geography control.
+  // https://platform.claude.com/docs/en/manage-claude/data-residency#model-availability
+  'claude-haiku-4-5': { input: 1, output: 5, contextTokens: 200_000, inferenceGeoUnavailable: true },
   'claude-opus-4-8': { input: 5, output: 25 },
   // Legacy / retired IDs kept so historical audit rows still price correctly.
   'claude-sonnet-4-20250514': { input: 3, output: 15 },
@@ -151,7 +154,10 @@ export function captureProviderPricing(model: string): ProviderPricing | null {
 export function priceProviderMeasurement(usage: LlmUsage, pricing: ProviderPricing | null): number | null {
   if (!pricing || !providerPricingSchema.safeParse(pricing).success || modelIdentity(usage.model) !== modelIdentity(pricing.model)) return null
   if (!llmUsageSchema.safeParse(usage).success || (usage.reasoningTokens ?? 0) > usage.outputTokens) return null
-  if (usage.inferenceGeo !== undefined && usage.inferenceGeo !== 'global' || usage.speed !== undefined && usage.speed !== 'standard') return null
+  const usesGeographyIndependentPricing = usage.inferenceGeo === 'not_available' && usage.provider === 'anthropic' &&
+    MODEL_RATES[modelIdentity(usage.model)]?.inferenceGeoUnavailable === true
+  if (usage.inferenceGeo !== undefined && usage.inferenceGeo !== 'global' && !usesGeographyIndependentPricing) return null
+  if (usage.speed !== undefined && usage.speed !== 'standard') return null
   if (usage.serviceTier !== undefined && usage.serviceTier !== 'default' && usage.serviceTier !== 'standard') return null
   if (usage.provider === 'openai' && (usage.api !== 'chat.completions' || usage.serviceTier === 'standard')) return null
   if (usage.provider === 'anthropic' && (usage.api !== 'messages' || usage.serviceTier === 'default')) return null

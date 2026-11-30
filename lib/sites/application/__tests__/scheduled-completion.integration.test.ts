@@ -8,6 +8,7 @@ import { FLAG_COMPARISON_TARGET } from '@/lib/audit/flag-comparison'
 import { materializeAttentionForAudit } from '@/lib/improvements/occurrences'
 import { CHECK_REGISTRY } from '@/lib/audit/check-registry'
 import { loadSiteHome } from '../queries'
+import { loadSiteSummaries } from '../list-sites'
 import { countMonitoringOperations } from '../monitoring-operations'
 import * as transactions from '@/lib/billing/product-transaction'
 import { requestScheduledSiteRun } from '../scheduled-runs'
@@ -34,6 +35,7 @@ import { initialTaskPlan } from '@/lib/audit/progressive/graph'
 import { admittedOutcomeAuthorization } from '../../domain/outcome-authorization'
 import { resolveRunExecution, validateRunSelection } from '../run-selection'
 import { admittedResponsibilityHash } from '../run-retry'
+import { WATCH_MESSAGES } from '../../watch-state'
 
 const queue = vi.hoisted(() => ({ add: vi.fn(async () => ({ id: 'queued' })) }))
 const provider = vi.hoisted(() => ({ send: vi.fn() }))
@@ -918,6 +920,71 @@ run('scheduled completion after cadence advancement', () => {
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchConsecutiveFailures: 3, watchNextRunAt: due })
   })
 
+  it.each([true, false])('owns a separate broad retry deadline while due bindings are enabled: %s', async enabled => {
+    await prisma.user.update({ where: { id: userId }, data: { role: 'admin' } })
+    await prisma.project.update({ where: { id: projectId }, data: { watchInterval: 'HOURLY' } })
+    const tick = () => processDueProjectWatches(1, { onlyProjectId: projectId })
+    const site = () => prisma.project.findUniqueOrThrow({ where: { id: projectId } })
+    const latest = () => prisma.runRequest.findFirstOrThrow({ where: { projectId, source: 'WATCH' }, orderBy: { requestedAt: 'desc' } })
+    async function settle(request: Awaited<ReturnType<typeof latest>>, interrupted: boolean) {
+      if (interrupted) await prisma.auditExecutionTask.create({ data: { auditId: request.auditId!, targetKey: 'task:p0:http',
+        source: 'EXECUTION', workKind: 'http', workState: 'EXHAUSTED', status: 'FAILED', workErrorCode: 'TASK_INTERRUPTED' } })
+      const completedAt = new Date()
+      await prisma.audit.update({ where: { id: request.auditId! }, data: { status: 'COMPLETED', completedAt,
+        ...(interrupted ? { reportCompleteness: 'PARTIAL' } : {}) } })
+      await prisma.runRequest.update({ where: { id: request.id }, data: { status: 'COMPLETED', completedAt, leaseUntil: null } })
+      expect(await reconcileScheduledCompletions(1, undefined, { projectId })).toBe(1)
+      expect(await reconcileScheduledCompletions(1, undefined, { projectId })).toBe(0)
+      return completedAt
+    }
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const current = await site()
+      vi.setSystemTime(current.watchNextRunAt!.getTime() + 1000)
+      expect(await tick()).toMatchObject({ enqueued: 1, errors: 0 })
+      const request = await latest()
+      expect(request.executionSpec).toMatchObject({ scope: 'SITE' })
+      const completedAt = await settle(request, true)
+      expect(await site()).toMatchObject({ watchBroadFailureCount: attempt,
+        watchBroadRetryAt: attempt === 4 ? new Date(completedAt.getTime() + 24 * 3600_000) : null })
+    }
+    const deferred = await site()
+    expect(deferred.watchNextRunAt!.getTime()).toBeLessThan(deferred.watchBroadRetryAt!.getTime())
+    expect(deferred.watchLastError).toBe(WATCH_MESSAGES.broadRetryPending)
+
+    if (!enabled) await prisma.outcomeExecutionBinding.updateMany({ where: { outcome: { projectId } }, data: { enabled: false } })
+    vi.setSystemTime(deferred.watchNextRunAt!.getTime() + 1000)
+    expect(await tick()).toMatchObject({ enqueued: enabled ? 1 : 0, errors: 0 })
+    if (enabled) {
+      const narrow = await latest(), spec = readExecutionSpec(narrow.executionSpec)!
+      expect(spec.scope).toBe('OUTCOMES')
+      expect(initialTaskPlan(spec).map(task => task.kind)).toEqual(['bindings', 'finalize'])
+      await settle(narrow, false)
+      expect((await site()).watchNextRunAt!.getTime()).toBeLessThan(deferred.watchBroadRetryAt!.getTime())
+    } else {
+      expect((await site()).watchNextRunAt!.getTime()).toBeLessThan(deferred.watchBroadRetryAt!.getTime())
+      expect(await prisma.runRequest.count({ where: { projectId } })).toBe(4)
+    }
+    expect(await site()).toMatchObject({ watchBroadFailureCount: 4, watchBroadRetryAt: deferred.watchBroadRetryAt,
+      watchLastError: WATCH_MESSAGES.broadRetryPending, watchConsecutiveFailures: 0 })
+    const next = await site()
+    expect(await loadSiteHome(projectId, { ownerEvidence: true })).toMatchObject({ watch: { state: 'delayed', covered: false,
+      label: 'Full review delayed', reviewRecovery: { retryAt: deferred.watchBroadRetryAt!.toISOString(),
+        priorityCheckAt: enabled ? next.watchNextRunAt!.toISOString() : null } } })
+    expect((await loadSiteSummaries(userId)).find(summary => summary.id === projectId)?.presentation.monitoring)
+      .toMatchObject({ state: 'delayed', label: 'Full review delayed' })
+
+    vi.setSystemTime(deferred.watchBroadRetryAt!.getTime() + 1000)
+    expect(await tick()).toMatchObject({ enqueued: 1, errors: 0 })
+    const recovery = await latest()
+    expect(recovery.executionSpec).toMatchObject({ scope: 'SITE' })
+    await settle(recovery, false)
+    expect(await site()).toMatchObject({ watchLastError: null, watchBroadRetryAt: null, watchBroadFailureCount: 0 })
+    expect((await loadSiteHome(projectId, { ownerEvidence: true }))?.watch.reviewRecovery).toBeUndefined()
+    expect(await prisma.audit.count({ where: { projectId, reportCompleteness: 'PARTIAL' } })).toBe(4)
+  })
+
   it('rolls back receipt context and clock together, then commits idempotently without reviving a pause', async () => {
     const now = new Date(), until = new Date(now.getTime() + 600_000)
     const site = await prisma.project.update({ where: { id: projectId }, data: { watchLastAttemptAt: now, watchLeaseUntil: until } })
@@ -1126,8 +1193,8 @@ run('scheduled completion after cadence advancement', () => {
     await classifyWatchResult(prior.manual.auditId!)
     await prisma.audit.update({ where: { id: prior.manual.auditId! }, data: { improvementProjectedAt: new Date(), updatedAt: new Date(0) } })
     await prisma.runRequest.update({ where: { id: prior.manual.runId }, data: { status: 'COMPLETED', leaseUntil: null } })
-    await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'http://example.com:8080' })
-    await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'https://example.com' })
+    await updateOwnedSiteIdentity({ projectId, userId }, { url: 'http://example.com:8080' })
+    await updateOwnedSiteIdentity({ projectId, userId }, { url: 'https://example.com' })
     await classifyWatchResult(prior.manual.auditId!)
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchTargetRevision: 3, watchLastRunAt: null })
     expect((await loadSiteHome(projectId))?.watch.alert.state).toBe('none')
@@ -1170,7 +1237,7 @@ run('scheduled completion after cadence advancement', () => {
     const write = prisma.audit.updateMany.bind(prisma.audit)
     const edit = vi.spyOn(prisma.audit, 'updateMany').mockImplementation(async input => {
       if (input.data.watchNotificationStatus === 'SENDING')
-        await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'http://example.com:8080' })
+        await updateOwnedSiteIdentity({ projectId, userId }, { url: 'http://example.com:8080' })
       return write(input)
     })
     try { expect(await retryPendingWatchNotifications(1)).toBe(1) } finally { edit.mockRestore() }
@@ -1180,7 +1247,7 @@ run('scheduled completion after cadence advancement', () => {
     await prisma.audit.update({ where: { id: current.manual.auditId! }, data: { improvementProjectedAt: new Date() } })
     const providerId = 'retained-watch-' + randomUUID()
     provider.send.mockImplementationOnce(async () => {
-      await updateOwnedSiteIdentity({ projectId, userId }, { origin: 'https://example.com' })
+      await updateOwnedSiteIdentity({ projectId, userId }, { url: 'https://example.com' })
       return { data: { id: providerId }, error: null }
     })
     expect(await retryPendingWatchNotifications(1)).toBe(1)

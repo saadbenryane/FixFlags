@@ -1,0 +1,2 @@
+ALTER TABLE "audits"
+ADD COLUMN "journeyPriority" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

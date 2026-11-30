@@ -36,7 +36,7 @@ function presentSiteHealth(input: {
   const critical = input.flags.some((f) => f.severity === 'CRITICAL')
 
   if (uptime?.state === 'FLAG') {
-    const label = uptime.observedState === 'offline' ? UPTIME_COPY.states.offline : SITE_BOARD_COPY.needsAttention
+    const label = uptime.observedState === 'offline' ? UPTIME_COPY.pageUnavailable : SITE_BOARD_COPY.needsAttention
     return { state: 'problem', answer: label, statusLabel: label }
   }
 

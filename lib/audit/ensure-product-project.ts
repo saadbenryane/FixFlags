@@ -10,8 +10,11 @@ import {
 import { assertCanCreateProduct } from '@/lib/billing/product-capacity'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
+import { initialSiteCheckAddress } from '@/lib/sites/check-address'
+import type { SiteJourneyFocus } from '@/lib/sites/settings-contract'
 
 const MAX_PI_MUTATION_ATTEMPTS = 5
+const projectContextSelect = { id: true, productIntelligence: true, journeyFocus: true } satisfies Prisma.ProjectSelect
 
 /**
  * Resolve the one internal Product owned by this user and exact hostname.
@@ -21,18 +24,16 @@ export async function ensureProductProject(
   userId: string,
   auditUrl: string,
   transaction?: Prisma.TransactionClient,
-  options: { startsWithCheck?: boolean } = {},
-): Promise<{ id: string; productIntelligence: ProductIntelligence | null }> {
+  options: { startingCheckUrl?: string } = {},
+): Promise<{ id: string; productIntelligence: ProductIntelligence | null; journeyFocus: SiteJourneyFocus | null }> {
   const canonicalHost = canonicalProductHost(auditUrl)
   if (!canonicalHost) throw new Error('A valid Product hostname is required')
-  // Identity is the hostname. Its configured executable origin is a separate
-  // fact: never invent HTTPS or drop a port when admitting a public target.
-  const canonicalUrl = new URL(auditUrl).origin
+  const checkAddress = initialSiteCheckAddress(auditUrl)
 
   const resolve = async (tx: Prisma.TransactionClient) => {
     const existing = await tx.project.findUnique({
       where: { userId_canonicalHost: { userId, canonicalHost } },
-      select: { id: true, productIntelligence: true, deletedAt: true },
+      select: { ...projectContextSelect, deletedAt: true },
     })
     if (existing) {
       if (!existing.deletedAt) {
@@ -43,7 +44,7 @@ export async function ensureProductProject(
       const project = await tx.project.update({
         where: { id: existing.id },
         data: { deletedAt: null },
-        select: { id: true, productIntelligence: true },
+        select: projectContextSelect,
       })
       await ensureDefaultMonitoring(tx, project.id, userId, undefined, { restored: true })
       return project
@@ -55,12 +56,12 @@ export async function ensureProductProject(
       create: {
         userId,
         name: productNameFromUrl(auditUrl),
-        url: canonicalUrl,
+        url: checkAddress,
         canonicalHost,
         isManaged: false,
       },
       update: { deletedAt: null },
-      select: { id: true, productIntelligence: true },
+      select: projectContextSelect,
     })
     await ensureDefaultMonitoring(tx, project.id, userId, undefined, options)
     return project
@@ -72,6 +73,7 @@ export async function ensureProductProject(
   return {
     id: project.id,
     productIntelligence: parseProductIntelligence(project.productIntelligence),
+    journeyFocus: project.journeyFocus,
   }
 }
 

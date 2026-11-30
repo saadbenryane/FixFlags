@@ -77,6 +77,17 @@ describe('estimateLlmCostUsd', () => {
     } }, 'claude-haiku-4-5')!
     expect(estimateLlmMeasurementCostUsd(usage)).toBeCloseTo(0.0002, 10)
   })
+
+  it('prices the observed Haiku 4.5 geography sentinel while retaining the original usage', () => {
+    const model = 'claude-haiku-4-5-20251001'
+    const usage = anthropicResponseUsage({ model, usage: { input_tokens: 100, output_tokens: 20,
+      service_tier: 'standard', speed: 'standard', inference_geo: 'not_available',
+    } }, model)!
+    expect(usage.inferenceGeo).toBe('not_available')
+    expect(estimateLlmMeasurementCostUsd(usage)).toBeCloseTo(0.0002, 10)
+    expect(estimateLlmMeasurementCostUsd({ ...usage, model: 'claude-sonnet-5' })).toBeNull()
+    expect(estimateLlmMeasurementCostUsd({ ...usage, inferenceGeo: 'us' })).toBeNull()
+  })
   it('prices measured ordinary input, cache writes, reads and output without double counting', () => {
     expect(estimateLlmMeasurementCostUsd({ model: 'gpt-6-luna', provider: 'openai', api: 'chat.completions',
       serviceTier: 'default', inputTokens: 1000, cacheReadTokens: 4000, cacheWriteTokens: 7000,

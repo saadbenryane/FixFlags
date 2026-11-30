@@ -150,7 +150,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
   const plainTitle = customerFindingLabel(flag)
   const showActions = ownsSite && (resolution.kind === 'open' || resolution.kind === 'verifying')
   const needsReview = flag.status === 'UNVERIFIED' && !flag.verifying
-  const repairActions = <SiteFlagActions repairGuidance={repairGuidance} initialFix={flag.fix} sourceAuditId={flag.sourceAuditId} siteId={resolvedId} flagId={actionFlagId} referenceFlagId={flagId} initial={home} initialVerificationAuditId={flag.activeVerificationAuditId} verifying={flag.verifying} />
+  const repairActions = <SiteFlagActions evidenceFirst={needsReview} repairGuidance={repairGuidance} initialFix={flag.fix} sourceAuditId={flag.sourceAuditId} siteId={resolvedId} flagId={actionFlagId} referenceFlagId={flagId} initial={home} initialVerificationAuditId={flag.activeVerificationAuditId} verifying={flag.verifying} />
   const linkClass = 'inline-flex min-h-11 max-w-full items-center gap-1.5 break-all underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring'
 
   return (
@@ -275,10 +275,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
                 </ol>
               </section> : null}
             </div>
-            {showActions && needsReview ? <details className="rounded-board-panel bg-background p-5 shadow-board sm:p-6">
-              <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_DASHBOARD_COPY.previousFixInstructions}</summary>
-              <div className="mt-4">{repairActions}</div>
-            </details> : null}
+            {showActions && needsReview ? <div className="rounded-board-panel bg-background p-5 shadow-board sm:p-6">{repairActions}</div> : null}
           </div>
         </FlagResolutionPanel>
       </div>

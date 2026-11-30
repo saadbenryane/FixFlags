@@ -1,56 +1,25 @@
 ---
 status: canonical
 authority: product
-reviewed_at: 2026-10-09
+reviewed_at: 2026-11-29
 supersedes: []
 ---
 
 # FixFlags product vision
 
-**Accepted direction, 2026-09-21.** This replaces the narrower website-care framing while preserving its product and engineering foundation.
+**Accepted direction, 2026-11-29.** FixFlags is intelligent website optimization and protection.
 
-**Strategic experience direction, 2026-10-10:** websites are the initial market; the broader independent-monitor architecture remains. Customers should explore the full supported breadth, including successful checks, failures, uncertainty, uncovered scope, evidence, fixes, and monitoring history. Prioritize without suppressing useful results for signup. **Comprehensive underneath. Effortless on the surface.** The founder intends temporary free access to supported capabilities during validation, with sustainable execution limits and safety intact; [strategy](strategy.md) owns that commercial intent. Positioning, tile taxonomy, public workflow framing, and access numbers remain under review. This assignment permits research and documentation, not application changes. [The experience review](../docs/experience-review.md) separates research, recommendations, and remaining proof.
+> Get more out of your website.
 
-# FixFlags is the independent monitor for software that acts.
+> You run your business. We look after your website.
 
-# Your software runs. FixFlags watches.
+FixFlags helps businesses attract more visitors, turn more visitors into customers and prevent avoidable website problems. Start with businesses paying for traffic, ecommerce and agencies, then apply the same product to other website types. A business's goals determine what to inspect and watch. Account holders can correct important inferences without repeating onboarding.
 
-## The problem
+Visitors can run a bounded public check and act on the evidence before creating an account. Saving that Site opens the detailed evidence and enables scheduled website care. The recurring relationship earns its place through detection, meaningful alerts, actionable opportunities and independently verified improvements.
 
-Software is changing faster and acting more autonomously. Tests, logs, telemetry, coding agents, and the application itself are valuable, but they are not independent proof that an important result still works in the live system.
+Technical search readiness describes what could be observed. Actual search visibility requires measured data. Flags are evidence-backed issues, Opportunities are potential improvements, and Incidents are important observed monitoring failures or regressions. Keep incomplete coverage and unknowns visible. The underlying independent monitor continues to support the same Site and execution contracts.
 
-A deployment can succeed while Checkout breaks. An agent can finish a task while it changes the wrong object. A test can pass against a fixture while a real browser cannot complete Signup. The actor that made a change should not be the only actor that judges it.
-
-Customers do not primarily need another testing dashboard. They need clear answers:
-
-1. What matters?
-2. Is it working now?
-3. What went wrong?
-4. What evidence proves that?
-5. What needs to change?
-6. Did the fix restore the outcome?
-
-## The product
-
-FixFlags independently watches the important outcomes a live product must deliver.
-
-```text
-Signup          Clear
-Login           Clear
-Checkout        Flag
-Publish         Clear
-Password reset  Couldn’t verify
-```
-
-Under those answers, FixFlags may use deterministic checks, real browsers, HTTP/API verification, integration signals, device runs, or later agent/MCP evaluators. These are execution mechanisms and evidence sources. They are not competing top-level products.
-
-The core loop is:
-
-# Monitor → Flag → Fix → Monitor
-
-Monitor includes the initial analysis, configured scheduled checks, and fresh verification after a fix. Verification is the evidence requirement for recovery, not a separate fourth step. After publishing, the customer can select Check now to return to Monitor without changing the saved schedule.
-
-The monitoring architecture supports a human opening the app, a coding agent asking through MCP, deployment and integration triggers, and its own schedule. Public claims remain bounded by the implemented adapters and configured coverage.
+The public loop is **Check → Flag → Fix → Verify**. Watch repeats relevant checks on a schedule. [Current implementation](../PRODUCT.md) · [Execution and evidence](../docs/product/next-evolution.md)
 
 ## The independent boundary
 

@@ -110,8 +110,8 @@ export const AI_BUILDERS_PAGE = {
   tool: {
     back: 'All AI tools',
     label: (name: string) => `FixFlags for ${name}`,
-    title: (name: string) => `${name} built it. ${PRODUCT_STORY.headline[1]}`,
-    titleLines: (name: string) => [`${name} built it.`, PRODUCT_STORY.headline[1]] as const,
+    title: (name: string) => `${name} built it. We make sure it works.`,
+    titleLines: (name: string) => [`${name} built it.`, 'We make sure it works.'] as const,
     stepsTitle: 'How it works',
     steps: (tool: AiBuilderTool) => [
       { title: 'Check your live site', body: 'Paste your published URL into FixFlags. Nothing to install. Free account, free during open beta.' },

@@ -26,9 +26,9 @@ import { POST as receiveDelivery } from '@/app/api/webhooks/resend/delivery/rout
 
 const now = new Date('2026-10-12T12:00:00Z')
 const db = () => fixture.db!
-async function receiptFixture(kind = 'DOWN', label = 'alerts') {
+async function receiptFixture(kind = 'DOWN', label = 'alerts', targetUrl = 'https://example.com/') {
   const user = await db().user.create({ data: { email: label + '@uptime-test.example', emailVerified: true, role: 'admin', preferredTools: [] } })
-  const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com', url: 'https://example.com/', watchInterval: 'WEEKLY', watchNextRunAt: new Date(now.getTime() + 86400_000) } })
+  const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com', url: targetUrl, watchInterval: 'WEEKLY', watchNextRunAt: new Date(now.getTime() + 86400_000) } })
   const monitor = await db().uptimeMonitor.create({ data: { projectId: project.id, targetUrl: project.url, nextProbeAt: now } })
   const incident = await db().uptimeIncident.create({ data: { monitorId: monitor.id, version: 1, targetUrl: project.url, startedAt: now, confirmedAt: now,
     recoveredAt: kind === 'RECOVERED' ? now : null, reason: 'response_error' } })
@@ -46,6 +46,22 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
     try { await fixture.db?.user.deleteMany({ where: { email: { endsWith: '@uptime-test.example' } } }) }
     finally { await fixture.db?.$disconnect() }
   })
+  it.each(['DOWN', 'RECOVERED'])('freezes page-specific %s evidence in the delivery payload', async kind => {
+    const target = 'https://example.com/pricing'
+    const { incident, receipt } = await receiptFixture(kind, 'page-response', target)
+    await db().uptimeIncident.update({ where: { id: incident.id }, data: {
+      failureStatusCode: 404, recoveryStatusCode: kind === 'RECOVERED' ? 200 : null,
+    } })
+    await deliverUptimeNotifications(now, 1, receipt.id)
+    const delivery = await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })
+    expect(delivery).toMatchObject({ status: 'SENT', deliveryPayload: { text: expect.stringContaining(target) } })
+    const text = fixture.send.mock.calls[0][0].text
+    expect(text).toContain('HTTP 404')
+    if (kind === 'DOWN') expect(text).toContain('Restore the page')
+    else expect(text).toContain('HTTP 200')
+    expect(delivery.deliveryPayload).toMatchObject({ text })
+  })
+
   it('retains the current incident without sending to an unverified recipient and resumes after verification', async () => {
     const { user, monitor, incident, receipt } = await receiptFixture()
     await db().user.update({ where: { id: user.id }, data: { emailVerified: false } })
@@ -84,7 +100,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
       await deliverUptimeNotifications(expired, 1, receipt.id)
       expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'FAILED' })
       if (moved) {
-        await updateOwnedSiteIdentity({ projectId: project.id, userId: user.id }, { origin: 'http://example.com:8080' })
+        await updateOwnedSiteIdentity({ projectId: project.id, userId: user.id }, { url: 'http://example.com:8080' })
         expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'SKIPPED' })
         const newOwner = await db().user.create({ data: { email: 'new-owner@uptime-test.example', emailVerified: true } })
         await db().project.update({ where: { id: project.id }, data: { userId: newOwner.id } })
@@ -151,7 +167,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
     const delivery = deliverUptimeNotifications(now, 1, receipt.id)
     try {
       await vi.waitFor(() => expect(fixture.send).toHaveBeenCalledOnce())
-      await updateOwnedSiteIdentity({ projectId: project.id, userId: user.id }, { origin: 'http://example.com:8080' })
+      await updateOwnedSiteIdentity({ projectId: project.id, userId: user.id }, { url: 'http://example.com:8080' })
       expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: prior.notifications[0].id } })).toMatchObject({
         status: 'SKIPPED', attempts: 2, deliveryPayload: { version: 1 },
       })
@@ -742,7 +758,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
       data: { nextAttemptAt: recoveredAt } })
     await deliverUptimeNotifications(recoveredAt)
     expect(fixture.send).toHaveBeenCalledTimes(1)
-    expect(fixture.send.mock.calls[0][0].subject).toBe('example.com is responding again')
+    expect(fixture.send.mock.calls[0][0].subject).toBe('Page responding again on example.com')
     expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'SKIPPED',
       attempts: before.attempts, deliveryPayload: before.deliveryPayload, sentAt: null, providerId: null })
     expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: recovery.id } })).toMatchObject({ status: 'SENT' })
@@ -814,7 +830,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
     const down = await db().uptimeNotification.create({ data: { incidentId: recurrence.id, kind: 'DOWN', nextAttemptAt: recurrenceAt } })
     await deliverUptimeNotifications(recurrenceAt)
     expect(fixture.send).toHaveBeenCalledTimes(1)
-    expect(fixture.send.mock.calls[0][0].subject).toBe('example.com is not responding')
+    expect(fixture.send.mock.calls[0][0].subject).toBe('Page unavailable on example.com')
     expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'SKIPPED', attempts: 0 })
     expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: down.id } })).toMatchObject({ status: 'SENT' })
     expect(await db().uptimeIncident.count({ where: { monitorId: monitor.id } })).toBe(2)

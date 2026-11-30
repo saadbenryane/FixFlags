@@ -1,3 +1,5 @@
+import type { PageResponseFact } from './page-response-fact'
+
 export const CHECK_OBSERVATION_REASONS = ['tracking_no_library', 'tracking_no_event', 'tracking_suppressed', 'tracking_provider_unverified'] as const
 export type CheckObservationReason = typeof CHECK_OBSERVATION_REASONS[number]
 
@@ -13,6 +15,7 @@ export type CheckAssertion = {
   eventResponseQualified?: true
   libraryResponseQualified?: true
   pageResponseQualified?: true
+  pageResponse?: PageResponseFact
   context?: string
   /** Individually measured scopes within an aggregate assertion. Missing scopes are absent. */
   measurements?: Array<{ context: string; passed: boolean; observed: string }>

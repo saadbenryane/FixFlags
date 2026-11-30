@@ -27,6 +27,7 @@ interface TriageStepInput {
   mobileBase64: string | null
   observationScope?: CaptureObservationScope
   completeness?: 'FULL' | 'PARTIAL'
+  coverageGaps?: readonly string[]
 }
 
 /** Run the phase-1 triage LLM for one page (cheap teaser pass). */
@@ -68,7 +69,12 @@ export async function runTriageStep(
     // Claude 4.6+ canonical IDs are themselves pinned, including dateless IDs.
     // https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
     || config.provider === 'anthropic' && /^claude-(?:sonnet|opus|haiku)-(?:[5-9](?:-\d+)?|4-(?:[6-9]|[1-9]\d+))$/.test(config.model))
-  const eligible = pinned && input.completeness === 'FULL' && input.metadata.renderedCopy?.complete === true && input.observationScope
+  // A page can have complete rendered copy while another collector failed.
+  // Reuse a grounded interpretation only within the same recorded coverage.
+  const coverageGaps = input.completeness === 'PARTIAL' && input.coverageGaps?.length
+    ? [...new Set(input.coverageGaps)].sort() : undefined
+  const comparableCoverage = input.completeness === 'FULL' || (coverageGaps?.length && !coverageGaps.includes('unknown'))
+  const eligible = pinned && comparableCoverage && input.metadata.renderedCopy?.complete === true && input.observationScope
     && input.metadata.renderedCopy.pageUrl === input.observationScope.finalUrl
     && captureObservationKey(input.observationScope) !== 'unknown'
   const context = eligible ? { ...buildTriageContext(input.url, renderedContentMetadata(input.metadata), input.desktop,
@@ -76,7 +82,7 @@ export async function runTriageStep(
   const result = context ? await exactTriageInterpretation({ auditId: ctx.auditId, deadline: ctx.deadline,
     input: () => ({ policy: 'triage-grounding-v2:exact-v2',
       requests: triageInterpretationRequestDigests(context, input.desktopBase64, input.mobileBase64, configurations),
-      language: input.metadata.lang, observationScope: input.observationScope, completeness: input.completeness,
+      language: input.metadata.lang, observationScope: input.observationScope, completeness: input.completeness, coverageGaps,
       profilePolicy: { desktop: captureProfileKey(DESKTOP_CAPTURE_PROFILE), mobile: captureProfileKey(MOBILE_CAPTURE_PROFILE) } }),
     evaluate, readEligible: value => reusableTriageInterpretation(value as TriageResult, configurations)
       ? revalidateTriageInterpretation(value, context, input.flags) : null,

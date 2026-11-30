@@ -52,7 +52,7 @@ run('account summaries with retained analysis history', () => {
     const offline = siteSummariesSchema.parse(await loadSiteSummaries(userId))
     expect(offline[0].id).toBe(projectId)
     expect(offline[0].presentation.flags.count).toBe(1)
-    expect(customerAttention(offline[0].presentation)).toEqual({ text: 'Offline', tone: 'attention' })
+    expect(customerAttention(offline[0].presentation)).toEqual({ text: 'Watched page unavailable', tone: 'attention' })
     await prisma.uptimeMonitor.update({ where: { id: monitor.id }, data: { lastCheckedAt: new Date(now.getTime() - 3600_000) } })
     const uncertain = siteSummariesSchema.parse(await loadSiteSummaries(userId))
     expect(uncertain[0].id).toBe(projectId)

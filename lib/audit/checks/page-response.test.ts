@@ -23,6 +23,7 @@ describe('public page response assessment', () => {
       headers: { location: pageUrl }, redirects: [pageUrl] })
     const flag = assessPageResponse(pageUrl, looping).flags[0]
     expect(flag).toMatchObject({ checkId: 'page-redirect-loop' })
+    expect(receipt(pageUrl, looping).assertions[0].pageResponse).toEqual({ kind: 'redirect_loop' })
     expect(scopedAssertionForTarget({ checkId: flag.checkId, flag, receipt: receipt(pageUrl, looping) })?.assertion.passed).toBe(false)
     expect(scopedAssertionForTarget({ checkId: flag.checkId, flag, receipt: receipt(pageUrl, document()) })?.assertion.passed).toBe(true)
     for (const response of [document({ ...looping, reason: 'redirect_limit' }), document({ ...looping, redirects: [] }),
@@ -36,17 +37,20 @@ describe('public page response assessment', () => {
     expect(checked).toMatchObject({ complete: true, assertions: [{ complete: true, passed: false }] })
     expect(checked.flags).toMatchObject([{ checkId: 'page-http-error', pageUrl, severity: 'CRITICAL', confidence: 1 }])
     expect(checked.flags[0].evidence).toContain(`HTTP ${status}`)
+    expect(receipt(pageUrl, document({ status })).assertions[0].pageResponse).toEqual({ kind: 'http_error', status })
   })
   it.each([200, 204])('records a successful HTTP %s as transport proof only', status => {
     const checked = assessPageResponse(pageUrl, document({ status }))
     expect(checked).toMatchObject({ flags: [], complete: true, assertions: [{ passed: true, complete: true }] })
     expect(checked.limitation).toContain('full page content')
+    expect(receipt(pageUrl, document({ status })).assertions[0].pageResponse).toEqual({ kind: 'success', status })
   })
   it('keeps an explicit HTTP 200 missing page comparable to an earlier HTTP error', () => {
     const flag = assessPageResponse(pageUrl, document({ status: 503 })).flags[0]
     const response = document({ body: '<title>404: Page Not Found</title><h1>Page not found</h1>' })
     const checked = assessPageResponse(pageUrl, response)
     expect(checked.flags).toMatchObject([{ checkId: 'page-http-error', evidence: expect.stringContaining('HTTP 200') }])
+    expect(receipt(pageUrl, response).assertions[0].pageResponse).toEqual({ kind: 'missing_page' })
     expect(scopedAssertionForTarget({ checkId: flag.checkId, flag, receipt: receipt(pageUrl, response) })?.assertion)
       .toMatchObject({ passed: false, complete: true })
   })
@@ -90,6 +94,7 @@ describe('public page response assessment', () => {
   it.each([null, 301, 400, 401, 403, 407, 429, 511])('retains HTTP %s as unknown without inventing an outage or recovery', status => {
     expect(assessPageResponse(pageUrl, document({ status }))).toMatchObject({
       flags: [], complete: false, assertions: [{ passed: false, complete: false }] })
+    expect(receipt(pageUrl, document({ status })).assertions[0].pageResponse).toBeUndefined()
   })
   it.each([200, 503])('refuses an HTTP %s bot challenge as failure or positive proof', status => {
     expect(assessPageResponse(pageUrl, document({ status,

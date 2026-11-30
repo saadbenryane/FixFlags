@@ -32,7 +32,9 @@ describe('owner account-check preferences', () => {
     expect((await PATCH(request({ accountChecksEnabled: true }), context)).status).toBe(401)
     db.access.mockResolvedValueOnce({ ok: true, decision: { role: 'provisional_session', site: { projectId: 'project' } } })
     expect((await PATCH(request({ accountChecksEnabled: true }), context)).status).toBe(403)
-    for (const body of [{}, { accountChecksEnabled: 'yes' }, { accountChecksEnabled: true, projectId: 'other' }])
+    for (const body of [{}, { accountChecksEnabled: 'yes' }, { accountChecksEnabled: true, projectId: 'other' },
+      { checkAddress: 'https://example.com/booking?key=private' }, { checkAddress: 'https://example.com/#booking' },
+      { checkAddress: 'https://name:password@example.com/booking' }, { checkAddress: 'http://127.0.0.1/booking' }])
       expect((await PATCH(request(body), context)).status).toBe(400)
     expect(db.update).not.toHaveBeenCalled()
   })

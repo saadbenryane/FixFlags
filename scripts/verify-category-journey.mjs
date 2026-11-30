@@ -12,7 +12,15 @@ config({ path: '.env.local', quiet: true })
 const databaseSource = new URL(process.env.DATABASE_URL ?? '')
 if (!['localhost', '127.0.0.1'].includes(databaseSource.hostname)) throw new Error('Local PostgreSQL required')
 const journeySuite = process.argv[2] ?? 'e2e/category-recheck.spec.ts'
-if (!['e2e/category-recheck.spec.ts', 'e2e/customer-reliability.spec.ts', 'e2e/public-journeys.spec.ts', 'e2e/anonymous-claim.spec.ts', 'e2e/settings-drafts.spec.ts'].includes(journeySuite)) throw new Error('Choose a supported local customer journey')
+const supportedJourneys = [
+  'e2e/category-recheck.spec.ts',
+  'e2e/customer-reliability.spec.ts',
+  'e2e/public-journeys.spec.ts',
+  'e2e/anonymous-preview.spec.ts',
+  'e2e/anonymous-claim.spec.ts',
+  'e2e/settings-drafts.spec.ts',
+]
+if (!supportedJourneys.includes(journeySuite)) throw new Error('Choose a supported local customer journey')
 const allPublic = process.argv.includes('--all-public')
 if (allPublic && journeySuite !== 'e2e/public-journeys.spec.ts') throw new Error('--all-public requires the public journey suite')
 const root = process.cwd()

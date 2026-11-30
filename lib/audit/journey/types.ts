@@ -6,6 +6,9 @@ export type JourneyType =
   | 'contact-support'
   | 'multi-step-funnel'
 
+export const PRIORITIZABLE_JOURNEYS = ['pricing-evaluation', 'signup', 'contact-support'] as const
+export type JourneyPriority = (typeof PRIORITIZABLE_JOURNEYS)[number]
+
 export interface JourneyFindingDraft {
   verificationRule?: string
   evidenceTargets?: import('../evidence-targets').EvidenceTarget[]

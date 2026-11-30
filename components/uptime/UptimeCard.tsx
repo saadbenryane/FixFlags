@@ -6,7 +6,7 @@ import { Activity, ArrowRight, ChevronDown, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ResponsiveDepth } from '@/components/sites/ResponsiveDepth'
-import { UPTIME_COPY as C } from '@/lib/marketing/copy/uptime'
+import { UPTIME_COPY as C, uptimeFailureAction, uptimeFailureDetail } from '@/lib/marketing/copy/uptime'
 import { useUptimeHistory } from '@/hooks/useUptimeHistory'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { currentUptimeState, type UptimeHistory, type UptimeSegment, type UptimeSummary } from '@/lib/uptime/domain'
@@ -61,6 +61,7 @@ export function UptimeCard({ siteId, summary, summaryReadAt, verification, histo
   const data = validHistory ?? (window === '24h' ? summary : null)
   const detailStatus = ordered ? current : data ?? summary
   const detailState = historySource ? data?.state ?? state : stateAt(detailStatus, now)
+  const targetUrl = detailStatus?.targetUrl
   const summaryRevision = statusRevision(summary)
   const historyRevision = statusRevision(latest)
   const requestedStatus = useRef<string | null>(null)
@@ -105,13 +106,15 @@ export function UptimeCard({ siteId, summary, summaryReadAt, verification, histo
         <span className={styles.state}>{state === 'checking' ? <Loader2 size={13} className="text-brand motion-safe:animate-spin" aria-hidden /> : <i data-state={state} aria-hidden />}{C.states[state]}{current?.lastCheckedAt ? <time className={styles.checkedAt} dateTime={current.lastCheckedAt} title={formatEvidenceTimestamp(current.lastCheckedAt) ?? undefined}>{C.checked} {now === null ? formatEvidenceTimestamp(current.lastCheckedAt) : boardCardFreshnessText(current.lastCheckedAt, now)?.toLowerCase()}</time> : null}<ArrowRight size={16} aria-hidden /></span>
       </InteractiveButton>
       {summary?.segments ? <PeriodStrip segments={summary.segments} /> : null}
-      <div className={styles.meta}>{current && !current.enabled ? <span>{C.paused}</span> : null}{!current?.lastCheckedAt ? <span>{C.firstCheck}</span> : null}</div>
+      {!current || !current.enabled || !current.lastCheckedAt ? <div className={styles.meta}>
+        {!current ? C.statusUnavailable : !current.enabled ? C.paused : C.firstCheck}
+      </div> : null}
       {current && current.openIncidentCount > 0 ? <p className={styles.incidentCount}>{C.openIncidents(current.openIncidentCount)}</p> : null}
       {state === 'offline' ? <p className={styles.nextStep}>{C.offlineNext}</p> : null}
     </article>
     <ResponsiveDepth header={<DialogTitle>{C.details}</DialogTitle>} open={open} onOpenChange={setOpen} onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }} className="max-w-3xl">
       <DialogDescription className="sr-only">{C.description}</DialogDescription>
-      <div className={styles.overviewStatus}><a href={data?.targetUrl ?? summary?.targetUrl} target="_blank" rel="noopener noreferrer">{data?.targetUrl ?? summary?.targetUrl}</a><span data-state={detailState}><i aria-hidden />{C.states[detailState]}</span></div>
+      <div className={styles.overviewStatus}>{targetUrl ? <a href={targetUrl} target="_blank" rel="noopener noreferrer">{targetUrl}</a> : null}<span data-state={detailState}><i aria-hidden />{C.states[detailState]}</span></div>
       <div className={styles.windows}>{(['24h', '7d', '30d'] as const).map(value => <Button key={value} variant={window === value ? 'secondary' : 'ghost'} size="sm" aria-pressed={window === value} onClick={() => setWindow(value)}>{C.periods[value]}</Button>)}</div>
       {data?.segments ? <PeriodStrip segments={data.segments} /> : null}
       {loading ? <p role="status" className="text-sm text-muted-foreground">{C.loading}</p> : null}
@@ -124,7 +127,9 @@ export function UptimeCard({ siteId, summary, summaryReadAt, verification, histo
             <dl className={styles.incidentTimes}><div><dt>{C.confirmed}</dt><dd><time dateTime={incident.confirmedAt}>{formatEvidenceTimestamp(incident.confirmedAt)}</time></dd></div>
               {incident.recoveredAt ? <div><dt>{C.recovered}</dt><dd><time dateTime={incident.recoveredAt}>{formatEvidenceTimestamp(incident.recoveredAt)}</time></dd></div> : null}</dl>
             <details className={styles.probeDetails}><summary>{C.probeDetails}</summary><p>{incident.targetUrl}</p>
-              <p>{incident.failureOrigin ? C.reasonAt(C.reasons[incident.reason as keyof typeof C.reasons] ?? C.states.unknown, incident.failureOrigin) : C.reasons[incident.reason as keyof typeof C.reasons] ?? C.states.unknown}</p>
+              <p>{uptimeFailureDetail(incident) ?? C.states.unknown}</p>
+              {incident.recoveredAt && incident.recoveryStatusCode != null ? <p>{C.recoveryEvidence(incident.recoveryStatusCode)}</p> : null}
+              {!incident.recoveredAt && !incident.supersededAt ? <p>{uptimeFailureAction(incident)}</p> : null}
             </details>
           </li>)}</ul> : <p className="text-sm text-muted-foreground">{C.noIncidents}</p>}
         </section>

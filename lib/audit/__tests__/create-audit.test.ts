@@ -502,7 +502,7 @@ describe('createAndEnqueueAudit', () => {
       parentId: null,
       siteId: 'project-1',
     })
-    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startsWithCheck: true })
+    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startingCheckUrl: AUDIT_URL })
     expect(prismaMock.audit.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: 'user-1',
@@ -662,6 +662,7 @@ describe('createAndEnqueueAudit', () => {
   it('admits a fresh linked anonymous retry, retains privacy and identity, and never reuses the failed parent', async () => {
     prismaMock.audit.findUnique.mockResolvedValue({ id: 'parent-1', userId: null, status: 'FAILED', reviewDepth: 1, isPublic: false })
     prismaMock.provisionalSite.findUnique.mockResolvedValue({ primaryAuditId: 'parent-1' })
+    prismaMock.audit.findFirst.mockResolvedValueOnce({ id: 'parent-1' }).mockResolvedValueOnce(null)
     ensureSiteForAudit.mockResolvedValue({ siteId: 'p_existing', kind: 'provisional', projectId: null, userId: null })
     await createAndEnqueueAudit({ admission: { kind: 'retry', parentId: 'parent-1' },
     url: AUDIT_URL,
@@ -669,11 +670,13 @@ describe('createAndEnqueueAudit', () => {
     auditMode: 'SINGLE' })
     expect(prismaMock.audit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       parentId: 'parent-1', isPublic: false, skipUsageCount: true, auditMode: 'SINGLE', reviewDepth: 1,
+      executionSpec: expect.objectContaining({ publicPreviewRetry: 'v1' }),
     }) }))
-    expect(prismaMock.audit.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.audit.findFirst).toHaveBeenCalledTimes(2)
     expect(ensureSiteForAudit).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: 'original-private-visitor' }), prismaMock)
     expect(trackAnonymousAuditId).toHaveBeenCalledWith('audit-1')
     expect(checkAnonymousAuditAllowed).not.toHaveBeenCalled()
+    expect(enforceAnonymousIpSoftCeiling).not.toHaveBeenCalled()
   })
 
   it('does not permit a failed parent on an ordinary recheck', async () => {
@@ -730,7 +733,7 @@ describe('createAndEnqueueAudit', () => {
     url: AUDIT_URL,
     userId: 'user-1' })
 
-    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startsWithCheck: true })
+    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startingCheckUrl: AUDIT_URL })
     expect(prismaMock.audit.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId: 'user-1',

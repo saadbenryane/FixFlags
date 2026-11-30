@@ -197,17 +197,17 @@ async function signalRetentionTick(): Promise<void> {
 }
 
 /** Daily bounded retention of finished run data. It reports database size
- * against the volume cap so storage pressure is visible before Postgres stops. */
+ * as a share of the configured volume cap. The provider owns filesystem telemetry. */
 export async function runDataRetentionTick(): Promise<void> {
   if (!(await tryAcquireLock('run-data-retention', RUN_DATA_RETENTION_LOCK_TTL_MS))) return
   try {
     await withSchedulerLease('run-data-retention-active', async signal => {
       if (signal.aborted) return
       const result = await runDataRetention({ signal })
-      const pressure = storagePressure(result.storageRatio)
-      const summary = { ...result, storagePercent: Math.round(result.storageRatio * 1000) / 10, pressure }
-      if (pressure === 'urgent') logger.error('Run data retention completed with urgent database storage pressure', summary)
-      else if (pressure === 'warning') logger.warn('Run data retention completed with database storage warning', summary)
+      const databasePressure = storagePressure(result.databaseToVolumeCapRatio)
+      const summary = { ...result, databaseToVolumeCapPercent: Math.round(result.databaseToVolumeCapRatio * 1000) / 10, databasePressure }
+      if (databasePressure === 'urgent') logger.error('Run data retention completed with urgent database storage pressure', summary)
+      else if (databasePressure === 'warning') logger.warn('Run data retention completed with database storage warning', summary)
       else logger.info('Run data retention completed', summary)
     }, 120_000)
   } catch (error) { logger.error('Run data retention failed', error instanceof Error ? error : new Error(String(error))) }

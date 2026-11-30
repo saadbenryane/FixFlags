@@ -64,7 +64,7 @@ export const SEO = {
   },
   brokenLinks: {
     title: 'Free broken link checker | FixFlags',
-    description: 'Paste a URL to find links on the page that return errors or don’t respond. Free, no signup. Then run a full check of your website.',
+    description: 'Paste a URL to check links on the page for missing destinations and server errors. See which links couldn’t be confirmed. Free, no signup.',
   },
   placeholderDetector: {
     title: 'Placeholder Copy Detector – FixFlags',

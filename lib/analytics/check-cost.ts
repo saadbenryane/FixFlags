@@ -1,15 +1,18 @@
 import { prisma } from '@/lib/db'
 
 /**
- * Configured estimates for terminal runs started within the window.
+ * Configured estimates for terminal runs created within the window.
  * Unknown and legacy costs stay unpriced.
  */
 export type CostDistribution = { count: number; missing: number; medianUsd: number | null; p90Usd: number | null; totalUsd: number }
-export type CheckCostSummary = { anonymousFirstCheck: CostDistribution; ownedCheck: CostDistribution; perActiveSite: CostDistribution; windowDays: number }
+type CheckCostCohort = 'anonymousFirstCheck' | 'watchSiteCheck' | 'watchOutcomeCheck' | 'watchOtherCheck' | 'otherCheck'
+type BrowserCapacityDistribution = { medianMs: number | null; measured: number }
+type CheckDistribution = CostDistribution & { browser: BrowserCapacityDistribution }
+export type CheckCostSummary = Record<CheckCostCohort | 'perActiveSite', CheckDistribution> & { windowDays: number }
 
 const MAX_COST_RUNS = 20_000
 
-type CostRow = { userId: string | null; parentId: string | null; projectId: string | null; costUsd: number | null }
+type CostRow = { owned: boolean; projectId: string | null; cohort: CheckCostCohort; costUsd: number | null; browserCapacityMs: number | null }
 
 function percentile(sorted: number[], ratio: number) {
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))] : null
@@ -27,35 +30,59 @@ export function distribution(values: readonly (number | null)[]): CostDistributi
 }
 
 export function summarizeCheckCosts(rows: readonly CostRow[], windowDays: number): CheckCostSummary {
-  const anonymous = rows.filter(row => row.userId === null && row.parentId === null)
-  const owned = rows.filter(row => row.userId !== null)
-  const perSite = new Map<string, number | null>()
-  for (const row of owned) {
-    if (!row.projectId) continue
-    const current = perSite.get(row.projectId)
-    // A Site with any unmeasured run has an unknown total.
-    perSite.set(row.projectId, current === null || row.costUsd === null ? null : (current ?? 0) + row.costUsd)
+  const cohorts: Record<CheckCostCohort, Array<Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>> = {
+    anonymousFirstCheck: [], watchSiteCheck: [], watchOutcomeCheck: [], watchOtherCheck: [], otherCheck: [],
+  }
+  const perSite = new Map<string, Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>()
+  for (const row of rows) {
+    cohorts[row.cohort].push(row)
+    if (!row.owned || !row.projectId) continue
+    const current = perSite.get(row.projectId) ?? { costUsd: 0, browserCapacityMs: 0 }
+    // A Site with any unmeasured run has an unknown total for that dimension.
+    perSite.set(row.projectId, {
+      costUsd: current.costUsd === null || row.costUsd === null ? null : current.costUsd + row.costUsd,
+      browserCapacityMs: current.browserCapacityMs === null || row.browserCapacityMs === null ? null : current.browserCapacityMs + row.browserCapacityMs,
+    })
+  }
+  const summary = (cohort: ReadonlyArray<Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>): CheckDistribution => {
+    const browser = cohort.flatMap(row => row.browserCapacityMs === null ? [] : [row.browserCapacityMs]).toSorted((a, b) => a - b)
+    return { ...distribution(cohort.map(row => row.costUsd)), browser: { medianMs: percentile(browser, 0.5), measured: browser.length } }
   }
   return {
-    anonymousFirstCheck: distribution(anonymous.map(row => row.costUsd)),
-    ownedCheck: distribution(owned.map(row => row.costUsd)),
-    perActiveSite: distribution([...perSite.values()]),
+    anonymousFirstCheck: summary(cohorts.anonymousFirstCheck),
+    watchSiteCheck: summary(cohorts.watchSiteCheck),
+    watchOutcomeCheck: summary(cohorts.watchOutcomeCheck),
+    watchOtherCheck: summary(cohorts.watchOtherCheck),
+    otherCheck: summary(cohorts.otherCheck),
+    perActiveSite: summary([...perSite.values()]),
     windowDays,
   }
 }
 
 export async function loadCheckCostSummary(since: Date, windowDays: number): Promise<CheckCostSummary | null> {
-  const audits = await prisma.audit.findMany({
-    where: { createdAt: { gte: since }, status: { in: ['COMPLETED', 'FAILED'] } },
-    select: { userId: true, parentId: true, projectId: true, runCost: { select: { estimatedCostUsd: true, pricingBasis: true } } },
-    take: MAX_COST_RUNS + 1,
-  })
-  if (audits.length > MAX_COST_RUNS) return null
-
-  return summarizeCheckCosts(audits.map(audit => ({
-    userId: audit.userId, parentId: audit.parentId, projectId: audit.projectId,
-    costUsd: audit.runCost?.pricingBasis === 'CONFIGURED_ESTIMATE' && audit.runCost.estimatedCostUsd !== null
-      ? Number(audit.runCost.estimatedCostUsd)
-      : null,
-  })), windowDays)
+  // Attribute each physical execution once. A Watch key may attach a duty to
+  // an execution already requested elsewhere without starting a second check.
+  const rows = await prisma.$queryRaw<CostRow[]>`
+    WITH cohort AS MATERIALIZED (
+      SELECT id, "userId", "parentId", "projectId", "recheckTrigger", "auditMode", "executionSpec"->>'scope' AS scope
+      FROM audits WHERE "createdAt" >= ${since} AND status IN ('COMPLETED', 'FAILED')
+      LIMIT ${MAX_COST_RUNS + 1}
+    )
+    SELECT a."userId" IS NOT NULL AS owned, a."projectId",
+      CASE WHEN EXISTS (
+          SELECT 1 FROM run_requests r WHERE r."auditId" = a.id AND r."projectId" = a."projectId" AND r.source = 'WATCH'
+        ) OR (a."recheckTrigger" = 'WATCH' AND a."projectId" IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM run_requests r WHERE r."auditId" = a.id AND r."projectId" = a."projectId"
+        )) THEN CASE a.scope WHEN 'SITE' THEN 'watchSiteCheck' WHEN 'OUTCOMES' THEN 'watchOutcomeCheck' ELSE 'watchOtherCheck' END
+        WHEN a."parentId" IS NULL AND a."auditMode" = 'SINGLE' AND (a."userId" IS NULL OR EXISTS (
+          SELECT 1 FROM provisional_sites p WHERE p."primaryAuditId" = a.id AND p."claimedProjectId" = a."projectId"
+        )) THEN 'anonymousFirstCheck'
+        ELSE 'otherCheck'
+      END AS cohort,
+      CASE WHEN cost."browserCapacityComplete" THEN cost."browserCapacityMs" END AS "browserCapacityMs",
+      CASE WHEN cost."pricingBasis" = 'CONFIGURED_ESTIMATE' AND cost."browserCapacityComplete" AND cost."browserCapacityMs" IS NOT NULL
+        THEN cost."estimatedCostUsd"::double precision END AS "costUsd"
+    FROM cohort a LEFT JOIN audit_run_costs cost ON cost."auditId" = a.id
+  `
+  return rows.length > MAX_COST_RUNS ? null : summarizeCheckCosts(rows, windowDays)
 }

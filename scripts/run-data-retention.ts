@@ -9,7 +9,7 @@ import { runDataRetention, storagePressure } from '@/lib/audit/run-data-retentio
 async function main() {
   const startedAt = Date.now()
   const result = await runDataRetention()
-  console.log(JSON.stringify({ ...result, pressure: storagePressure(result.storageRatio), elapsedMs: Date.now() - startedAt }))
+  console.log(JSON.stringify({ ...result, databasePressure: storagePressure(result.databaseToVolumeCapRatio), elapsedMs: Date.now() - startedAt }))
 }
 
 main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1 })

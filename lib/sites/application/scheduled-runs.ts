@@ -6,7 +6,7 @@ import { requestSiteRun } from './run-requests'
 import { SiteRunRefusal } from './run-refusal'
 import { commitScheduledRun, settleIdleScheduledCare } from './scheduled-completion'
 import { readExecutionSpec } from '../domain/execution-spec'
-import { loadFreshScheduledBroadSource, scheduledOutcomesWhere } from './scheduled-scope'
+import { loadFreshScheduledBroadSource, pendingScheduledBroadRetry, scheduledOutcomesWhere } from './scheduled-scope'
 import { loadRunRequestByKey } from './run-request-keys'
 import { watchRunTargetsSite, watchTargetHash } from './scheduled-observation'
 import { staleScheduledClaim } from './scheduled-admission'
@@ -32,7 +32,8 @@ export async function requestScheduledSiteRun(input: {
   scheduledAt: Date; now: Date; operator?: import('@/lib/admin/domain-actor').AdminDomainActor;
   claim?: { attemptedAt: Date; leaseUntil: Date; targetRevision?: number; targetUrl?: string };
 }) {
-  const project = await prisma.project.findFirst({ where: { id: input.projectId, userId: input.userId, deletedAt: null }, select: { url: true, watchTargetRevision: true } })
+  const project = await prisma.project.findFirst({ where: { id: input.projectId, userId: input.userId, deletedAt: null },
+    select: { url: true, watchTargetRevision: true, watchBroadRetryAt: true } })
   if (!project) throw new SiteRunRefusal('Site not found', 404)
   if (input.operator) await assertAdminDomainActor(input.operator, input.userId, input.projectId)
   const revision = project.watchTargetRevision ?? 1
@@ -72,7 +73,7 @@ export async function requestScheduledSiteRun(input: {
     return commit({ runId: existing.id, auditId: existing.auditId, outcomeIds: existing.selections.map(item => item.outcomeId).sort(), reused: true })
   }
   const recentSiteCheck = await loadFreshScheduledBroadSource(prisma, { ...input, targetUrl: project.url, targetRevision: revision })
-  let scope: 'OUTCOMES' | 'SITE' = recentSiteCheck ? 'OUTCOMES' : 'SITE'
+  let scope: 'OUTCOMES' | 'SITE' = recentSiteCheck || pendingScheduledBroadRetry(project.watchBroadRetryAt, input.now) ? 'OUTCOMES' : 'SITE'
   let outcomes = scope === 'OUTCOMES' ? await prisma.siteOutcome.findMany({
     where: scheduledOutcomesWhere(input.projectId), select: { id: true }, orderBy: { id: 'asc' },
   }) : []

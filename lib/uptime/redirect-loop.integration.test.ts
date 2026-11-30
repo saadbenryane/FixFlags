@@ -38,6 +38,11 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
   const server = createServer((request, response) => {
     const path = new URL(request.url!, target)
     requestedPaths.push(path.pathname)
+    if (phase === 'missing-page') {
+      response.writeHead(path.pathname === '/pricing' ? 404 : 200, { 'content-type': 'text/html' })
+      response.end('<title>Pricing fixture</title>')
+      return
+    }
     if (phase === 'socket-close') {
       if (path.pathname === '/before-headers') request.socket.end()
       else response.writeHead(302, { location: '/before-headers?token=PRIVATE_VALUE' }).end()
@@ -118,7 +123,7 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()))
     vi.unstubAllGlobals()
   })
-  async function observe(count: number, result: string, reason: string, statusCode: number | null = result === 'ONLINE' ? 200 : 302) {
+  async function observe(count: number, result: string, reason: string, statusCode: number | null = result === 'ONLINE' ? 200 : 302, requestedTarget = target) {
     await scheduleUptimeProbes(clock, 1, projectId)
     const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId } })
     monitorId = monitor.id
@@ -132,7 +137,7 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
       expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { id: monitorId } })).toMatchObject({ leaseToken: null })
     }, { timeout: 8000, interval: 25 })
     const probe = await prisma.uptimeProbe.findFirstOrThrow({ where: { monitorId }, orderBy: [{ observedAt: 'desc' }, { attempt: 'desc' }] })
-    expect(probe).toMatchObject({ result, reason, statusCode, targetUrl: target })
+    expect(probe).toMatchObject({ result, reason, statusCode, targetUrl: requestedTarget })
     return probe
   }
   async function advance() {
@@ -153,9 +158,9 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
     instant = (await prisma.uptimeMonitor.findUniqueOrThrow({ where: { id: monitorId } })).confirmationDueAt!
     await observe(2, 'FAILED', 'redirect_loop')
     const incident = await prisma.uptimeIncident.findFirstOrThrow({ where: { monitorId } })
-    expect(incident).toMatchObject({ reason: 'redirect_loop', recoveredAt: null, failureOrigin: null })
+    expect(incident).toMatchObject({ reason: 'redirect_loop', recoveredAt: null, failureOrigin: null, failureStatusCode: 302 })
     expect(await loadUptimeSummary(uptimeReadSite({ id: projectId, userId }), clock.now())).toMatchObject({ state: 'offline', openIncidentCount: 1 })
-    expect(await answerAvailability()).toMatchObject({ reply: expect.stringContaining('offline'), uptime: true, flagIds: [] })
+    expect(await answerAvailability()).toMatchObject({ reply: expect.stringContaining('monitored page was unavailable'), uptime: true, flagIds: [] })
     phase = 'chain'; await advance(); await observe(3, 'UNKNOWN', 'redirect_unresolved')
     phase = 'cookie'; await advance(); await observe(4, 'UNKNOWN', 'redirect_unresolved')
     phase = 'sign-in'; await advance(); await observe(5, 'UNKNOWN', 'access_blocked', 200)
@@ -182,8 +187,8 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
     expect(history?.probes.find(probe => probe.id === repaired.id)).toMatchObject({ finalUrl: target + 'cookie-gate' })
     expect(JSON.stringify(history)).not.toContain(redirectToken)
     expect(await prisma.uptimeProbe.findUniqueOrThrow({ where: { id: repaired.id } })).toMatchObject({ finalUrl: legacyUrl })
-    expect(await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })).toMatchObject({ recoveredAt: instant })
-    expect((await answerAvailability('Is my website online?')).reply).toContain('found your website online')
+    expect(await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })).toMatchObject({ recoveredAt: instant, recoveryStatusCode: 200 })
+    expect((await answerAvailability('Is my website online?')).reply).toContain('monitored page responded')
     expect(await prisma.uptimeNotification.findMany({ where: { incidentId: incident.id }, orderBy: { createdAt: 'asc' } }))
       .toMatchObject([{ kind: 'DOWN', status: 'SKIPPED' }, { kind: 'RECOVERED', status: 'PENDING' }])
     phase = 'proxy-authentication'; await advance(); await observe(12, 'UNKNOWN', 'probe_unavailable', null)
@@ -195,7 +200,7 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
     await observe(15, 'FAILED', 'redirect_loop')
     expect(await prisma.uptimeIncident.count({ where: { monitorId } })).toBe(2)
     expect(await loadUptimeSummary(uptimeReadSite({ id: projectId, userId }), clock.now())).toMatchObject({ state: 'offline', openIncidentCount: 1 })
-    expect((await answerAvailability('What should I do next?')).reply).toContain('offline')
+    expect((await answerAvailability('What should I do next?')).reply).toContain('monitored page was unavailable')
     expect((await loadUptimeHistory(uptimeReadSite({ id: projectId, userId }), '24h', null, clock.now()))!.probes).toHaveLength(15)
     phase = 'repaired'; await advance(); await observe(16, 'ONLINE', 'response_received')
     phase = 'budget'; await advance()
@@ -230,4 +235,30 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
       incidents: [{ id: dnsIncident.id, targetUrl: target, reason: 'dns_failure', failureOrigin: missingOrigin, recoveredAt: null }],
     })
   }, 30_000)
+
+  it('records the confirming HTTP error and later recovery on the exact monitored page', async () => {
+    const owner = await prisma.user.create({ data: { email: randomUUID() + '@example.test' } })
+    try {
+      const page = new URL('/pricing', target).href
+      const site = await prisma.project.create({ data: { userId: owner.id, name: 'Pricing fixture', canonicalHost: 'example.com',
+        url: page, watchInterval: 'WEEKLY', watchNextRunAt: instant } })
+      projectId = site.id
+      const requestsBefore = requestedPaths.length
+      phase = 'missing-page'
+      await observe(1, 'FAILED', 'response_error', 404, page)
+      expect(await prisma.uptimeIncident.count({ where: { monitorId } })).toBe(0)
+      instant = (await prisma.uptimeMonitor.findUniqueOrThrow({ where: { id: monitorId } })).confirmationDueAt!
+      await observe(2, 'FAILED', 'response_error', 404, page)
+      const incident = await prisma.uptimeIncident.findFirstOrThrow({ where: { monitorId } })
+      expect(incident).toMatchObject({ targetUrl: page, failureStatusCode: 404, recoveryStatusCode: null })
+      phase = 'repaired'
+      await advance()
+      await observe(3, 'ONLINE', 'response_received', 200, page)
+      expect(requestedPaths.slice(requestsBefore)).toEqual(['/pricing', '/pricing', '/pricing'])
+      const history = await loadUptimeHistory(uptimeReadSite(site), '24h', null, instant)
+      expect(history).toMatchObject({ state: 'online', openIncidentCount: 0,
+        incidents: [{ id: incident.id, targetUrl: page, failureStatusCode: 404, recoveryStatusCode: 200, recoveredAt: instant.toISOString() }],
+      })
+    } finally { await prisma.user.delete({ where: { id: owner.id } }) }
+  }, 15_000)
 })

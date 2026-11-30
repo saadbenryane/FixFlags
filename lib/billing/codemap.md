@@ -18,13 +18,13 @@ Subscription management, credit tracking, audit limits, Stripe integration, cost
 - **Capabilities:** Every plan has the same web product. Plans differ by monthly usage only.
 - **Credits:** AI prescription gated by `includeAi` + available credits
 - **Stripe:** Hosted Checkout + Customer Portal + webhooks (`app/api/stripe/webhook/route.ts`)
-- **Cost tracking:** Cache-aware (`estimateLlmCostUsd` prices cache reads/writes differently)
+- **Cost tracking** preserves per-provider token and cache usage. Progressive task settlement records occupied browser capacity. The cost projection prices it with the configured rate when every collection attempt has a complete measurement.
 
 ## Integration Points
 - **Audit creation:** `lib/audit/create-audit.ts` checks limits before enqueue
 - **AI prescription:** `lib/audit/enqueue-ai-review.ts` checks credits
 - **Stripe webhook:** `app/api/stripe/webhook/route.ts` updates subscription state
-- **Cost persist:** `lib/audit/persist.ts` calls `persistAuditRunCost` with cache-aware tokens
+- **Cost persistence** uses `persistAuditRunCost` in the initial finalizer and the prescription settlement. Browser capacity comes from the task ledger. Provider usage comes from the response ledger when available.
 
 ## Invariants
 - New URLs, update reviews, and completed scheduled Watch reviews use the same Product Review allowance

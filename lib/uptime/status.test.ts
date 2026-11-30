@@ -69,7 +69,7 @@ it('keeps confirmed downtime visible during another analysis, without adding syn
     uptime: projectUptimeStatus(project, { ...monitor, state: 'offline' }, now) })
   expect(health.state).toBe('problem')
   expect(resultPresentation({ auditStatus: 'CHECKING', healthState: health.state, flagCount: 0,
-    stale: false, hasCurrentEvidence: false, uptime: health.uptime })).toEqual({ state: 'flags', label: 'Offline', source: 'uptime' })
+    stale: false, hasCurrentEvidence: false, uptime: health.uptime })).toEqual({ state: 'flags', label: 'Watched page unavailable', source: 'uptime' })
 })
 
 it('withholds Clear for an uptime gap but does not erase another problem or certify its repair', () => {

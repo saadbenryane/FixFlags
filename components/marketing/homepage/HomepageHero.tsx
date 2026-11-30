@@ -13,7 +13,6 @@ export function HomepageHero() {
   return <section className={s.hero}>
     <div className={s.atmosphere} aria-hidden="true"><span /><span /><span /></div>
     <div className={s.copy}>
-      <p className={s.eyebrow}><span aria-hidden="true" />{C.hero.eyebrow}</p>
       <h1><span>{lead}</span>{' '}<span>{follow.slice(0, -1)}<span className={s.period}>{follow.slice(-1)}</span></span></h1>
       <p className={s.description}>{C.hero.body}</p>
       <HomepageUrlEntry className={s.entry} />

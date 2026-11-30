@@ -1,0 +1,46 @@
+import { z } from 'zod'
+import { pageResponseFactSchema } from '@/lib/audit/checks/page-response-fact'
+
+export const publicPreviewChecks = {
+  'page-response': ['page-response'],
+  metadata: ['title-presence', 'description-presence', 'viewport-presence'],
+} as const
+
+const checkNames = Object.values(publicPreviewChecks).flat()
+export const PUBLIC_PREVIEW_CHECK_COUNT = checkNames.length
+const result = z.enum(['passed', 'attention'])
+const observation = z.discriminatedUnion('check', [
+  z.object({ check: z.literal('page-response'), result, pageResponse: pageResponseFactSchema.optional() }).strict().refine(
+    row => !row.pageResponse || (row.pageResponse.kind === 'success') === (row.result === 'passed'),
+  ),
+  z.object({ check: z.enum(publicPreviewChecks.metadata), result }).strict(),
+])
+export type SitePreviewObservation = z.infer<typeof observation>
+
+const gate = z.object({
+  kind: z.literal('results_gate'), siteId: z.string().min(1), host: z.string().min(1),
+  state: z.enum(['running', 'ready', 'failed', 'unavailable']), stage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+  startedAt: z.iso.datetime().nullable().optional(), lastActivityAt: z.iso.datetime().nullable().optional(), queued: z.boolean().optional(),
+  observations: z.array(observation).max(PUBLIC_PREVIEW_CHECK_COUNT).refine(rows => new Set(rows.map(row => row.check)).size === rows.length),
+  limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
+  retryAuditId: z.string().min(1).optional(),
+}).strict().refine(view => {
+  if (view.retryAuditId && view.state !== 'failed') return false
+  if (view.state === 'unavailable') return view.stage === 0 && !view.queued && view.observations.length === 0
+  if (view.state === 'ready') return view.stage === 3 && !view.queued
+  return !view.queued || view.state === 'running' && view.stage === 0 && view.observations.length === 0
+})
+
+export type SiteResultsGateView = z.infer<typeof gate>
+export type SiteResultsGateState = SiteResultsGateView['state']
+export type SiteResultsGateStage = SiteResultsGateView['stage']
+
+const previewResponse = z.discriminatedUnion('kind', [gate,
+  z.object({ kind: z.literal('site_owned'), siteId: z.string().min(1) }).strict(),
+])
+
+export function readSitePreview(payload: unknown, siteId: string) {
+  const parsed = previewResponse.safeParse(payload)
+  if (!parsed.success || parsed.data.siteId !== siteId) return null
+  return parsed.data
+}

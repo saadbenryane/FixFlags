@@ -125,13 +125,16 @@ export async function processDueProjectWatches(
           watchEveryMinutes: null,
           watchNextRunAt: null,
           watchLeaseUntil: null,
+          watchBroadRetryAt: null,
+          watchBroadFailureCount: 0,
           watchLastError: WATCH_MESSAGES.accountUnavailable,
         })
         return
       }
       if (!effective.watchIntervals.includes(interval)) {
         await writeSchedule(project.id, mutationScope,
-          { watchNextRunAt: null, watchLeaseUntil: null, watchLastError: WATCH_MESSAGES.scheduleUnavailable })
+          { watchNextRunAt: null, watchLeaseUntil: null, watchLastError: WATCH_MESSAGES.scheduleUnavailable,
+            watchBroadRetryAt: null, watchBroadFailureCount: 0 })
         return
       }
       const claimedAt = clock.now()

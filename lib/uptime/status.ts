@@ -21,6 +21,11 @@ export const uptimeStatusProjectSelect = {
   uptimeMonitor: { select: uptimeStatusMonitorSelect },
 } as const
 
+export function currentUptimeIncidents(monitor: MonitorStatus, now: Date) {
+  return monitor.incidents.filter(incident => incident.version === monitor.version &&
+    incident.targetUrl === monitor.targetUrl && incident.confirmedAt <= now)
+}
+
 export function projectUptimeStatus(project: MonitoringProject, monitor: MonitorStatus | null, now: Date): UptimeStatus {
   const target = normalizeAuditUrl(project.url)
   const targetMatches = Boolean(target.ok && monitor?.targetUrl === target.url)
@@ -28,8 +33,7 @@ export function projectUptimeStatus(project: MonitoringProject, monitor: Monitor
   const lastCheckedAt = targetMatches ? monitor?.lastCheckedAt ?? null : null
   const state = currentUptimeState({ enabled, now, lastCheckedAt,
     state: monitor?.enabled && targetMatches ? monitor.state as UptimeState : 'unknown' })
-  const incidentOpen = Boolean(enabled && monitor && targetMatches && monitor.incidents?.some(incident =>
-    incident.version === monitor.version && incident.targetUrl === monitor.targetUrl && incident.confirmedAt <= now))
+  const incidentOpen = Boolean(enabled && monitor && targetMatches && currentUptimeIncidents(monitor, now).length)
   const nextCheckAt = state === 'checking' ? monitor?.confirmationDueAt ?? monitor?.nextProbeAt : monitor?.nextProbeAt
   return { enabled, targetUrl: target.ok ? target.url : project.url, state, incidentOpen,
     lastCheckedAt: lastCheckedAt?.toISOString() ?? null,

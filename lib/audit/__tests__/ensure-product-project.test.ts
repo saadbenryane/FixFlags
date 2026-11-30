@@ -40,6 +40,7 @@ describe('ensureProductProject', () => {
     expect(assertCanCreateProduct).toHaveBeenCalledWith(prismaMock, 'user-1')
     expect(prismaMock.project.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
+        create: expect.objectContaining({ url: 'https://example.com/path' }),
         where: {
           userId_canonicalHost: { userId: 'user-1', canonicalHost: 'example.com' },
         },

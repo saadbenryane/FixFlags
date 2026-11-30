@@ -7,6 +7,7 @@ import { siteCheckResultSchema } from './check-result-contract'
 import { watchIntervalSchema } from './watch-schedule'
 import type { BoardCardFlagChip } from './board-card'
 import { sitePresentationSchema, siteCardAreaSchema as area, cardHealthSchema as health } from './presentation-contract'
+import { observedJourneyFocusSchema, observedSiteNameSchema, siteJourneyFocusSchema } from './settings-contract'
 
 const text = z.string(), nullableText = text.nullable(), count = z.number().int().nonnegative()
 const time = z.string().datetime({ offset: true }), nullableTime = time.nullable()
@@ -62,6 +63,7 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
     mobile: z.enum(['available', 'pending', 'not_recorded', 'unavailable']) }).optional(),
   uptime: uptimeSummarySchema.nullable().optional(),
   uptimeEvents: z.array(uptimeIncidentSchema).max(50).optional(),
+  recentVerifiedFix: z.object({ flagId: text.min(1), title: text.min(1), verifiedAt: time }).optional(),
   inventoryPageCount: count,
   activeRuns: z.array(z.object({ id: text, auditId: nullableText, scope: z.enum(['SITE', 'CATEGORY', 'OUTCOMES', 'DIAGNOSTIC', 'UNKNOWN']),
     targetLabel: nullableText, trigger: z.enum(['MANUAL', 'SCHEDULED', 'OTHER', 'UNKNOWN']), status: z.enum(['QUEUED', 'RUNNING', 'INTERRUPTED']),
@@ -110,6 +112,7 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
   monitoringTrend: z.array(historyEntry),
   watch: z.object({ state: z.enum(['off', 'watching', 'paused', 'delayed', 'quota']), interval: watchIntervalSchema.nullable(),
     everyMinutes: count.nullable().optional(), nextRunAt: nullableTime, lastRunAt: nullableTime, lastError: nullableText,
+    reviewRecovery: z.object({ retryAt: time, priorityCheckAt: nullableTime }).strict().optional(),
     covered: z.boolean(), label: text, alert: z.object({ state: z.enum(['none', 'delivering', 'accepted', 'delivered', 'undelivered'])
       .transform(state => state === 'delivered' ? 'accepted' as const : state),
       status: z.enum(['NOT_APPLICABLE', 'PENDING', 'SENDING', 'SENT', 'FAILED']).nullable(), attempts: count, leaseUntil: nullableTime.optional(), at: nullableTime }),
@@ -118,6 +121,10 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
     capture: z.object({ url: text.startsWith('/api/screenshots/'), viewport: text, recordedAt: nullableTime }).nullable().optional(),
   })).optional(),
   settings: z.object({ github: z.object({ configured: z.boolean(), status: z.enum(['connected', 'revoked', 'not_connected']), login: nullableText }).optional(), accountChecks: accountViewSchema.optional(), notificationLevel: z.enum(['FLAGS', 'CRITICAL_ONLY', 'OFF']).nullable(), notifyOnRecovery: z.boolean().nullable(),
+    scheduledOutcomeIds: z.array(text).optional(),
+    journeyFocus: siteJourneyFocusSchema.nullable().optional(),
+    observedJourneyFocus: observedJourneyFocusSchema.optional(),
+    observedSiteName: observedSiteNameSchema.optional(),
     shopify: z.object({ configured: z.boolean(), state: z.enum(['connected', 'unavailable', 'not_connected']), domain: nullableText }),
     searchConsole: connection, analytics: connection }),
 })

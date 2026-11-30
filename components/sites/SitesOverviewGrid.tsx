@@ -49,8 +49,9 @@ export function SitesOverviewGrid({ sites, action }: { sites: SiteSummary[]; act
             <Link href={`/sites/${site.id}` as Route} className={styles.site}>
               <SiteCaptureThumb className={styles.preview} src={site.presentation.identity.preview?.url ?? null} />
               <span className={styles.identity}>
-                <strong>{site.hostname || site.name}</strong>
+                <strong><bdi>{site.name}</bdi></strong>
                 <span className={styles.context}>
+                  {site.hostname && site.hostname !== site.name ? <span className="break-all">{site.hostname}</span> : null}
                   <span>{site.presentation.coverage.label}</span>
                   {showFreshness ? <>{site.presentation.freshness.checkedAt
                     ? <SiteEvidenceTime checkedAt={site.presentation.freshness.checkedAt} label={site.presentation.freshness.label} />

@@ -10,11 +10,42 @@ import { runAllChecks } from '../../checks'
 import { scopedAssertionForTarget } from '../../checks/verification'
 import { capturedPageLinks } from '../../checks/public-links'
 import { runAuthCheckoutChecks } from '../../checks/auth-checkout'
+import { observedSiteName } from '../../checks/site-name-observation'
 
 const page = { evaluate: async (fn: (arg: string) => unknown, arg: string) => fn(arg) } as unknown as Page
 beforeEach(() => { document.documentElement.innerHTML = '<head></head><body></body>' })
 
 describe('bounded rendered Search sections', () => {
+  it('accepts only a corroborated name from a complete public homepage capture', async () => {
+    const meta = '<meta property="og:site_name" content="Northside Bookkeeping">'
+    document.head.innerHTML = `<title>Small business services | Northside Bookkeeping</title>${meta}`
+    const rendered = await collectRenderedSearchSnapshot(page)
+    const scope = { pageUrl: PAGE, finalUrl: PAGE, profile: 'desktop-fixture', access: 'public' }
+    const snapshot = { renderedSearchSnapshot: { ...rendered, finalUrl: PAGE }, runtimeHeadScope: scope, desktopHttpStatus: 200 }
+    const observation = { name: 'Northside Bookkeeping', observedAt: rendered.collectedAt }
+    expect(observedSiteName(PAGE, snapshot)).toEqual(observation)
+    expect(observedSiteName(PAGE, { ...snapshot, desktopHttpStatus: 503 })).toBeUndefined()
+    expect(observedSiteName(PAGE, { ...snapshot, runtimeHeadScope: { ...scope, access: 'configured' } })).toBeUndefined()
+    const direct = (finalUrl: string) => observedSiteName(PAGE, { ...snapshot,
+      runtimeHeadScope: { ...scope, finalUrl }, renderedSearchSnapshot: { ...rendered, finalUrl } })
+    expect(direct('https://www.example.com/')).toEqual(observation)
+    expect(direct('https://other.example/')).toBeUndefined()
+    expect(direct('https://example.com/services')).toBeUndefined()
+    expect(direct('http://example.com/')).toBeUndefined()
+    expect(observedSiteName(PAGE, { ...snapshot, renderedSearchSnapshot: { ...snapshot.renderedSearchSnapshot,
+      sections: { ...rendered.sections, metadata: { ...rendered.sections.metadata, complete: false } },
+    } })).toBeUndefined()
+
+    for (const html of [
+      `<title>Northside Bookkeeping quotes</title>${meta}`,
+      `<title>Northside Bookkeeping</title>${meta}<meta property="og:site_name" content="Different name">`,
+      '<title>Northside Bookkeeping</title>',
+    ]) {
+      document.head.innerHTML = html
+      expect(observedSiteName(PAGE, { ...snapshot, renderedSearchSnapshot: { ...(await collectRenderedSearchSnapshot(page)), finalUrl: PAGE } })).toBeUndefined()
+    }
+  })
+
   it('evaluates an exhausted native section from the complete same-capture document while preserving partial-body uncertainty', async () => {
     document.head.innerHTML = '<meta name="fixture" content="bounded">'.repeat(257) + '<title>Actual page title</title><meta name="description" content="Actual page description">'
     document.body.innerHTML = '<h1>Actual page title</h1>'

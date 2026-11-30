@@ -122,7 +122,7 @@ export function stripInternalAuditFields<T extends Record<string, unknown>>(
     utmCampaign,
     failureMetadata,
     pipelineEvents,
-    executionSpec, executionToken, executionGeneration, executionLeaseUntil,
+    executionSpec, executionToken, executionGeneration, executionLeaseUntil, journeyPriority,
     dispatchState, dispatchAttempts, dispatchNextAt, dispatchError, dispatchLeaseUntil,
     ...rest
   } = audit
@@ -140,6 +140,7 @@ export function stripInternalAuditFields<T extends Record<string, unknown>>(
   void utmCampaign
   void failureMetadata
   void pipelineEvents
+  void journeyPriority
   void executionSpec; void executionToken; void executionGeneration; void executionLeaseUntil
   void dispatchState; void dispatchAttempts; void dispatchNextAt; void dispatchError; void dispatchLeaseUntil
   return rest

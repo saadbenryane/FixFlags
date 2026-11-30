@@ -15,6 +15,31 @@ function historyPage(id: string, observedAt: string, nextCursor: string | null):
 }
 afterEach(() => vi.unstubAllGlobals())
 describe('recorded uptime reporting', () => {
+  it('distinguishes missing status from a new page that has no recorded checks yet', () => {
+    const view = render(<UptimeCard siteId="site-1" summary={null} />)
+    expect(screen.getByText(C.statusUnavailable)).toBeVisible()
+    expect(screen.queryByText(C.firstCheck)).not.toBeInTheDocument()
+    view.rerender(<UptimeCard siteId="site-1" summary={summary} />)
+    expect(screen.getByText(C.firstCheck)).toBeVisible()
+  })
+
+  it('identifies the failure and recovery responses for the page after probe history expires', async () => {
+    const targetUrl = 'https://example.com/pricing'
+    const at = '2026-11-03T12:00:00Z'
+    const recorded: UptimeHistory = { ...history(), targetUrl, probes: [], incidents: [{
+      id: 'recovered-page', targetUrl, startedAt: at, confirmedAt: at, reason: 'response_error',
+      failureStatusCode: 404, recoveryStatusCode: 200, recoveredAt: '2026-11-03T12:10:00Z', supersededAt: null,
+    }] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ siteId: 'site-1', ...recorded })))
+    render(<UptimeCard siteId="site-1" summary={{ ...summary, targetUrl }} />)
+    fireEvent.click(screen.getByRole('button', { name: C.details }))
+    const incident = (await screen.findByText(C.recovered, { selector: 'strong' })).closest('li')!
+    fireEvent.click(within(incident).getByText(C.probeDetails, { selector: 'summary' }))
+    expect(within(incident).getByText('HTTP 404')).toBeVisible()
+    expect(within(incident).getByText(C.recoveryEvidence(200))).toBeVisible()
+    expect(within(incident).queryByText(C.email.missingPage)).not.toBeInTheDocument()
+  })
+
   it('gives an offline Site its next step and keeps it off healthy cards', () => {
     const at = Date.parse('2026-11-03T12:06:00Z')
     const offline: UptimeSummary = { ...summary, state: 'offline', lastCheckedAt: '2026-11-03T12:05:00Z', openIncidentCount: 1 }

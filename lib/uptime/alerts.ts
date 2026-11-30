@@ -97,7 +97,9 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
             throw new Error('Recorded notification no longer matches its recipient or incident')
         } else {
           const message = uptimeNotificationEmail({ projectId: project.id, url: incident.targetUrl,
-            kind: receipt.kind as 'DOWN' | 'RECOVERED', at: receipt.kind === 'DOWN' ? incident.confirmedAt : incident.recoveredAt! })
+            kind: receipt.kind as 'DOWN' | 'RECOVERED', at: receipt.kind === 'DOWN' ? incident.confirmedAt : incident.recoveredAt!,
+            reason: incident.reason, failureOrigin: incident.failureOrigin, failureStatusCode: incident.failureStatusCode,
+            recoveryStatusCode: incident.recoveryStatusCode })
           payload = uptimeEmailSchema.parse({ version: 1, ...scope,
             firstAttemptAt: receipt.attempts === 0 ? currentTime().toISOString() : undefined,
             from: process.env.RESEND_FROM_EMAIL ?? `${BRAND.name} <${BRAND.supportEmail}>`,

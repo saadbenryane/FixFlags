@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
+import { PUBLIC_PREVIEW_AVAILABLE, PUBLIC_PREVIEW_RETRY_STARTED } from './public-preview-event'
 
 export const SITE_EVENT_VERSION = 1
 
@@ -7,6 +8,8 @@ export const SITE_LIFECYCLE_EVENTS = [
   'analyze_started',
   'first_useful_result',
   'analysis_completed',
+  PUBLIC_PREVIEW_AVAILABLE,
+  PUBLIC_PREVIEW_RETRY_STARTED,
   'flag_feedback_recorded',
   'site_claimed',
   'analysis_claimed',

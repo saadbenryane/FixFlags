@@ -6,15 +6,19 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { loadEnvConfig } from '@next/env'
 import AxeBuilder from '@axe-core/playwright'
 import { SITE_BOARD_COPY } from '../lib/marketing/copy/terminology'
-import { SITE_DASHBOARD_COPY } from '../lib/marketing/copy/site-dashboard'
 import { AUTH } from '../lib/marketing/copy/auth'
+import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
+import { BOARD_PREVIEW_COPY } from '../lib/marketing/copy/board-preview'
 import { COPIED_HANDOFF_CLIENT } from '../lib/improvements/handoff-contract'
 import { readOutcomeIncident } from '../lib/sites/domain/outcome-incident'
 import { PUBLIC_SITE_COPY } from '../lib/marketing/copy/public-site'
+import { SITE_RESULTS_GATE as PREVIEW } from '../lib/marketing/copy/site-results-gate'
+import { NOTIFICATIONS_COPY } from '../lib/marketing/copy/notifications'
 import type { SiteHomeView } from '../lib/sites/application/queries'
+import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
 import { verifyClaimSignup } from './support/verify-claim-signup'
 
-test.use({ ignoreHTTPSErrors: true })
+test.use({ ignoreHTTPSErrors: true, actionTimeout: 15_000 })
 
 test('controlled checkout Flag, native handoff, independent recovery and recurrence', async ({ page, browser, baseURL }, testInfo) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Explicit isolated local proof only')
@@ -30,7 +34,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
   }
   const db = new PrismaClient()
   const nonce = randomBytes(8).toString('hex')
-  const email = `reliability-${nonce}@example.invalid`, password = `Ff!${randomBytes(18).toString('base64url')}`
+  const email = `reliability-${nonce}@${runtime.reliabilityEmailDomain}`, password = `Ff!${randomBytes(18).toString('base64url')}`
   const output = testInfo.outputPath('observations')
   await mkdir(output, { recursive: true })
   const proof: Record<string, unknown> = { environment: 'local production web + real queue/worker/Chromium/PostgreSQL; controlled HTTP, email and S3-compatible protocol transports; not external provider or production proof' }
@@ -52,10 +56,9 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     }
 
     const target = `https://example.com${runtime.prefix}/products/trail-pack`
-    const siteOrigin = new URL(target).origin
     await control({ fixtureEnabled: true, broken: false, checkoutForm: true })
     await page.goto('/new')
-    const entryConsent = page.getByRole('button', { name: 'Only necessary', exact: true })
+    const entryConsent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
     if (await entryConsent.isVisible()) await entryConsent.click()
     await page.getByLabel('Website URL').first().fill(target)
     await page.getByRole('button', { name: PUBLIC_SITE_COPY.analyze, exact: true }).first().click()
@@ -63,31 +66,30 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     const siteId = new URL(page.url()).pathname.split('/').filter(Boolean).at(-1)!
     const getSiteHome = () => page.evaluate(async id => {
       const response = await fetch(`/api/sites/${id}`, { cache: 'no-store' })
-      return { status: response.status, body: await response.json() as SiteHomeView }
+      return { status: response.status, body: await response.json() as SiteHomeView | SiteResultsGateView }
     }, siteId)
     await expect.poll(async () => {
       const response = await getSiteHome()
-      return response.status === 200 ? response.body.audit?.status : `HTTP ${response.status}`
-    }, { timeout: 150_000, intervals: [1000] }).toBe('COMPLETED')
-    const original = (await getSiteHome()).body
-    expect(original.site.userId).toBeNull()
-    expect(original.site.url).toBe(siteOrigin)
-    const originalAuditId = original.audit?.id
+      return response.status === 200 && 'kind' in response.body ? response.body.state : `HTTP ${response.status}`
+    }, { timeout: 150_000, intervals: [1000] }).toBe('ready')
+    await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible()
+    const provisionalSiteId = siteId.slice(2)
+    const originalAuditId = (await db.provisionalSite.findUniqueOrThrow({ where: { id: provisionalSiteId } })).primaryAuditId
     if (!originalAuditId) throw new Error('Anonymous analysis has no completed report')
-    const originalCheckout = original.outcomes.find(item => item.slug === 'checkout')
-    if (!originalCheckout) throw new Error('Checkout was not inferred from the product page')
-    await page.getByRole('button', { name: 'Open Search', exact: true }).click()
-    await page.getByRole('dialog').locator('summary').filter({ hasText: SITE_DASHBOARD_COPY.checkDetails }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^Check(?: Search)? again$/ }).last().click()
+    await expect.poll(() => db.siteOutcome.count({ where: { provisionalSiteId, slug: 'checkout' } })).toBe(1)
+    const originalCheckout = await db.siteOutcome.findFirstOrThrow({ where: { provisionalSiteId, slug: 'checkout' } })
+    await page.getByRole('link', { name: PREVIEW.signUp }).click()
+    await page.waitForURL(url => url.pathname === '/sign-up')
     const userId = await verifyClaimSignup({ page, db, email, password, origin: new URL(baseURL).origin,
+      surface: 'page',
       messages: async () => (await control()).messages,
-      stillAnonymous: async () => { expect((await getSiteHome()).body.site.userId).toBeNull() },
+      stillAnonymous: async () => { expect((await getSiteHome()).body).toMatchObject({ kind: 'results_gate', state: 'ready' }) },
     })
-    await page.waitForURL(url => url.pathname === `/sites/${siteId}` && url.searchParams.get('category') === 'search')
-    const claimed = (await getSiteHome()).body
+    await page.waitForURL(url => url.pathname === `/sites/${siteId}`)
+    const claimed = (await getSiteHome()).body as SiteHomeView
     const projectId = claimed.site.projectId
     if (!projectId) throw new Error('Signup did not claim the analyzed Site')
-    expect(claimed.site).toMatchObject({ userId, url: siteOrigin })
+    expect(claimed.site).toMatchObject({ userId, url: target })
     expect(await db.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerified: true } })).toEqual({ emailVerified: true })
     expect(await db.audit.findUniqueOrThrow({ where: { id: originalAuditId }, select: { userId: true, projectId: true, url: true } }))
       .toEqual({ userId, projectId, url: target })
@@ -95,7 +97,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     expect(await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { watchInterval: true, watchNextRunAt: true } }))
       .toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
     await expect.poll(() => db.uptimeMonitor.findUnique({ where: { projectId }, select: { enabled: true, targetUrl: true } }))
-      .toEqual({ enabled: true, targetUrl: new URL(siteOrigin).href })
+      .toEqual({ enabled: true, targetUrl: target })
     const outcome = await db.siteOutcome.findFirstOrThrow({ where: { projectId, kind: 'CHECKOUT', slug: 'checkout' }, include: { bindings: true } })
     expect(outcome).toMatchObject({ id: originalCheckout.id, inferenceSource: 'browser', confirmedAt: expect.any(Date),
       bindings: [expect.objectContaining({ key: 'checkout-browser-v1', required: true, config: expect.objectContaining({ startUrl: target, safety: 'stop-at-checkout' }) })] })
@@ -129,7 +131,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
       for (const [name, width] of [['desktop', 1440], ['mobile', 390]] as const) {
         await page.setViewportSize({ width, height: 900 })
         await page.goto(`/sites/${projectId}`, { waitUntil: 'networkidle' })
-        const consent = page.getByRole('button', { name: 'Only necessary', exact: true })
+        const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
         if (await consent.isVisible()) await consent.click()
         await page.screenshot({ path: `${output}/${name}-overview.png`, fullPage: true })
         await page.goto(`/sites/${projectId}/outcomes/${outcome.id}`, { waitUntil: 'networkidle' })
@@ -193,7 +195,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
       await expect(emailPage).toHaveURL(url => url.pathname === '/sign-in' && url.searchParams.get('next') === notificationPath)
       const privateEndpoint = '/api' + emailDestination.pathname
       expect((await emailPage.request.get(privateEndpoint)).status()).toBe(404)
-      const consent = emailPage.getByRole('button', { name: 'Only necessary', exact: true })
+      const consent = emailPage.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
       if (await consent.isVisible()) await consent.click()
       await emailPage.getByLabel('Email').fill(email)
       await emailPage.getByLabel('Password', { exact: true }).fill(password)
@@ -220,20 +222,24 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     await expect(page.getByText(flag.problem, { exact: false }).first()).toBeVisible()
     const evidenceImage = page.getByRole('img', { name: SITE_BOARD_COPY.flagCaptureAlt })
     await expect(evidenceImage).toBeVisible(); await expect.poll(() => evidenceImage.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-    const consent = page.getByRole('button', { name: 'Only necessary', exact: true }); if (await consent.isVisible()) await consent.click()
+    const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true }); if (await consent.isVisible()) await consent.click()
     const exactCapture = (await evidenceImage.getAttribute('src'))!
     const capturedResponse = await page.request.get(exactCapture); expect(capturedResponse.status()).toBe(200)
     await writeFile(`${output}/checkout-failure.png`, await capturedResponse.body())
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
-    await page.getByLabel(SITE_DASHBOARD_COPY.promptPreview, { exact: true }).click()
-    const preview = page.getByRole('textbox', { name: SITE_BOARD_COPY.fixPromptLabel, exact: true })
+    const previewButton = page.getByRole('button', { name: SITE_BOARD_COPY.viewPrompt, exact: true })
+    await expect(previewButton).toBeVisible()
+    await previewButton.click()
+    const promptDialog = page.getByRole('dialog', { name: SITE_BOARD_COPY.fixPromptLabel, exact: true })
+    await promptDialog.getByRole('button', { name: SITE_BOARD_COPY.selectPrompt, exact: true }).click()
+    const preview = promptDialog.getByRole('textbox', { name: SITE_BOARD_COPY.fixPromptLabel, exact: true })
     await expect(preview).toBeVisible()
     const instructions = await preview.inputValue()
     expect(instructions).toContain(flag.problem)
     expect(instructions).toContain(flag.evidence)
     const copyRecorded = page.waitForResponse(response => response.url().endsWith(`/flags/${flagId}/fix`) &&
       response.request().method() === 'POST' && response.request().postDataJSON().action === 'copy')
-    await page.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt, exact: true }).click()
+    await promptDialog.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt, exact: true }).click()
     await expect(page.getByRole('button', { name: SITE_BOARD_COPY.copyPromptCopied, exact: true })).toBeVisible()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(instructions)
     const handoff = await copyRecorded
@@ -309,10 +315,28 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     await page.screenshot({ path: `${output}/mobile-recovery.png`, fullPage: true })
     await page.setViewportSize({ width: 1440, height: 1000 }); await page.screenshot({ path: `${output}/desktop-recovery.png`, fullPage: true })
     proof.recovery = { runId: recovered.runId, auditId: recoveredRecord.auditId, result: 'CLEAR', customerStatus: 'Recovered' }
+    await expect.poll(async () => (await db.audit.findUnique({ where: { id: recoveredRecord.auditId! } }))?.improvementProjectedAt).toEqual(expect.any(Date))
+    const overview = await (await page.request.get(`/api/sites/${projectId}`)).json() as SiteHomeView
+    const highlight = overview.recentVerifiedFix
+    if (!highlight) throw new Error('The Overview omitted the committed repair')
+    const linkedFlag = await db.flag.findUniqueOrThrow({ where: { id: highlight.flagId },
+      select: { status: true, resolvedInId: true, improvementOccurrence: { select: { improvement: { select: { outcomeId: true } } } } } })
+    expect(linkedFlag).toMatchObject({ status: 'FIXED', resolvedInId: recoveredRecord.auditId,
+      improvementOccurrence: { improvement: { outcomeId: outcome.id } } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/sites/${projectId}`)
+    const recentFix = page.getByRole('region', { name: BOARD_PREVIEW_COPY.recentVerifiedFix })
+    const recoveryLink = recentFix.getByRole('link')
+    await expect(recoveryLink).toHaveAttribute('href', `/sites/${projectId}/flags/${highlight.flagId}?view=home`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await recoveryLink.click()
+    await expect(page.getByRole('heading', { name: SITE_BOARD_COPY.checkoutRecovered, exact: true })).toBeVisible()
+    proof.overviewRecovery = { flagId: highlight.flagId, verificationAuditId: recoveredRecord.auditId }
     await control({ broken: true })
     const recurrence = await requestDueWatch()
     expect(recurrence.runId).not.toBe(watch.runId)
-    expect(await waitRun(recurrence.runId, 'FLAG')).toMatchObject({ source: 'WATCH' })
+    const recurrenceRecord = await waitRun(recurrence.runId, 'FLAG')
+    expect(recurrenceRecord).toMatchObject({ source: 'WATCH' })
     const recurringAssessment = await db.outcomeAssessment.findUniqueOrThrow({
       where: { runRequestId_outcomeId: { runRequestId: recurrence.runId, outcomeId: outcome.id } },
     })
@@ -322,6 +346,9 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     const recurringFlagId = incident!.flagIds[0]
     expect(recurringFlagId).not.toBe(flagId)
     expect(await db.flag.findUnique({ where: { id: recurringFlagId }, select: { status: true } })).toEqual({ status: 'REGRESSED' })
+    await expect.poll(async () => (await db.audit.findUnique({ where: { id: recurrenceRecord.auditId! } }))?.improvementProjectedAt).toEqual(expect.any(Date))
+    await page.goto(`/sites/${projectId}`)
+    await expect(recentFix).toHaveCount(0)
     await control({ broken: false })
     const secondRepair = await verify(recurringFlagId)
     const secondRecovery = await waitRun(secondRepair.runId, 'CLEAR')
@@ -330,6 +357,32 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
       where: { runRequestId_outcomeId: { runRequestId: recovered.runId, outcomeId: outcome.id } },
     })
     expect(readOutcomeIncident(firstRecovery.evidence)?.transition).toBe('recovery')
+    await expect.poll(async () => (await db.audit.findUnique({ where: { id: secondRecovery.auditId! } }))?.improvementProjectedAt).toEqual(expect.any(Date))
+    const preferences = await page.request.patch('/api/me/preferences', { data: { notifications: { cadence: 'WEEKLY' } } })
+    expect(preferences.ok(), await preferences.text()).toBe(true)
+    expect((await preferences.json()).notifications.cadence).toBe('WEEKLY')
+    // Only advance the next delivery on this disposable account. The summary worker still owns delivery.
+    await db.notificationPreference.update({ where: { userId }, data: { nextSendAt: new Date() } })
+    const digest = () => db.notificationDigest.findFirst({ where: { userId }, orderBy: { scheduledAt: 'desc' },
+      select: { id: true, status: true, attempts: true, providerId: true, lastError: true } })
+    await expect.poll(digest, { timeout: 90_000, intervals: [1000] }).toMatchObject({ status: 'SENT', attempts: 1 })
+    const summaries = (await control()).messages.filter((message: { tags?: { name: string; value: string }[] }) =>
+      message.tags?.some(tag => tag.name === 'type' && tag.value === 'website-summary'))
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0].to).toBe(email)
+    expect(summaries[0].text).toContain(NOTIFICATIONS_COPY.summary.verifiedFix)
+    const summaryReceipt = (await digest())!
+    expect(summaryReceipt.providerId).toBe(summaries[0].id)
+    const summaryPage = await page.context().newPage()
+    try {
+      await summaryPage.setContent(summaries[0].html)
+      const fixLink = summaryPage.locator(`a[href$="/sites/${projectId}/flags/${recurringFlagId}?source=summary-email"]`)
+      await expect(fixLink).toBeVisible()
+      await fixLink.click()
+      await expect(summaryPage).toHaveURL(url => url.pathname === `/sites/${projectId}/flags/${recurringFlagId}`)
+      await expect(summaryPage.getByRole('heading', { name: SITE_BOARD_COPY.checkoutRecovered, exact: true })).toBeVisible()
+    } finally { await summaryPage.close() }
+    proof.summary = { digestId: summaryReceipt.id, messageId: summaryReceipt.providerId, exactFlagId: recurringFlagId, verificationAuditId: secondRecovery.auditId }
     proof.recurrence = { runId: recurrence.runId, flagId: recurringFlagId, previousAssessmentId: incident!.previousAssessmentId }
     proof.secondRecovery = { runId: secondRepair.runId, auditId: secondRecovery.auditId }
     const attempts = await db.outcomeBindingAttempt.findMany({ where: { outcomeId: outcome.id }, orderBy: { createdAt: 'asc' } })

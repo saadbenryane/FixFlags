@@ -1,6 +1,7 @@
 import type { PublicDocument } from '../search/contracts'
 import type { DeterministicFlag } from '../flag-types'
 import type { CheckAssertion } from './assertion'
+import type { PageResponseFact } from './page-response-fact'
 import { classifyPublicGet, hasSuccessfulPublicGet } from '../open-check'
 import { destinationContext, displayDestination, DESTINATION_VERIFICATION_RULE } from './destination-evidence'
 import { hasRepeatedRedirect } from '../redirect-evidence'
@@ -47,9 +48,12 @@ export function assessPageResponse(pageUrl: string, document?: PublicDocument | 
     : matched && document.status !== null
     ? `GET ${displayDestination(pageUrl)} returned HTTP ${document.status} at ${displayDestination(document.finalUrl)}. ${responseSummary}`
     : 'No matching public page response was recorded.'
+  const pageResponse: PageResponseFact | undefined = redirectLoop ? { kind: 'redirect_loop' }
+    : missingPage ? { kind: 'missing_page' }
+    : status !== null && status <= 599 && complete ? { kind: passed ? 'success' : 'http_error', status } : undefined
   const assertions: CheckAssertion[] = [{ key: 'page-response', name: 'Public page response',
     expected: 'The original page responds successfully without a missing-page or server error',
-    observed, passed, complete, context, ...(passed ? { pageResponseQualified: true } : {}) }]
+    observed, passed, complete, context, ...(pageResponse ? { pageResponse } : {}), ...(passed ? { pageResponseQualified: true } : {}) }]
   const flags: DeterministicFlag[] = failed ? [{ checkId: redirectLoop ? 'page-redirect-loop' : 'page-http-error', rubric: 'REACH',
     severity: 'CRITICAL', confidence: 1, source: 'DETERMINISTIC', pageUrl,
     problem: redirectLoop ? REDIRECT_LOOP_COPY.problem : missingPage ? 'This page returns a missing-page response' : `This page returns HTTP ${document!.status}`,

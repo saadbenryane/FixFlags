@@ -57,7 +57,10 @@ const WATCH_GATE_LABELS = {
   economics: 'Daily-care economics',
 } as const
 
-const COST_ROWS = [['Unclaimed first check', 'anonymousFirstCheck'], ['Owned check', 'ownedCheck'], ['Per Site with owned checks', 'perActiveSite']] as const
+const COST_ROWS = [
+  ['Anonymous first check', 'anonymousFirstCheck'], ['Watch site review', 'watchSiteCheck'], ['Watch outcome check', 'watchOutcomeCheck'],
+  ['Other Watch check', 'watchOtherCheck'], ['Other check', 'otherCheck'], ['Per Site with owned checks', 'perActiveSite'],
+] as const
 
 const usd = (value: number | null) => (value === null ? 'N/A' : '$' + value.toFixed(3))
 
@@ -225,6 +228,7 @@ export default async function AdminAnalyticsPage() {
     0,
   )
   const paidUserCount = activePaidUsers.length
+  const preview = firstValueFunnel.publicPreview
   const hasCompleteLifecycleWindow =
     firstSubscriptionEvent !== null && firstSubscriptionEvent.occurredAt <= monthAgo
   const { newMrr, expansionMrr, churnedMrr, churnedUsers, churnRate } = subscriptionMetrics(
@@ -328,14 +332,21 @@ export default async function AdminAnalyticsPage() {
       <section className="space-y-4" aria-labelledby="check-cost-heading">
         <SectionTitle id="check-cost-heading">Estimated check cost (last 30 days)</SectionTitle>
         <p className="max-w-4xl text-sm text-muted-foreground">
-          Configured estimates for completed and failed checks created in this window, grouped by current ownership.
-          Missing or legacy estimates count as unpriced. Hosting, storage and support still need separate reconciliation.
+          Configured estimates for completed and failed checks created in this window. Watch includes checks started by the schedule.
+          A schedule can also share an existing check, which stays with its original cohort.
+          Browser time measures occupied capacity. Older elapsed-time estimates and incomplete measurements count as unpriced here.
+          Hosting, storage and support still need separate reconciliation.
         </p>
         {checkCosts ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {COST_ROWS.map(([label, key]) => (
-            <MetricCard key={label} label={label} value={costValue(checkCosts[key])} variant="subtle"
-              detail={<span className="text-xs text-muted-foreground">{costDetail(checkCosts[key])}</span>} />
-          ))}
+          {COST_ROWS.map(([label, key]) => {
+            const cost = checkCosts[key]
+            return <MetricCard key={label} label={label} value={costValue(cost)} variant="subtle" detail={<>
+              <span className="block text-xs text-muted-foreground">{costDetail(cost)}</span>
+              {cost.browser.medianMs !== null ? <span className="block text-xs text-muted-foreground">
+                Browser median {(cost.browser.medianMs / 1000).toFixed(1)}s · {cost.browser.measured} measured
+              </span> : null}
+            </>} />
+          })}
         </div> : <p className="text-sm text-muted-foreground">
           Cost estimates are unavailable because this window exceeds the report’s run limit.
         </p>}
@@ -684,11 +695,20 @@ export default async function AdminAnalyticsPage() {
           completed analysis and later account claim. Claiming a Site never removes its start from
           this denominator.
         </p>
-        <p className="max-w-4xl text-sm text-muted-foreground">{ADMIN_COPY.analytics.completionMeaning}</p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <p className="max-w-4xl text-sm text-muted-foreground">{ADMIN_COPY.analytics.firstPreviewMeaning} {ADMIN_COPY.analytics.completionMeaning}</p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <MetricCard
             label="Anonymous Sites started"
             value={firstValueFunnel.started.toLocaleString()}
+            variant="subtle"
+          />
+          <MetricCard
+            label={ADMIN_COPY.analytics.firstPreview}
+            value={preview.medianMs === null ? ADMIN_COPY.analytics.firstPreviewMissing : `${(preview.medianMs / 1000).toFixed(1)}s median`}
+            detail={<span className="text-xs text-muted-foreground">
+              {ADMIN_COPY.analytics.firstPreviewSample(preview.available, preview.trackedStarts)}
+              {preview.p90Ms !== null ? ` · p90 ${(preview.p90Ms / 1000).toFixed(1)}s` : null}
+            </span>}
             variant="subtle"
           />
           <MetricCard

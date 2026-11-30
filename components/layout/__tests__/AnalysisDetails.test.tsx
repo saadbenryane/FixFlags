@@ -34,6 +34,20 @@ describe('website analysis details', () => {
     expect(screen.getByRole('button', { name: C.retryUpdates })).toBeEnabled()
   })
 
+  it.each([['partial', C.lastPartialCheck], ['failed', C.lastSavedCheck], ['interrupted', C.lastSavedCheck]] as const)(
+    'labels the recorded evidence time after a %s check', (state, label) => {
+      const view = siteViewFixture()
+      const checkedAt = '2026-11-03T12:00:00Z'
+      view.presentation.run = { ...view.presentation.run, state, label: SITE_PRESENTATION_COPY.run[state] }
+      view.presentation.freshness = { checkedAt, label: '2 min ago', stale: false }
+      const rendered = render(<SiteAnalysisDetails view={view} disconnected={false} />)
+      const time = rendered.container.querySelector('time')
+      expect(time).toHaveAttribute('datetime', checkedAt)
+      expect(time?.parentElement).toHaveTextContent(label)
+      expect(screen.queryByText(/Last checked/)).not.toBeInTheDocument()
+    },
+  )
+
   it.each([['idle', 'COMPLETED'], ['partial', 'COMPLETED'], ['failed', 'FAILED'], ['interrupted', 'FAILED']] as const)(
     'keeps the same live region and focus when analysis settles as %s', (state, auditStatus) => {
       const view = siteViewFixture()

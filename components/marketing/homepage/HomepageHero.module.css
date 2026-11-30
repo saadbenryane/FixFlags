@@ -12,13 +12,6 @@
 .atmosphere span:nth-child(3) { top: 34%; left: 40%; width: 26vw; max-width: 380px; aspect-ratio: 1; background: hsl(222 60% 72% / .1); }
 
 .copy { position: relative; display: grid; justify-items: center; max-width: 880px; margin-inline: auto; text-align: center; }
-.eyebrow {
-  display: inline-flex; align-items: center; gap: 8px; margin: 0 0 28px; padding: 6px 12px 6px 10px; border-radius: var(--radius-pill);
-  background: hsl(var(--window) / .82); color: hsl(var(--muted-foreground)); font-size: var(--text-caption); font-weight: 550;
-  box-shadow: var(--shadow-chip); backdrop-filter: blur(8px);
-}
-.eyebrow span { position: relative; width: 6px; height: 6px; border-radius: var(--radius-pill); background: hsl(var(--brand)); }
-.eyebrow span::after { content: ''; position: absolute; inset: -4px; border-radius: inherit; background: hsl(var(--brand) / .35); opacity: 0; }
 .hero h1 { margin: 0; font-family: var(--font-display), sans-serif; font-size: clamp(46px, 6.6vw, 96px); font-weight: 600; letter-spacing: var(--tracking-hero); line-height: .98; text-wrap: balance; }
 .hero h1 > span { display: block; }
 .period { color: hsl(var(--brand)); }
@@ -34,7 +27,6 @@
 
 @media (max-width: 767px) {
   .hero { padding: 40px 16px 56px; }
-  .eyebrow { margin-bottom: 20px; }
   .hero h1 { font-size: clamp(40px, 11vw, 56px); letter-spacing: var(--tracking-hero); }
   .description { margin-top: 20px; font-size: var(--text-base); }
   .hero .entry { margin-top: 28px; }
@@ -47,14 +39,12 @@
   .copy > :nth-child(n + 4) { animation-delay: 180ms; }
   .note a svg { transition: transform var(--motion-fast) var(--ease-out); }
   .note a:is(:hover, :focus-visible) svg { transform: translateX(3px); }
-  .eyebrow span::after { animation: pulse 2.4s var(--ease-out) infinite; }
   .atmosphere span:nth-child(1) { animation: drift-a 22s ease-in-out infinite alternate; }
   .atmosphere span:nth-child(2) { animation: drift-b 26s ease-in-out infinite alternate; }
   .atmosphere span:nth-child(3) { animation: drift-c 30s ease-in-out infinite alternate; }
 }
 /* Copy and controls stay legible throughout the entrance. */
 @keyframes arrive { from { transform: translateY(10px); } to { transform: none; } }
-@keyframes pulse { 0% { opacity: .9; transform: scale(.6); } 70%, 100% { opacity: 0; transform: scale(1.8); } }
 @keyframes drift-a { to { transform: translate(6vw, 4vh) scale(1.08); } }
 @keyframes drift-b { to { transform: translate(-5vw, 6vh) scale(.94); } }
 @keyframes drift-c { to { transform: translate(-4vw, -3vh) scale(1.1); } }

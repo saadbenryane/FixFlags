@@ -22,6 +22,10 @@ if (await isolatedRedis.dbsize()) throw new Error('Reserved fixture Redis databa
 process.env.REDIS_URL = redisUrl.toString()
 const token = randomBytes(20).toString('hex')
 const prefix = `/fixflags-reliability-${randomBytes(6).toString('hex')}`
+// A distinct local mail domain exercises the real recipient policy. Delivery
+// is pinned to the loopback Resend transport below.
+const reliabilityEmailDomain = 'fixflags.local'
+const isReliabilityRecipient = (email?: string) => email?.startsWith('reliability-') && email.endsWith(`@${reliabilityEmailDomain}`)
 const objects = new Map<string, Buffer>()
 const messages: Array<Record<string, unknown>> = []
 let broken = false, missingTitle = false, fixtureEnabled = false, checkoutForm = false
@@ -39,7 +43,7 @@ const server = createServer(async (req, res) => {
       if (url.pathname === '/tick') {
         const { projectId } = JSON.parse(body.toString())
         const site = await prisma.project.findUnique({ where: { id: projectId }, include: { user: true } })
-        if (!site?.user.email.startsWith('reliability-') || !site.user.email.endsWith('@example.invalid')) throw new Error('Not this fixture')
+        if (!isReliabilityRecipient(site?.user.email)) throw new Error('Not this fixture')
         if (await prisma.project.count({ where: { id: { not: projectId }, watchInterval: { not: null }, watchNextRunAt: { lte: new Date() } } })) throw new Error('Unrelated due Sites')
         await processDueProjectWatches(1)
         const run = await prisma.runRequest.findFirst({ where: { projectId, source: 'WATCH' }, orderBy: { requestedAt: 'desc' } })
@@ -47,7 +51,7 @@ const server = createServer(async (req, res) => {
         res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ runId: run.id })); return
       }
       const candidates = await prisma.audit.findMany({ where: { recheckTrigger: 'WATCH', status: 'COMPLETED', watchNotificationStatus: { in: ['PENDING', 'FAILED', 'SENDING'] } }, include: { user: true } })
-      if (candidates.some(audit => !audit.user?.email.startsWith('reliability-') || !audit.user.email.endsWith('@example.invalid'))) throw new Error('Unrelated pending alerts')
+      if (candidates.some(audit => !isReliabilityRecipient(audit.user?.email))) throw new Error('Unrelated pending alerts')
       await retryPendingWatchNotifications(); res.end('{}'); return
     } catch (error) { res.writeHead(409); res.end(error instanceof Error ? error.message : String(error)); return }
   }
@@ -193,7 +197,7 @@ await getAuditBrowser()
 await touchWorkerHeartbeat({ browserOk: getBrowserDiagnostics().connected, queueState: 'idle' })
 const web = spawn(process.execPath, [webEntry], { env: { ...process.env, PORT: String(appPort), HOSTNAME: '127.0.0.1', FIXFLAGS_PROCESS_ROLE: 'web' }, stdio: 'inherit' })
 await mkdir('.cache', { recursive: true })
-await writeFile('.cache/customer-reliability-runtime.json', JSON.stringify({ token, prefix, redisUrl: redisUrl.toString(), fixtureOrigin }))
+await writeFile('.cache/customer-reliability-runtime.json', JSON.stringify({ token, prefix, redisUrl: redisUrl.toString(), fixtureOrigin, reliabilityEmailDomain }))
 console.log(`LOCAL RELIABILITY FIXTURE READY: app ${appPort}, transport ${fixturePort}; no external email or storage`)
 process.on('SIGTERM', () => { web.kill(); server.close(); void worker.close().finally(async () => { const keys = await isolatedRedis.keys('*'); if (keys.length) await isolatedRedis.del(...keys); await isolatedRedis.quit(); process.exit(0) }) })
 

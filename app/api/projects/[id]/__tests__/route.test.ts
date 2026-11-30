@@ -80,7 +80,7 @@ describe('PATCH /api/projects/[id]', () => {
     expect(res.status).toBe(200)
     await res.json()
     expect(prismaMock.project.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'p1', userId: 'u1', deletedAt: null, canonicalHost: 'example.com' },
+      expect.objectContaining({ where: { id: 'p1', userId: 'u1', deletedAt: null, canonicalHost: 'example.com', user: { lifecycleStatus: 'ACTIVE' } },
         data: expect.objectContaining({ name: 'New Name' }) })
     )
   })

@@ -3,6 +3,7 @@ import { CostPricingBasis, Prisma } from '@prisma/client'
 import { INITIAL_ANALYSIS_PROVIDER_PHASES, sumProviderPhases } from '@/lib/audit/provider-usage'
 import { prisma } from '@/lib/db'
 import { type LlmUsage } from '@/lib/audit/provider-usage-contract'
+import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
 import { estimateLlmCostUsd, estimateLlmMeasurementCostUsd } from './provider-pricing'
 export { estimateLlmCostUsd, estimateLlmMeasurementCostUsd } from './provider-pricing'
 
@@ -37,8 +38,8 @@ function coverageCostFields(metrics: AuditRunCostMetrics) {
 const PAGESPEED_COST_PER_CALL = Number(process.env.COST_PAGESPEED_PER_CALL ?? 0.005)
 const BROWSER_COST_PER_SECOND = Number(process.env.COST_BROWSER_PER_SECOND ?? 0.0001)
 
-export function computeInfraOverheadUsd(pagespeedCalls: number, durationMs: number): number {
-  return pagespeedCalls * PAGESPEED_COST_PER_CALL + (durationMs / 1000) * BROWSER_COST_PER_SECOND
+export function computeInfraOverheadUsd(pagespeedCalls: number, browserCapacityMs: number): number {
+  return pagespeedCalls * PAGESPEED_COST_PER_CALL + (browserCapacityMs / 1000) * BROWSER_COST_PER_SECOND
 }
 
 type Measurement = LlmUsage
@@ -107,6 +108,22 @@ async function readLoggedInitialAnalysis(auditId: string): Promise<PhaseSpend | 
     costUsd: usage.complete ? usage.estimatedCostUsd : null }
 }
 
+/** Generation counters are monotonic across retry and continuation. A missing
+ * settlement cannot contribute zero. Progressive finalization and prescription
+ * consume retained evidence and do not allocate native browser contexts. */
+async function readBrowserCapacity(tx: Prisma.TransactionClient, auditId: string) {
+  const [usage] = await tx.$queryRaw<Array<{ observedMs: number; hasMeasurements: boolean; complete: boolean }>>`
+    SELECT COALESCE(SUM("browserCapacityMs"), 0)::double precision AS "observedMs",
+      COALESCE(BOOL_OR("browserMeteredGenerations" > 0 OR "browserCapacityMs" > 0), false) AS "hasMeasurements",
+      COALESCE(BOOL_AND("workGeneration" = "browserMeteredGenerations" AND
+        ("workGeneration" > 0 OR "workState" IS DISTINCT FROM 'COMPLETED' OR status = 'NOT_APPLICABLE')), false) AS complete
+    FROM audit_execution_tasks
+    WHERE "auditId" = ${auditId} AND "workKind" NOT IN ('finalize', 'prescription')
+  `
+  const measured = usage?.hasMeasurements && usage.observedMs <= 2_147_483_647
+  return { browserCapacityMs: measured ? usage.observedMs : null, browserCapacityComplete: Boolean(measured && usage.complete) }
+}
+
 export async function persistAuditRunCost(
   auditId: string,
   metrics: AuditRunCostMetrics,
@@ -114,8 +131,9 @@ export async function persistAuditRunCost(
   const phase = metrics.phase ?? 'full'
   const admission = await prisma.audit.findUniqueOrThrow({
     where: { id: auditId },
-    select: { planAtAdmission: true },
+    select: { planAtAdmission: true, executionSpec: true },
   })
+  const progressive = readExecutionSpec(admission.executionSpec)?.engine === 'progressive-v1'
   // The provider response log is the authoritative record of what an audit
   // spent. The initial analysis owns the triage, journey planner and journey
   // evaluator responses; the prescription phase owns the repair guidance it
@@ -146,9 +164,16 @@ export async function persistAuditRunCost(
     const totalLlmCost = prior.costUsd === null || own.costUsd === null ? null : prior.costUsd + own.costUsd
     const durationMs = Math.max(existing?.durationMs ?? 0, metrics.durationMs)
     const pagespeedCalls = Math.max(existing?.pagespeedCalls ?? 0, metrics.pagespeedCalls)
-    const estimatedCostUsd = totalLlmCost === null ? null : totalLlmCost + computeInfraOverheadUsd(pagespeedCalls, durationMs)
+    const browser = progressive
+      ? prescription && existing ? { browserCapacityMs: existing.browserCapacityMs, browserCapacityComplete: existing.browserCapacityComplete }
+        : await readBrowserCapacity(tx, auditId)
+      : { browserCapacityMs: null, browserCapacityComplete: false }
+    const pricedCapacityMs = progressive ? browser.browserCapacityComplete ? browser.browserCapacityMs : null : durationMs
+    const estimatedCostUsd = totalLlmCost === null || pricedCapacityMs === null ? null
+      : totalLlmCost + computeInfraOverheadUsd(pagespeedCalls, pricedCapacityMs)
     const cumulative = {
       durationMs,
+      ...browser,
       llmInputTokens: prior.inputTokens + own.inputTokens,
       llmOutputTokens: prior.outputTokens + own.outputTokens,
       llmModel: [prior.model, own.model].filter(Boolean).join(',') || null,

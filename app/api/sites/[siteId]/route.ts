@@ -32,8 +32,12 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
       hostname: new URL(access.decision.site.url).hostname.replace(/^www\./, '') }))
     return NextResponse.json(identity)
   }
-  // A non-owner sees where the check is, never what it found.
+  // The provisional visitor gets the public page preview through the same read as the page.
   if (access.decision.role !== 'owner') return NextResponse.json(await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated)))
+  if (scope === 'preview') {
+    const ownerSignal = await readSiteEvidence(access.decision.site, async () => ({ kind: 'site_owned', siteId }))
+    return NextResponse.json(ownerSignal)
+  }
   const home = await loadSiteHome(access.decision.site.siteId, { ownerEvidence: true, viewerAuthenticated: access.decision.authenticated, site: access.decision.site,
     readScope: scope === 'settings' ? 'settings' : 'overview' })
   return home ? NextResponse.json(home) : apiError(SITE_ERRORS.notFound, 404)

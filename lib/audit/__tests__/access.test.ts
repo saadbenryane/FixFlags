@@ -118,8 +118,8 @@ describe('canRetryAnonymousAudit', () => {
     expect(canRetryAnonymousAudit(makeAudit({ userId: 'user-1', isPublic: false }), 'audit-1', ['audit-1'])).toBe(false)
   })
 
-  it('returns true for a public teaser when the cookie lists this audit', () => {
-    expect(canRetryAnonymousAudit(makeAudit({ userId: null, isPublic: true }), 'audit-1', ['audit-1'])).toBe(true)
+  it('refuses browser retry of a public report even when the signed proof names it', () => {
+    expect(canRetryAnonymousAudit(makeAudit({ userId: null, isPublic: true }), 'audit-1', ['audit-1'])).toBe(false)
   })
 
   it('returns true when anonAuditIds includes the auditId', () => {

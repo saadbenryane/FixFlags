@@ -20,8 +20,12 @@ vi.mock('@/lib/audit/ensure-product-project', () => ({
   ensureProductProject: vi.fn(async () => ({ id: projectState.id })),
 }))
 const trackAnonymousAuditId = vi.hoisted(() => vi.fn())
+const checkAnonymousAuditAllowed = vi.hoisted(() => vi.fn<() => Promise<{
+  allowed: boolean
+  code?: 'AUTH_REQUIRED'
+}>>(async () => ({ allowed: true })))
 vi.mock('@/lib/audit/usage', () => ({
-  checkAnonymousAuditAllowed: vi.fn(async () => ({ allowed: true })),
+  checkAnonymousAuditAllowed,
   enforceAnonymousIpSoftCeiling: vi.fn(),
   trackAnonymousAuditId,
 }))
@@ -178,11 +182,16 @@ runPostgres('manual Review creation PostgreSQL boundary', () => {
 runPostgres('visitor-owned anonymous reuse PostgreSQL boundary', () => {
   const suffix = randomUUID()
   const url = `https://example.com/anon-reuse-${suffix}`
+  const landingUrl = `${url}/landing?campaign=summer`
   const visitorKey = `anonymous-reuse-${suffix}`
 
-  beforeEach(() => { queueAdd.mockClear(); trackAnonymousAuditId.mockClear() })
+  beforeEach(() => {
+    queueAdd.mockClear()
+    trackAnonymousAuditId.mockClear()
+    checkAnonymousAuditAllowed.mockReset().mockResolvedValue({ allowed: true })
+  })
   afterEach(async () => {
-    await prisma.audit.deleteMany({ where: { url } })
+    await prisma.audit.deleteMany({ where: { url: { in: [url, landingUrl] } } })
     await prisma.provisionalSite.deleteMany({ where: { sessionKey: { startsWith: visitorKey } } })
   })
 
@@ -200,6 +209,38 @@ runPostgres('visitor-owned anonymous reuse PostgreSQL boundary', () => {
     expect(result).toEqual({ auditId: admitted.auditId, status, reused: true, parentId: null, siteId: admitted.siteId })
     expect(queueAdd).not.toHaveBeenCalled()
     expect(trackAnonymousAuditId).toHaveBeenCalledWith(admitted.auditId)
+  })
+
+  it('checks a different landing page on the same private Site when admission allows it', async () => {
+    const first = await createAndEnqueueAudit({ admission: { kind: 'new-check' }, url, visitorKey })
+    await prisma.audit.update({ where: { id: first.auditId }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    const next = await createAndEnqueueAudit({ admission: { kind: 'new-check' }, url: landingUrl, visitorKey })
+
+    expect(next).toMatchObject({ reused: false, siteId: first.siteId })
+    expect(next.auditId).not.toBe(first.auditId)
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: next.auditId } })).toMatchObject({
+      url: landingUrl, userId: null, isPublic: false,
+    })
+    expect(await prisma.provisionalSite.findUniqueOrThrow({
+      where: { sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost: 'example.com' } },
+    })).toMatchObject({ primaryAuditId: next.auditId })
+    expect(trackAnonymousAuditId.mock.calls).toEqual([[first.auditId], [next.auditId]])
+    expect(queueAdd).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the normal admission refusal for a different page after the free allowance is used', async () => {
+    const first = await createAndEnqueueAudit({ admission: { kind: 'new-check' }, url, visitorKey })
+    checkAnonymousAuditAllowed.mockResolvedValueOnce({ allowed: false, code: 'AUTH_REQUIRED' })
+
+    await expect(createAndEnqueueAudit({ admission: { kind: 'new-check' }, url: landingUrl, visitorKey }))
+      .rejects.toMatchObject({ code: 'AUTH_REQUIRED', action: 'signup' })
+
+    expect(await prisma.provisionalSite.findUniqueOrThrow({
+      where: { sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost: 'example.com' } },
+    })).toMatchObject({ primaryAuditId: first.auditId })
+    expect(await prisma.audit.count({ where: { url: landingUrl } })).toBe(0)
+    expect(trackAnonymousAuditId.mock.calls).toEqual([[first.auditId]])
+    expect(queueAdd).toHaveBeenCalledOnce()
   })
 
   it('creates an independent board for a different visitor at the exact same URL', async () => {

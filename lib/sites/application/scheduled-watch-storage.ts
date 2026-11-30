@@ -28,7 +28,11 @@ const currentReceipt = Prisma.sql`r."projectId" = p.id AND "source"."userId" = p
 
 const unsettledTerminalReceipt = Prisma.sql`"source"."completedAt" IS NOT NULL
   AND ((r.status = 'FAILED' AND "source".status = 'FAILED') OR (r.status = 'COMPLETED' AND "source".status = 'COMPLETED'
-    AND (p."watchConsecutiveFailures" > 0 OR p."watchLastError" IS NOT NULL OR ${incompleteScheduledAnalysisSql})))`
+    AND (p."watchConsecutiveFailures" > 0
+      OR (p."watchLastError" IS NOT NULL AND (r."executionSpec"->>'scope' IS DISTINCT FROM 'OUTCOMES'
+        OR p."watchBroadRetryAt" IS NULL))
+      OR (r."executionSpec"->>'scope' = 'SITE' AND p."watchBroadFailureCount" > 0)
+      OR ${incompleteScheduledAnalysisSql})))`
 
 // A malformed retained receipt cannot settle and must not hold up care.
 // The clock match verifies the other fields against typed Project columns.
@@ -84,7 +88,8 @@ export function updateUnlockedWatchProject(projectId: string, where: Prisma.Proj
 }
 
 type Candidate = { id: string; projectId: string; userId: string; context: Prisma.JsonValue; status: string;
-  auditId: string; completedAt: Date; updatedAt: Date; targetUrl: string; watchLastError: string | null; incomplete: boolean }
+  auditId: string; completedAt: Date; updatedAt: Date; targetUrl: string; watchLastError: string | null; incomplete: boolean;
+  scope: string | null; watchBroadRetryAt: Date | null; watchBroadFailureCount: number }
 
 /** Rotate attempted receipts even when their schedule write fails. */
 export function recordCompletionAttempt(row: Candidate, clock: Clock, authority?: WatchWriteAuthority) {
@@ -110,6 +115,7 @@ export function recordCompletionAttempt(row: Candidate, clock: Clock, authority?
 export function scheduledCompletionSelection(now: Date, limit: number, scope: CompletionSelectionScope) {
   return Prisma.sql`
     SELECT r.id, r."projectId", "source"."userId", r.context, r."updatedAt", "source".status, "source".id AS "auditId", "source"."completedAt", p.url AS "targetUrl", p."watchLastError",
+      r."executionSpec"->>'scope' AS scope, p."watchBroadRetryAt", p."watchBroadFailureCount",
       ${incompleteScheduledAnalysisSql} AS incomplete
     ${currentReceiptSource}
     JOIN projects p ON p.id = r."projectId" JOIN users u ON u.id = p."userId"

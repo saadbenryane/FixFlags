@@ -38,7 +38,7 @@ import { formEvidenceSchema } from '../flow/form-evidence'
 import { originalPageActionContexts, originalPageActionTargets } from '../flow/verification-context'
 import { checkFormValidation } from '../checks/form-validation'
 import { prisma } from '@/lib/db'
-import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
+import { readExecutionSpec, type ExecutionSpec } from '@/lib/sites/domain/execution-spec'
 import { readDiagnosticSources } from '@/lib/sites/domain/verification-source'
 import { collectOverlayObservation } from '../browser/overlay-observation'
 import { captureOverlayFailure } from '../browser/overlay-capture'
@@ -46,6 +46,8 @@ import { overlayObservationSchema, overlayAssertions, overlayTargetSchema, runOb
 import { createOverlayInteractionRecorder } from '../browser/overlay-interaction'
 import { capturePageKey } from '../browser/observation-scope'
 import { PRIMARY_ACTION_CHECKS } from '../flow/primary-action-evidence'
+import { JOURNEY_FOCUS_OBSERVATION, observeJourneyFocus } from '../flow/journey-focus-observation'
+import { siteJourneyFocusSchema } from '@/lib/sites/settings-contract'
 import { collectMobileNavigation } from '../flow/mobile-navigation'
 import { MOBILE_NAVIGATION_RULE, readMobileNavigationTarget, mobileNavigationAssertions, mobileNavigationFlags, mobileNavigationObservationSchema } from '../flow/mobile-navigation-evidence'
 
@@ -54,6 +56,7 @@ const flowSchema = z.object({ tracking: trackingEvidenceSchema.optional(), recei
   navigationObservations: z.array(mobileNavigationObservationSchema).max(4).optional(), navigationReceipt: checkReceiptSchema.optional(),
   overlayReceipts: z.array(checkReceiptSchema).max(100).optional(),
   flowReceipt: checkReceiptSchema.optional(), controlProgress: controlProgressSchema.optional(),
+  observedJourneyFocus: siteJourneyFocusSchema.optional(),
   formReceipt: checkReceiptSchema.optional(), formEvidence: formEvidenceSchema.optional(), flags: z.array(flagSchema).max(500), result: z.object({
   status: z.enum(['success', 'no_cta', 'unclickable', 'error_response', 'dead_end', 'external_leave', 'skipped', 'timeout']),
   steps: z.array(z.object({ label: z.string(), screenshotUrl: z.string().nullable(), url: z.string() }).strict()).max(30),
@@ -62,6 +65,11 @@ const flowSchema = z.object({ tracking: trackingEvidenceSchema.optional(), recei
 }).strict() }).strict()
 const slowSchema = z.object({ flags: z.array(flagSchema).max(500), result: slowReplayResultSchema,
   receipt: checkReceiptSchema.optional(), observationProgress: observationProgressSchema.optional() }).strict()
+
+function learnsFromPublicEntry(context: TaskContext, spec: ExecutionSpec | null): boolean {
+  return spec?.scope === 'SITE' && spec.environment === 'production' && spec.scanAccess?.kind === 'public' &&
+    !spec.verificationTarget && context.input.primary && context.input.pageUrl === spec.targetUrl && !context.input.module
+}
 
 export const actionHandlers: TaskHandler[] = [
   { kind: 'overlays', replay: 'read_only', timeoutMs: 30_000,
@@ -96,7 +104,7 @@ export const actionHandlers: TaskHandler[] = [
   { kind: 'flow', replay: 'read_only', timeoutMs: 40_000, continuation: true,
     validateResult: artifact => { flowSchema.parse(artifact.data) },
     async commit(context, artifact, tx) {
-      const { receipt, networkReceipt, formReceipt, flowReceipt, overlayReceipts, navigationReceipt, controlProgress, result } = flowSchema.parse(artifact.data)
+      const { receipt, networkReceipt, formReceipt, flowReceipt, overlayReceipts, navigationReceipt, controlProgress, result, observedJourneyFocus } = flowSchema.parse(artifact.data)
       if (context.input.verificationContexts) {
         const expected = nextControlProgress(context)
         if (!expected || !controlProgress || controlProgress.completed !== expected.completed || controlProgress.total !== expected.total ||
@@ -113,6 +121,21 @@ export const actionHandlers: TaskHandler[] = [
       for (const observed of overlayReceipts ?? []) await commitCheckReceipt(context, observed, tx, overlayReceiptScope(observed))
       await commitFindings(context, artifact, tx)
       if (context.input.primary && !context.input.module) {
+        if (observedJourneyFocus) {
+          const { id: auditId } = context.audit
+          const { pageUrl } = context.input
+          if (!learnsFromPublicEntry(context, readExecutionSpec(context.audit.executionSpec)) ||
+              flowReceipt?.module !== 'flow' || flowReceipt.pageUrl !== pageUrl || flowReceipt.execution?.auditId !== auditId ||
+              flowReceipt.execution.taskId !== context.task.id || flowReceipt.execution.source !== 'rendered-dom')
+            throw new TaskFailure('OBSERVATION_SCOPE_INVALID', false)
+          await tx.auditVerificationReceipt.upsert({
+            where: { auditId_targetKey_scopeKey: { auditId, targetKey: JOURNEY_FOCUS_OBSERVATION, scopeKey: observedJourneyFocus } },
+            create: { auditId, taskId: context.task.id, pageUrl, targetKey: JOURNEY_FOCUS_OBSERVATION,
+              scopeKey: observedJourneyFocus, status: 'COMPLETED', source: 'EXECUTION', executionGeneration: context.task.workGeneration,
+              detail: { version: 1, focus: observedJourneyFocus, observedAt: artifact.collectedAt } },
+            update: {},
+          })
+        }
         // Current discovery owns the summary when it reaches a control.
         // Retained controls can fill an empty summary in observation order.
         const fallback = result.ctaText === null ? { equals: Prisma.AnyNull }
@@ -310,7 +333,10 @@ async function evaluateFlowObservation(context: TaskContext) {
       ...network.flags].map(flag => ({ ...flag, pageUrl: context.input.pageUrl }))
     const flowCheck = assembleFlowModuleCheck({ result, actionRequired, actionFlags, pricingOnly, targetedPricing, protectedActionRefused,
       delegatedDiscovery: Boolean(excludedContexts?.length) })
+    const observedJourneyFocus = !access && !protectedActionRefused && learnsFromPublicEntry(context, frozen)
+      ? observeJourneyFocus(context.input.pageUrl, result) : undefined
     return serializeArtifact('flow', flowSchema.parse({ flags, result: serializeFlowData(result), tracking,
+      observedJourneyFocus,
       networkReceipt: { kind: 'site-module-check', version: 1, module: 'network', pageUrl: context.input.pageUrl,
         passed: network.complete && !network.flags.length, applicable: network.applicable, complete: network.complete,
         assertions: network.assertions, limitation: network.limitation,

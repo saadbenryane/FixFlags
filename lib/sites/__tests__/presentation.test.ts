@@ -27,7 +27,7 @@ describe('Site presentation', () => {
       site.flags = { count, label: `${count} Flags`, fixFirstCount: 0 }
       const parsed = sitePresentationSchema.parse(site)
       expect(parsed.result.source).toBe('uptime')
-      expect(customerAttention(parsed)).toEqual({ text: observedState === 'offline' ? 'Offline' : 'Needs attention', tone: 'attention' })
+      expect(customerAttention(parsed)).toEqual({ text: observedState === 'offline' ? 'Watched page unavailable' : 'Needs attention', tone: 'attention' })
       for (const state of ['checking', 'failed', 'flags'] as const) {
         const other = { ...site, result: { state, label: 'Another result' }, flags: { count: 20, label: '20 Flags', fixFirstCount: 2 } }
         expect(siteSortRank(parsed)).toBeLessThan(siteSortRank(other))

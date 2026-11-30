@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import type { Route } from 'next'
-import { Activity, ArrowRight, Bot, Coins, Copy, Gauge, Link2, ShieldCheck, Sparkles, Video } from 'lucide-react'
+import { ArrowRight, Bot, Coins, Copy, Link2, ShieldCheck, Sparkles } from 'lucide-react'
 import { InteractiveButton, InteractiveTextarea } from '@/components/ui/interactive-controls'
 import { EditorMark } from '@/components/brand/EditorMarks'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
@@ -55,20 +55,6 @@ export function HomepageBuiltForAiSection({ onCopy, copyResult, manualPrompt }: 
     <ul className={t.reasons}>{AI.reasons.map(reason => {
       const Icon = REASON_ICONS[reason.id]
       return <li key={reason.id}><span className={t.reasonIcon} aria-hidden="true"><Icon size={20} strokeWidth={1.8} /></span><h3>{reason.title}</h3><p>{reason.body}</p></li>
-    })}</ul>
-  </section>
-}
-
-const COMPARE_ICONS = [Gauge, Video, Activity] as const
-
-/** What FixFlags is not, said once and plainly: three short claims, each with the thing it replaces. */
-export function HomepageCompareSection() {
-  return <section className={`${s.section} ${t.compare}`} aria-labelledby="compare-title">
-    <MarketingSectionHeader id="compare-title" label={C.compare.label} lines={C.compare.titleLines} align="center"
-      lede={<Link href="/coverage" className={t.textLink}>{C.compare.action}<ArrowRight size={16} aria-hidden="true" /></Link>} />
-    <ul className={t.compareList}>{C.compare.items.map((item, index) => {
-      const Icon = COMPARE_ICONS[index]
-      return <li key={item.title}><span className={t.compareIcon} aria-hidden="true"><Icon size={20} strokeWidth={1.8} /></span><h3>{item.title}</h3><p>{item.body}</p></li>
     })}</ul>
   </section>
 }

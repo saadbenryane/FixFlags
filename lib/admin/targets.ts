@@ -2,10 +2,8 @@ import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { watchScheduleSchema } from '@/lib/sites/watch-schedule'
-import {
-  siteSettingsWriteSchema,
-  siteRemovalSchema,
-} from '@/lib/sites/application/settings-commands'
+import { siteSettingsWriteSchema } from '@/lib/sites/settings-contract'
+import { siteRemovalSchema } from '@/lib/sites/application/settings-commands'
 import { categoryAreaSchema } from '@/lib/sites/domain/execution-spec'
 import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
 import { SITE_ERRORS } from '@/lib/marketing/copy/errors'

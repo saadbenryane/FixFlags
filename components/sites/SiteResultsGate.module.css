@@ -2,7 +2,7 @@
 .card { width: min(100%, 520px); padding: clamp(24px, 5vw, 40px); border-radius: var(--radius-card); background: hsl(var(--card)); box-shadow: var(--shadow-window); }
 .card h1 { margin: 0; font-size: clamp(24px, 3.2vw, 32px); font-weight: 600; letter-spacing: var(--tracking-display); line-height: 1.15; overflow-wrap: anywhere; }
 .body { margin: 12px 0 0; color: hsl(var(--muted-foreground)); font-size: var(--text-md); line-height: 1.6; }
-.stages { display: grid; gap: 10px; margin: 28px 0 0; padding: 16px; border-radius: 14px; background: hsl(var(--muted) / .45); list-style: none; }
+.stages { display: grid; gap: 10px; margin: 28px 0 0; padding: 16px; border-radius: var(--radius-control); background: hsl(var(--muted) / .45); list-style: none; }
 .stages li { display: flex; align-items: center; gap: 10px; color: hsl(var(--muted-foreground)); font-size: var(--text-sm); line-height: 1.4; }
 .stages li[data-state='done'], .stages li[data-state='active'] { color: hsl(var(--foreground)); }
 .stages li[data-state='active'] { font-weight: 600; }
@@ -14,5 +14,15 @@
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .actions { display: grid; justify-items: start; gap: 10px; margin-top: 28px; }
 .actions > a { width: 100%; }
+.actions > p:first-child { margin: 0 0 2px; }
 .note, .signIn { margin: 0; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); line-height: 1.5; }
 .signIn a { color: hsl(var(--foreground)); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.observations { margin-top: 28px; }
+.observations h2 { font-size: var(--text-lg); font-weight: 600; }
+.observations ul { display: grid; list-style: none; gap: 8px; margin-top: 12px; padding: 0; }
+.observations li { padding: 14px 16px; border-radius: var(--radius-control); background: hsl(var(--muted) / .45); }
+.observationHeading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.observationHeading h3 { font-size: var(--text-md); font-weight: 600; }
+.observationHeading span { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }
+.observationHeading span[data-attention='true'] { color: hsl(var(--foreground)); font-weight: 600; }
+.observations p { margin-top: 4px; font-size: var(--text-sm); line-height: 1.55; color: hsl(var(--muted-foreground)); }

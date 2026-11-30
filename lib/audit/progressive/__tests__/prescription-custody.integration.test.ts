@@ -9,7 +9,7 @@ import { beginPrescriptionUsage } from '@/lib/audit/prescription-usage'
 import { beginProviderUsage } from '@/lib/audit/provider-usage'
 import { boundProviderRequest } from '@/lib/audit/provider-request-bound'
 import { openAIResponseUsage } from '@/lib/audit/provider-request'
-import { persistAuditRunCost } from '@/lib/billing/costs'
+import { computeInfraOverheadUsd, persistAuditRunCost } from '@/lib/billing/costs'
 import { recordSettledPrescriptionCost, settlePrescriptionAudit } from '../incomplete'
 import type { PrescriptionOutput } from '@/lib/audit/judge-prescription-schema'
 import { observationsForFlag } from '@/lib/audit/flag-observations'
@@ -65,6 +65,22 @@ run('prescription custody in PostgreSQL', () => {
     expect(recorded).toMatchObject({ triageInputTokens: 100, triageOutputTokens: 20,
       prescriptionInputTokens: 50, prescriptionOutputTokens: 10, llmInputTokens: 150, llmOutputTokens: 30 })
     expect(recorded.estimatedCostUsd).not.toBeNull()
+  })
+
+  it.each([true, false])('prices progressive browser capacity only when every generation was accounted for: %s', async complete => {
+    const f = await fixture('judge')
+    await prisma.audit.update({ where: { id: f.audit.id }, data: { executionSpec: { version: 1,
+      engine: 'progressive-v1', scope: 'SITE', targetUrl: f.audit.url, environment: 'production', checks: {}, outcomes: [], verificationTarget: null } } })
+    await prisma.auditExecutionTask.update({ where: { id: f.task.id }, data: { workGeneration: 3,
+      browserMeteredGenerations: complete ? 3 : 2, browserCapacityMs: 1750, status: 'COMPLETED', workState: 'COMPLETED' } })
+    const metrics = { durationMs: 60_000, pagespeedCalls: 0, llmModel: 'none', llmInputTokens: 0, llmOutputTokens: 0 }
+    await persistAuditRunCost(f.audit.id, { ...metrics, phase: 'triage' })
+    await persistAuditRunCost(f.audit.id, { ...metrics, durationMs: 0, phase: 'prescription' })
+    const recorded = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } })
+    expect(recorded).toMatchObject({ durationMs: 60_000, browserCapacityMs: 1750, browserCapacityComplete: complete,
+      pricingBasis: complete ? 'CONFIGURED_ESTIMATE' : 'UNPRICED' })
+    if (complete) expect(recorded.estimatedCostUsd?.toNumber()).toBeCloseTo(computeInfraOverheadUsd(0, 1750), 6)
+    else expect(recorded.estimatedCostUsd).toBeNull()
   })
 
   it.each(['COMPLETED', 'BLOCKED'] as const)('preserves an unrelated analysis failure when guidance settles as %s', async workState => {

@@ -523,7 +523,7 @@ export const lifecycleHandlers: TaskHandler[] = [
         : context.audit.projectId && spec ? await loadRecordedJourneyConditions({ projectId: context.audit.projectId,
           environment: spec.environment, pageUrl: context.input.pageUrl, excludeAuditId: context.audit.id }) : []
         return selectJourneyRuns(parseProductContract(context.audit.productContract), metadata ? detectPagePurpose(metadata, context.input.pageUrl).purpose : null,
-          { ...(phases?.length ? { overlayPhases: phases } : {}),
+          { journeyPriority: context.audit.journeyPriority, ...(phases?.length ? { overlayPhases: phases } : {}),
             ...(journeyTarget ? { expectedJourneyConditions: conditions } : conditions.length ? { recordedJourneyConditions: conditions } : {}) })
       }, 1)
       const observations: OverlayObservation[] = []
@@ -560,7 +560,7 @@ export const lifecycleHandlers: TaskHandler[] = [
       const result = await judgePageStage(await pipelineContext(context), { pageId: page.pageId, url: page.url,
         metadata: page.metadata, desktop: currentPageSpeedLab(page, 'desktop'), mobile: currentPageSpeedLab(page, 'mobile'), flags: page.flags,
         desktopBase64: desktop ?? '', mobileBase64: mobile, completeness: page.failedModules.length ? 'PARTIAL' : 'FULL',
-        observationScope: page.renderedScope })
+        observationScope: page.renderedScope, coverageGaps: page.failedModules })
       return serializeArtifact('judge', judgeSchema.parse(result.artifact ?? {}))
     },
   },

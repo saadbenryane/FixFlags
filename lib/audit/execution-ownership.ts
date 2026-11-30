@@ -4,9 +4,11 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { requireActiveAccountForWrite } from '@/lib/auth/account-availability'
 import { lockAdminSiteOperation, type AdminSiteOperationScope } from '@/lib/admin/domain-actor'
+import type { BrowserCapacityMeter } from './browser/capacity-meter'
 
 export const EXECUTION_LEASE_MS = 90_000
-export type ExecutionOwnership = { auditId: string; token: string; generation: number; taskId?: string; signal?: AbortSignal }
+export type ExecutionOwnership = { auditId: string; token: string; generation: number; taskId?: string; signal?: AbortSignal;
+  browserCapacityMeter?: BrowserCapacityMeter }
 const ownership = new AsyncLocalStorage<ExecutionOwnership>()
 
 export class ExecutionOwnershipLost extends Error {

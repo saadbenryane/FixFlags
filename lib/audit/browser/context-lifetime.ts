@@ -3,6 +3,7 @@ import { browserCapacity } from '../progressive/capacity'
 import { AuditDeadlineError } from '../pipeline-errors'
 import { randomUUID } from 'node:crypto'
 import { logger } from '@/lib/logger'
+import type { BrowserCapacityMeter } from './capacity-meter'
 
 export const CONTEXT_SETUP_TIMEOUT_MS = 30_000
 
@@ -30,6 +31,7 @@ export async function openAuditContext<T>(
   browser: Browser,
   contextOptions: BrowserContextOptions,
   lifetime: { deadline?: number; signal?: AbortSignal; priority?: number; scope?: ContextOwner['scope'];
+    meter?: BrowserCapacityMeter;
     category?: 'audit' | 'inspection' | 'probe'; owner?: { auditId: string; taskId?: string; generation: number } },
   prepare: (context: BrowserContext, assertActive: () => void) => Promise<T>,
 ): Promise<T> {
@@ -51,6 +53,7 @@ export async function openAuditContext<T>(
   let release: () => void
   try { release = await browserCapacity.acquire(signal, lifetime.priority ?? 0) }
   catch (error) { clearTimeout(timer); throw signal.aborted ? reason() : error }
+  const recordRelease = lifetime.meter?.reserve()
 
   let context: BrowserContext | undefined, released = false, stopped: Error | undefined
   let rejectStopped!: (error: Error) => void
@@ -66,6 +69,7 @@ export async function openAuditContext<T>(
     clearTimeout(timer)
     signal.removeEventListener('abort', onAbort)
     browser.off('disconnected', onDisconnected)
+    recordRelease?.()
     release()
   }
   const onDisconnected = () => { stop(new Error('Audit browser disconnected')); releaseOnce() }

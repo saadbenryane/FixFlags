@@ -17,12 +17,25 @@ export const CARE_HOME = {
   hero: {
     headline: PRODUCT_STORY.headline,
     body: PRODUCT_STORY.lede,
-    eyebrow: 'Open beta',
     setup: PRODUCT_STORY.setup,
     cta: PRODUCT_STORY.action,
     sampleAction: 'Try the interactive sample',
     sampleHref: '/how-it-works#sample',
-    placeholder: 'yourwebsite.com',
+    placeholder: 'Enter your website',
+  },
+  outcomes: [
+    { title: 'Get found.', body: 'See what could make your pages easier to discover on Google and through AI-powered search.' },
+    { title: 'Sell more.', body: 'Find broken pages and obstacles that can get in the way when visitors try to take the next step.' },
+    { title: 'Stay protected.', body: 'Use scheduled checks to find out when something goes wrong, before more customers are affected.' },
+  ],
+  questions: {
+    title: 'Before you check',
+    items: [
+      { question: 'What happens when I enter my website?', answer: 'FixFlags opens the public page you enter and shows what it can confirm, with steps you can take. Create a free account to save the check and open the detailed report.' },
+      { question: 'Is this a one-time check?', answer: 'Your first check shows what we observed at that moment. Save your website to set up scheduled checks and choose which available email alerts you get.' },
+      { question: 'What does it cost?', answer: 'One website is free during open beta. You can join the waitlist for planned paid plans.' },
+    ],
+    pricing: 'See pricing and beta access',
   },
   boardLabel: 'www.examplesites.com',
   boardAria: `${EXAMPLE_HOST} board`,
@@ -48,9 +61,9 @@ export const CARE_HOME = {
   },
   checks: HOMEPAGE_CHECK_COVERAGE,
   builtForAi: {
-    label: 'Built for your AI',
-    titleLines: ['Your AI fixes.', 'FixFlags checks.'] as const,
-    body: 'Every Flag comes with fix instructions written for your AI: the page, what happened, what should happen, and how to confirm it.',
+    label: 'Fix and verify',
+    titleLines: ['Know what to fix.', 'See when it works.'] as const,
+    body: 'A Flag shows what happened on a specific page. Share the instructions with your developer or AI tool, then run a fresh check to verify the change.',
     cardLabel: 'Fix instructions',
     sampleLabel: 'Sample',
     copy: 'Copy fix instructions',
@@ -74,23 +87,13 @@ export const CARE_HOME = {
       { id: 'proof', title: 'A second pair of eyes', body: 'Your AI saying it worked isn’t proof. We recheck the live site and show you the result.' },
     ],
   },
-  compare: {
-    label: 'How it compares',
-    titleLines: ['Not another', 'score report.'] as const,
-    items: [
-      { title: 'Not a page score', body: 'Scanners grade pages. FixFlags tries what visitors do, like opening pages and adding to cart, and tells you what broke.' },
-      { title: 'Not session replay', body: 'No tracking tag and no traffic needed. Your first check works on launch day.' },
-      { title: 'Not just uptime', body: 'A page can load while checkout fails. FixFlags checks the steps, not only the response.' },
-    ],
-    action: 'See everything we check',
-  },
   workflow: {
     instructions: CART_EXAMPLE.prompt,
   },
   notifications: {
-    label: 'After launch',
-    titleLines: ['Ship all day.', 'We keep watching.'] as const,
-    body: 'Scheduled checks and uptime keep an eye on your live site, so you can keep shipping.',
+    label: 'Website care',
+    titleLines: ['You run your business.', 'We look after your website.'] as const,
+    body: 'Always watching. Always finding ways to make it better.',
     alertsLabel: 'Email when',
     alerts: ['Something breaks', 'A fix is confirmed', 'A fixed problem comes back'],
     /** A sample fortnight of daily checks on the example site, oldest first. */

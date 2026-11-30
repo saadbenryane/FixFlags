@@ -16,7 +16,7 @@ import {
   siteSortRank,
   type SitePresentation,
 } from '@/lib/sites/presentation'
-import { watchBoardState } from '@/lib/sites/watch-state'
+import { waitingForFullReview, watchBoardState } from '@/lib/sites/watch-state'
 import { siteCardHealth } from '@/lib/sites/site-health'
 import { siteCoverageExecutionSelect, siteObservationExecutionSelect } from './site-execution'
 import { currentOutcomeAssessment } from '../outcome-assessment'
@@ -66,18 +66,19 @@ export async function loadSiteSummaries(userId: string): Promise<SiteSummary[]> 
 }
 
 export type SiteNotificationSummary = SiteSummary & {
-  notification: { criticalCount: number; incomplete: boolean; offline: boolean; preview: string[] }
+  notification: { criticalCount: number; incomplete: boolean; availability: 'unavailable' | 'unresolved' | null;
+    preview: string[]; target: { url: string; revision: number } }
 }
 
-export async function loadSiteNotificationSummaries(userId: string, now = new Date()): Promise<SiteNotificationSummary[]> {
-  return loadAccountSiteSummaryFacts(userId, now)
+export async function loadSiteNotificationSummaries(userId: string, now = new Date(), siteIds?: readonly string[]): Promise<SiteNotificationSummary[]> {
+  return loadAccountSiteSummaryFacts(userId, now, siteIds)
 }
 
 /** Email and the website board share current incidents, recovery proofs and
  * coverage. A targeted check cannot replace the whole website's results. */
-async function loadAccountSiteSummaryFacts(userId: string, now = new Date()): Promise<SiteNotificationSummary[]> {
+async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), siteIds?: readonly string[]): Promise<SiteNotificationSummary[]> {
   const projects = await prisma.project.findMany({
-    where: { userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+    where: { userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' }, ...(siteIds ? { id: { in: [...siteIds] } } : {}) },
     orderBy: { updatedAt: 'desc' },
     select: {
       ...uptimeStatusProjectSelect,
@@ -86,9 +87,11 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date()): Pr
       canonicalHost: true,
       updatedAt: true,
       watchInterval: true,
+      watchTargetRevision: true,
       watchEveryMinutes: true,
       watchNextRunAt: true,
       watchLastError: true,
+      watchBroadRetryAt: true,
       watchConsecutiveFailures: true,
       notificationLevel: true,
     },
@@ -281,7 +284,8 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date()): Pr
         } : null,
       },
       result,
-      monitoring: monitoringPresentation(watchState, watchInterval ?? null, project.watchEveryMinutes),
+      monitoring: monitoringPresentation(watchState, watchInterval ?? null, project.watchEveryMinutes,
+        waitingForFullReview(project.watchLastError, project.watchBroadRetryAt)),
       coverage: {
         pagesReached,
         pagesExpected,
@@ -320,7 +324,8 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date()): Pr
           .map(flag => customerFindingLabel({ checkId: flag.checkId, problem: flag.problem ?? '' }).replace(/\s+/g, ' ').trim())
           .filter(Boolean))].slice(0, 3),
         incomplete: health.assessment.completeness !== 'FULL',
-        offline: health.uptime?.state === 'FLAG' },
+        availability: health.uptime?.state === 'FLAG' ? health.uptime.observedState === 'offline' ? 'unavailable' : 'unresolved' : null,
+        target: { url: project.url, revision: project.watchTargetRevision } },
     }
   }).sort((left, right) => {
     const byRank = siteSortRank(left.presentation) - siteSortRank(right.presentation)

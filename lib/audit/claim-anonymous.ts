@@ -20,8 +20,10 @@ import { claimProvisionalSitesForProject, migrateProvisionalSiteDataToProject } 
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
+import { initialSiteCheckAddress } from '@/lib/sites/check-address'
 import { ensureOwnedFlagIdentities, ownedFlagIdentityInclude } from '@/lib/improvements/owned-flag-identity'
 import { isCustomerFlag } from '@/lib/audit/attention'
+import { publicPreviewCapture, publicPreviewRetrySpecWhere } from './public-preview-scope'
 
 async function unlockClaimedAudit(audit: {
   id: string
@@ -59,10 +61,18 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
 
   const { audits, claimedProjects } = await productTransaction(
     async (tx) => {
+      const claimableAuthor = { OR: [{ userId: null }, { userId }] }
+      const previewRetry = { ...publicPreviewCapture, executionSpec: publicPreviewRetrySpecWhere }
       const claimable = await tx.audit.findMany({
         where: {
-          id: { in: ids },
-          OR: [{ userId: null }, { userId }],
+          ...claimableAuthor,
+          AND: [{ OR: [
+            { id: { in: ids } },
+            // Either signed attempt can recover the pair after a lost response.
+            { ...previewRetry, parentId: { in: ids }, parent: { is: { ...publicPreviewCapture, ...claimableAuthor, parentId: null } } },
+            { ...publicPreviewCapture, parentId: null,
+              monitoringAudits: { some: { ...previewRetry, ...claimableAuthor, id: { in: ids } } } },
+          ] }],
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
@@ -109,7 +119,7 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
               create: {
                 userId,
                 name: productNameFromUrl(audit.url),
-                url: new URL(audit.url).origin,
+                url: initialSiteCheckAddress(audit.url),
                 canonicalHost,
                 isManaged: false,
               },

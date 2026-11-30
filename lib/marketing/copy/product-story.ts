@@ -1,11 +1,11 @@
 /** Shared public promise for the homepage, metadata, and social artwork. */
 export const PRODUCT_STORY = {
-  headline: ['Your AI built it.', 'We make sure it works.'],
-  description: 'Paste your URL. FixFlags checks your live site in a real browser, flags what’s broken with evidence, hands your AI the fix, and rechecks to prove it worked.',
-  lede: 'We check your live site like a real visitor, hand your AI the fix, and prove it worked.',
-  summary: 'Find what’s broken. Hand your AI the fix. Prove it worked.',
-  action: 'Check your website',
-  setup: 'No install. Free account, free during open beta.',
+  headline: ['Get more out of', 'your website.'],
+  description: 'Check your website for free. See what could make it easier to find and use, what needs fixing, and how scheduled checks can help you spot problems.',
+  lede: 'More visitors. More customers. Fewer things going wrong. FixFlags helps your website perform better, every day.',
+  summary: 'More visitors. More customers. Fewer things going wrong.',
+  action: 'Check for free',
+  setup: 'No installation. No credit card.',
   /** The one product loop. Every surface that names its steps uses these words in this order. */
   loop: ['Check', 'Flag', 'Fix', 'Verify'],
 } as const

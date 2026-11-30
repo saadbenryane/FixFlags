@@ -14,8 +14,8 @@ vi.mock('@/components/layout/AvatarMenu', () => ({ AvatarMenu: () => <button>Acc
 describe('app panel', () => {
   beforeEach(() => { state.pathname = '/sites/site-1'; state.user = { id: 'owner', email: 'owner@example.com', isAdmin: false } })
   it('shows the website being viewed, its sections, and one account menu instead of account links', () => {
-    render(<AppPanel current={{ id: 'site-1', host: 'example.com' }} navigation={<nav aria-label="Site"><Link href="/sites/site-1">Overview</Link></nav>} />)
-    expect(screen.getByRole('button', { name: `${APP_NAV_COPY.switcher.label}: example.com` })).toBeInTheDocument()
+    render(<AppPanel current={{ id: 'site-1', name: 'Northside Bookkeeping', host: 'example.com' }} navigation={<nav aria-label="Site"><Link href="/sites/site-1">Overview</Link></nav>} />)
+    expect(screen.getByRole('button', { name: `${APP_NAV_COPY.switcher.label}: Northside Bookkeeping` })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Site' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
     for (const label of ['Billing', 'API keys', 'Docs', 'Help', 'Account']) expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument()

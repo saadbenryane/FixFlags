@@ -686,6 +686,8 @@ model Project {
   /// *
   ///    * Persistent Product Intelligence JSON — see knowledge/product-intelligence.md
   productIntelligence         Json?
+  /// Owner's explicit preference for which customer journey to review first.
+  journeyFocus                SiteJourneyFocus?
   watchNextRunAt              DateTime?
   /// Explicit monitoring intent, separate from analysis due time and allowance.
   watchPausedAt               DateTime?
@@ -706,6 +708,9 @@ model Project {
   watchLeaseUntil             DateTime?
   watchLastAttemptAt          DateTime?
   watchConsecutiveFailures    Int                   @default(0)
+  // Broad execution recovery stays separate from the scheduled Outcome cadence.
+  watchBroadFailureCount      Int                   @default(0)
+  watchBroadRetryAt           DateTime?
   watchLastError              String?
   watchInterval               ProjectWatchInterval?
   watchEveryMinutes           Int?
@@ -811,6 +816,8 @@ model Audit {
   /// *
   ///    * Inferred product intent: purpose, first-value journey, critical outcomes.
   productContract            Json?
+  /// Supported journey templates prioritized at admission from owner-confirmed context.
+  journeyPriority            String[]                     @default([])
   watchNotifiedAt            DateTime?
   recheckTrigger             RecheckTrigger?
   watchRegressionCount       Int?
@@ -1339,6 +1346,8 @@ model AuditPage {
 model AuditRunCost {
   auditId                  String   @id
   durationMs               Int
+  browserCapacityMs        Int?
+  browserCapacityComplete  Boolean  @default(false)
   llmInputTokens           Int      @default(0)
   llmOutputTokens          Int      @default(0)
   llmModel                 String?
@@ -1563,6 +1572,8 @@ model AuditExecutionTask {
   workToken         String?
   workGeneration    Int                     @default(0)
   workAttempts      Int                     @default(0)
+  browserCapacityMs Int                     @default(0)
+  browserMeteredGenerations Int             @default(0)
   workLeaseUntil    DateTime?
   workRetryAt       DateTime?
   workRecoveryUntil DateTime?
@@ -2972,6 +2983,12 @@ enum SiteNotificationLevel {
   OFF
 }
 
+enum SiteJourneyFocus {
+  CONTACT
+  SIGNUP
+  PRICING
+}
+
 enum SiteAgentMessageRole {
   USER
   ASSISTANT
@@ -3122,10 +3139,13 @@ model UptimeIncident {
   reason        String
   // Reuse the column originally introduced for certificate failures.
   failureOrigin String?              @map("tlsFailureOrigin")
+  failureStatusCode Int?
+  recoveryStatusCode Int?
   monitor       UptimeMonitor        @relation(fields: [monitorId], references: [id], onDelete: Cascade)
   notifications UptimeNotification[]
 
   @@index([monitorId, confirmedAt(sort: Desc)])
+  @@index([monitorId, version, recoveredAt])
   @@map("uptime_incidents")
 }
 

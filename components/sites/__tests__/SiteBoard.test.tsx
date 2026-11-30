@@ -1207,7 +1207,8 @@ describe('SiteBoard chrome', () => {
     fireEvent.click(screen.getByText('Advanced settings').closest('summary')!)
     await screen.findByRole('heading', { name: 'Automatic account checks' })
     // Core controls come first. Removal follows all website settings.
-    expect(screen.getAllByRole('heading', { level: 2 }).slice(0, 3).map((heading) => heading.textContent)).toEqual([
+    expect(screen.getAllByRole('heading', { level: 2 }).slice(0, 4).map((heading) => heading.textContent)).toEqual([
+      'Website',
       'Monitoring',
       'Notifications',
       'Automatic account checks',
@@ -1236,6 +1237,15 @@ describe('SiteBoard chrome', () => {
     for (const link of screen.getAllByRole('link', { name: 'Settings' })) {
       expect(link).toHaveAttribute('href', `${SITE_PATH}/settings`)
     }
+  })
+
+  it('uses the saved website name as the owner’s Overview heading', () => {
+    const view = boardView()
+    view.presentation.identity.name = 'Northside Bookkeeping'
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
+    const overview = within(screen.getByRole('main'))
+    expect(overview.getByRole('heading', { name: 'Northside Bookkeeping', level: 1 })).toBeVisible()
+    expect(overview.getByRole('link', { name: 'example.com' })).toHaveAttribute('href', '/sites/p_example')
   })
 
   it('hides optional areas without evidence for logged-out visitors', async () => {

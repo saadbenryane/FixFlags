@@ -2,9 +2,8 @@ import type { AuditAccessContext } from '@/lib/audit/access-context'
 import { customerSiteIdForAudit, siteBoardPath } from '@/lib/sites/site-id-for-audit'
 
 /**
- * Results belong to an account. A signed anonymous creator keeps the right to
- * follow and claim the check, but every response that carries findings,
- * captures or evidence treats that creator like a signed-out visitor.
+ * Full report, status and capture surfaces require ownership or their explicit
+ * share authority. The provisional Site owns the separate public page preview.
  */
 export function resultsRequireSignIn(access: AuditAccessContext | null | undefined): boolean {
   return access === 'anonymous_teaser'

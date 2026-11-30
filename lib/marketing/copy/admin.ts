@@ -11,6 +11,10 @@ export const ADMIN_COPY = {
     landingCompletedAnalysis: 'Journeys with a completed analysis',
     failedBeforeCompletion: 'Failed before analysis completion',
     completionCohort: 'Anonymous Site analysis cohort (started in the last 30 days)',
+    firstPreview: 'Time to first preview',
+    firstPreviewMissing: 'No preview recorded',
+    firstPreviewSample: (available: number, tracked: number) => `${available.toLocaleString()} of ${tracked.toLocaleString()} tracked starts`,
+    firstPreviewMeaning: 'Preview timing runs from admission to the first page observation available in the public preview.',
     completionMeaning: 'Completion records finished analysis, not customer usefulness. Owner feedback, copied handoffs, published changes, verified recovery and monitoring return require separate evidence.',
   },
   navigation: [

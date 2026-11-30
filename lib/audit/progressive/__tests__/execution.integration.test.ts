@@ -10,6 +10,13 @@ import { chromium, type Route } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { requestSiteRun } from '@/lib/sites/application/run-requests'
+import { createAndEnqueueAudit } from '@/lib/audit/create-audit'
+import * as auditUsage from '@/lib/audit/usage'
+import { PUBLIC_PREVIEW_RETRY_STARTED, publicPreviewEventKey } from '@/lib/analytics/public-preview-event'
+import { loadSiteFirstValueFunnel } from '@/lib/analytics/site-first-value-funnel'
+import { resolveSiteAccess } from '@/lib/sites/access'
+import { loadSiteResultsGate } from '@/lib/sites/application/results-gate'
+import { readSitePreview } from '@/lib/sites/results-gate-contract'
 import { buildExecutionSpec } from '@/lib/sites/application/execution-spec'
 import { retryAudit } from '@/lib/audit/retry-audit'
 import { getOwnedRun } from '@/lib/sites/application/run-queries'
@@ -43,7 +50,7 @@ import { updateOwnedSiteIdentity } from '@/lib/sites/application/settings-comman
 import { listSiteOutcomes, loadSiteOutcomeDetail } from '@/lib/sites/application/outcome-queries'
 import { confirmPageAvailability } from '@/lib/sites/application/outcome-commands'
 import { productTransaction } from '@/lib/billing/product-transaction'
-import { loadSiteRecord } from '@/lib/sites/ensure-site'
+import { ensureSiteForAudit, loadSiteRecord } from '@/lib/sites/ensure-site'
 import { loadMonitoringHistory } from '@/lib/sites/application/monitoring-history'
 import { classifyWatchResult, notifyWatchRegression, retryPendingWatchNotifications } from '@/lib/audit/project-watch'
 import { fetchPageSpeedData } from '@/lib/audit/pagespeed'
@@ -80,6 +87,8 @@ import { persistJourneyResult } from '@/lib/audit/journey/run-journey-reviews'
 import { outcomeArtifactNamespace } from '@/lib/integrity/artifact-namespace'
 import { createOverlayInteractionRecorder } from '@/lib/audit/browser/overlay-interaction'
 import { runFlowScan, type FlowScanResult } from '@/lib/audit/flow/run-flow-scan'
+import { JOURNEY_FOCUS_OBSERVATION } from '@/lib/audit/flow/journey-focus-observation'
+import { SITE_NAME_OBSERVATION } from '@/lib/audit/checks/site-name-observation'
 import { runFlowChecks } from '@/lib/audit/checks/flow'
 import { POST_CLICK_VERIFICATION_RULE } from '@/lib/audit/checks/flow-post-click'
 import { Resend } from 'resend'
@@ -192,6 +201,7 @@ run('migrated progressive execution', () => {
   let availabilityRedirect: 'sign-in' | 'challenge' | null = null
   let availabilityInterrupted = false
   let availabilityHeading: 'normal' | 'late-missing' | 'late-challenge' | 'oversized-label' | 'article' = 'normal'
+  let showSiteName = false
   let checkoutJourneyHealthy = false
   let checkoutJourneyAlternateControl = false
   let checkoutJourneyOriginalHidden = false
@@ -277,7 +287,15 @@ run('migrated progressive execution', () => {
     requests.push(req.url!)
     if (req.url === '/sitemap.xml' || req.url === '/canonical') await resources
     if (res.destroyed) return
-    if (req.url === '/pricing-navigation') {
+    if (req.url === '/' && showSiteName) {
+      res.setHeader('content-type', 'text/html')
+      res.end('<!doctype html><html lang="en"><head><title>Northside Bookkeeping | Small business services</title><meta property="og:site_name" content="Northside Bookkeeping"></head><body><main><h1>Bookkeeping for small businesses</h1></main></body></html>')
+    } else if (req.url === '/journey-focus' || req.url === '/journey-focus/contact') {
+      res.setHeader('content-type', 'text/html')
+      res.end(req.url === '/journey-focus'
+        ? '<!doctype html><title>Northside bookkeeping</title><main><h1>Bookkeeping for teams</h1><a href="/journey-focus/contact">Contact us</a></main>'
+        : '<!doctype html><title>Contact Northside</title><main><h1>Tell us about your team</h1><p>Our bookkeeping team can discuss your business needs.</p></main>')
+    } else if (req.url === '/pricing-navigation') {
       res.setHeader('content-type', 'text/html')
       const pricingHandler = pricingMode === 'wrong-plan' ? ' onclick="event.preventDefault();location.assign(\'/pricing-page?plan=free#plans\')"' : ''
       res.end('<!doctype html><title>Project planning</title><header><nav>' +
@@ -1346,6 +1364,133 @@ run('migrated progressive execution', () => {
     expect(await prisma.auditVerifierExecution.count()).toBe(0)
     expect(await prisma.auditPipelineEvent.count()).toBe(0)
   })
+
+  it('learns a customer journey through the browser worker and freezes its source in the next check', async () => withNativeScenario(async ({ projectId, userId }) => {
+    const transport = fixtureTransport()
+    const pageUrl = origin + '/journey-focus'
+    try {
+      await getAuditTaskQueue('browser').resume()
+      const first = await requestSiteRun({ projectId, userId, url: pageUrl, outcomeIds: [], source: 'WEB', scope: 'SITE' })
+      await vi.waitFor(async () => {
+        expect(await prisma.auditVerificationReceipt.findFirst({
+          where: { auditId: first.auditId!, targetKey: JOURNEY_FOCUS_OBSERVATION },
+        })).toMatchObject({ taskId: expect.any(String), pageUrl, detail: { focus: 'CONTACT', observedAt: expect.any(String) } })
+      }, { timeout: 25_000, interval: 150 })
+      await completeDocumentScope(first.auditId!)
+      const next = await requestSiteRun({ projectId, userId, url: pageUrl, outcomeIds: [], source: 'WEB', scope: 'SITE' })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: next.auditId! } })).toMatchObject({ journeyPriority: ['contact-support'] })
+      await completeDocumentScope(next.auditId!)
+    } finally { transport.mockRestore() }
+  }), 75_000)
+
+  it('carries a public homepage name from Chromium into private owner Settings', async () => withNativeScenario(async ({ projectId, userId }) => {
+    const transport = fixtureTransport()
+    showSiteName = true
+    const pageUrl = origin + '/'
+    try {
+      await getAuditTaskQueue('browser').resume()
+      const run = await requestSiteRun({ projectId, userId, outcomeIds: [], source: 'WEB', scope: 'SITE' })
+      await completeDocumentScope(run.auditId!)
+      const receipt = await prisma.auditVerificationReceipt.findFirstOrThrow({
+        where: { auditId: run.auditId!, targetKey: SITE_NAME_OBSERVATION },
+      })
+      expect(receipt).toMatchObject({ taskId: expect.any(String), pageUrl, scopeKey: 'product',
+        detail: { version: 1, name: 'Northside Bookkeeping', observedAt: expect.any(String) } })
+      const settings = await loadSiteHome(projectId, { ownerEvidence: true, readScope: 'settings', connections: Promise.resolve(null) })
+      expect(settings).toMatchObject({ site: { name: 'Independent native fixture' },
+        settings: { observedSiteName: { name: 'Northside Bookkeeping', observedAt: expect.any(String) } } })
+      expect((await loadSiteHome(projectId))?.settings.observedSiteName).toBeUndefined()
+    } finally { showSiteName = false; transport.mockRestore() }
+  }), 60_000)
+
+  it.each([
+    [200, 'passed', 'success'], [503, 'attention', 'http_error'],
+  ])('records the first available provisional preview before analysis completes (HTTP %s)', async (status, result, kind) => {
+    const since = new Date()
+    const visitorKey = randomUUID()
+    const transport = fixtureTransport()
+    // The web request cookie boundary is outside this worker integration.
+    const allowance = vi.spyOn(auditUsage, 'checkAnonymousAuditAllowed').mockResolvedValue({ allowed: true })
+    const claimCookie = vi.spyOn(auditUsage, 'trackAnonymousAuditId').mockResolvedValue(undefined)
+    const browserQueue = getAuditTaskQueue('browser')
+    await browserQueue.pause()
+    availabilityStatus = status
+    releaseResources()
+    let auditId: string | undefined
+    try {
+      const admitted = await createAndEnqueueAudit({ admission: { kind: 'new-check' }, url: origin + '/', visitorKey })
+      auditId = admitted.auditId
+      const key = publicPreviewEventKey(auditId)
+      const selectPreview = () => prisma.siteLifecycleEvent.findUnique({ where: { idempotencyKey: key } })
+      await vi.waitFor(async () => expect(await selectPreview()).toMatchObject({ name: 'public_preview_available',
+        userId: null, projectId: null, properties: null }), { timeout: 20_000, interval: 150 })
+      const firstReceipt = await selectPreview()
+      const access = await resolveSiteAccess(admitted.siteId, { sessionKey: visitorKey })
+      expect(access.ok).toBe(true)
+      if (!access.ok) throw new Error('The starting visitor could not access the admitted Site')
+      expect(await resolveSiteAccess(admitted.siteId, { sessionKey: randomUUID() })).toMatchObject({ ok: false })
+      expect(readSitePreview(await loadSiteResultsGate(access.site, false), admitted.siteId)).toMatchObject({ state: 'running',
+        observations: [{ check: 'page-response', result, pageResponse: { kind, status } }] })
+      const funnel = await loadSiteFirstValueFunnel(since)
+      expect(funnel).toMatchObject({ analysisCompleted: 0, publicPreview: { trackedStarts: 1,
+        available: 1, medianMs: expect.any(Number), p90Ms: expect.any(Number) } })
+
+      await browserQueue.resume()
+      if (status === 200) await vi.waitFor(async () => expect((await loadSiteResultsGate(access.site, false)).observations)
+        .toContainEqual({ check: 'title-presence', result: expect.any(String) }), { timeout: 25_000, interval: 150 })
+      await completeDocumentScope(auditId)
+      expect(readSitePreview(await loadSiteResultsGate(access.site, false), admitted.siteId))
+        .toMatchObject({ state: 'ready', limitedCoverage: true })
+      expect(await selectPreview()).toEqual(firstReceipt)
+    } finally {
+      availabilityStatus = 200
+      await browserQueue.resume()
+      transport.mockRestore(); allowance.mockRestore(); claimCookie.mockRestore()
+      if (auditId) {
+        await prisma.provisionalSite.deleteMany({ where: { sessionKey: visitorKey } })
+        await prisma.siteLifecycleEvent.deleteMany({ where: { idempotencyKey: { in: [`analyze_started:${auditId}`, publicPreviewEventKey(auditId)] } } })
+        await prisma.audit.deleteMany({ where: { id: auditId } })
+      }
+    }
+  }, 60_000)
+
+  it('publishes fresh preview observations through the worker after a failed provisional check is retried', async () => {
+    const visitorKey = randomUUID(), pageUrl = origin + '/'
+    const transport = fixtureTransport()
+    const claimCookie = vi.spyOn(auditUsage, 'trackAnonymousAuditId').mockResolvedValue(undefined)
+    const root = await prisma.audit.create({ data: { url: pageUrl, status: 'FAILED', auditMode: 'SINGLE', reviewDepth: 1, isPublic: false } })
+    try {
+      const site = await ensureSiteForAudit({ url: pageUrl, auditId: root.id, sessionKey: visitorKey })
+      const failed = await loadSiteResultsGate(site, false)
+      expect(failed).toMatchObject({ state: 'failed', retryAuditId: root.id })
+      await getAuditTaskQueue('browser').resume()
+      releaseResources()
+      const retry = await retryAudit(root.id, { userId: null, visitorKey, anonymousAuditIds: [root.id] })
+      expect(retry).toMatchObject({ siteId: site.siteId, reused: false })
+      expect(retry.auditId).not.toBe(root.id)
+      const id = retry.auditId!
+      const current = await resolveSiteAccess(site.siteId, { sessionKey: visitorKey })
+      expect(current).toMatchObject({ ok: true, site: { primaryAuditId: id } })
+      if (!current.ok) throw new Error('The initiating browser lost the provisional Site')
+
+      await completeDocumentScope(id)
+      const ready = readSitePreview(await loadSiteResultsGate(current.site, false), site.siteId)
+      expect(ready).toMatchObject({ state: 'ready', observations: expect.arrayContaining([
+        { check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } },
+        { check: 'title-presence', result: expect.any(String) },
+      ]) })
+      expect(ready).not.toHaveProperty('retryAuditId')
+      expect(await prisma.siteLifecycleEvent.findUnique({ where: { idempotencyKey: publicPreviewEventKey(id) } })).toBeNull()
+      expect(await prisma.siteLifecycleEvent.findUnique({ where: { idempotencyKey: `${PUBLIC_PREVIEW_RETRY_STARTED}:${id}` } })).toMatchObject({ name: PUBLIC_PREVIEW_RETRY_STARTED })
+      expect(await prisma.siteLifecycleEvent.findUnique({ where: { idempotencyKey: `analyze_started:${id}` } })).toBeNull()
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: root.id } })).toMatchObject({ status: 'FAILED' })
+    } finally {
+      transport.mockRestore(); claimCookie.mockRestore()
+      await prisma.provisionalSite.deleteMany({ where: { sessionKey: visitorKey } })
+      await prisma.audit.deleteMany({ where: { parentId: root.id } })
+      await prisma.audit.deleteMany({ where: { id: root.id } })
+    }
+  }, 60_000)
 
   it('publishes independent Search results before slow resources and retains independent Run gaps', async () => {
     const admitted = await requestSiteRun({ projectId, userId, outcomeIds: [], source: 'WEB', scope: 'SITE', idempotencyKey: 'progressive-search' })
@@ -7249,7 +7394,7 @@ run('migrated progressive execution', () => {
           expect(row?.workState).toBe('READY')
           return row!
         })
-        await updateOwnedSiteIdentity({ projectId, userId }, { origin: target })
+        await updateOwnedSiteIdentity({ projectId, userId }, { url: target })
         expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } }))
           .toMatchObject({ workState: 'BLOCKED', workErrorCode: 'BINDING_CHANGED' })
         await queue.resume()

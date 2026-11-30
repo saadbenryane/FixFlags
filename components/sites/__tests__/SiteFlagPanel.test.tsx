@@ -12,8 +12,8 @@ import { readSiteHomeView } from '@/lib/sites/site-view-contract'
 import { SITE_ACTION_COPY as A } from '@/lib/marketing/copy/site-actions'
 
 // The refresh contract under test supplies this existing action's running state.
-vi.mock('../SiteFlagActions', () => ({ SiteFlagActions: ({ verifying, initialVerificationAuditId }: { verifying: boolean; initialVerificationAuditId?: string }) =>
-  <button disabled={verifying} data-verification={initialVerificationAuditId}>Check recorded fix</button> }))
+vi.mock('../SiteFlagActions', () => ({ SiteFlagActions: ({ verifying, initialVerificationAuditId, evidenceFirst }: { verifying: boolean; initialVerificationAuditId?: string; evidenceFirst?: boolean }) =>
+  <button disabled={verifying} data-verification={initialVerificationAuditId} data-evidence-first={evidenceFirst}>Check recorded fix</button> }))
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -103,16 +103,13 @@ it.each(['still_open', 'regressed', 'could_not_verify', 'missing_evidence', 'inc
   expect(screen.getByRole('button', { name: 'Check recorded fix' })).toBeEnabled()
 })
 
-it('leads an unverified Flag with its evidence and keeps previous repair actions collapsed', async () => {
+it('places the evidence-first recheck after the recorded observation for an unverified Flag', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload({ status: 'UNVERIFIED' }))))
   render(panel(viewFixture()), { wrapper })
   const evidence = await screen.findByText('Recorded unnamed button')
-  const summary = screen.getByText(C.previousFixInstructions)
-  expect(evidence.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(summary.closest('details')).not.toHaveAttribute('open')
-  expect(screen.getByRole('button', { name: 'Check recorded fix' })).not.toBeVisible()
-  fireEvent.click(summary)
-  expect(screen.getByRole('button', { name: 'Check recorded fix' })).toBeVisible()
+  const recheck = screen.getByRole('button', { name: 'Check recorded fix' })
+  expect(evidence.compareDocumentPosition(recheck) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(recheck).toHaveAttribute('data-evidence-first', 'true')
 })
 
 it('does not treat an ordinary open Flag as a completed unsuccessful verification', async () => {

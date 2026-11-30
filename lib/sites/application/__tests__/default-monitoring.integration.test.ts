@@ -5,7 +5,7 @@ import * as transactions from '@/lib/billing/product-transaction'
 import { prisma } from '@/lib/db'
 import { ensureProductProject } from '@/lib/audit/ensure-product-project'
 import { ensureDefaultMonitoring, initializeDefaultMonitoring, MONITORING_SCHEDULE_UNAVAILABLE } from '../default-monitoring'
-import { removeSite, updateOwnedSiteIdentity } from '../settings-commands'
+import { removeSite, saveSiteSettings, updateOwnedSiteIdentity } from '../settings-commands'
 import * as betaPolicy from '@/lib/billing/beta-policy'
 import { activateSiteMonitoring, monitoringOptions } from '../monitoring-activation'
 import { setProjectWatch } from '../monitoring-settings'
@@ -42,15 +42,48 @@ run('automatic monitoring with migrated PostgreSQL', () => {
     const site = await prisma.project.findUniqueOrThrow({ where: { id: admissions[0].id }, include: {
       siteOutcomes: { include: { bindings: true } }, uptimeMonitor: true,
     } })
-    expect(site.url).toBe('http://example.com:8080')
+    expect(['http://example.com:8080/pricing', 'http://example.com:8080/contact']).toContain(site.url)
     expect(site.watchInterval).toBe('WEEKLY')
     expect(site.watchNextRunAt).toBeInstanceOf(Date)
-    expect(site.uptimeMonitor).toMatchObject({ enabled: true, targetUrl: 'http://example.com:8080/', state: 'unknown', version: 1 })
+    expect(site.uptimeMonitor).toMatchObject({ enabled: true, targetUrl: site.url, state: 'unknown', version: 1 })
     expect(site.siteOutcomes).toHaveLength(1)
     expect(site.siteOutcomes[0].confirmedAt).toBeInstanceOf(Date)
     expect(site.siteOutcomes[0].bindings).toHaveLength(1)
     expect(site.siteOutcomes[0].bindings[0]).toMatchObject({ mechanism: 'HTTP_AVAILABILITY', required: true, enabled: true,
-      config: { startUrl: 'http://example.com:8080', expectedSelector: 'body' } })
+      config: { startUrl: site.url, expectedSelector: 'body' } })
+  })
+
+  it('updates the check address with both monitoring targets and keeps the earlier record in its own generation', async () => {
+    const scope = 'https://settings-address.example.com'
+    const site = await prisma.project.create({ data: { userId, name: 'Settings fixture', url: scope, canonicalHost: 'settings-address.example.com' } })
+    try {
+      await transactions.productTransaction(tx => ensureDefaultMonitoring(tx, site.id, userId, now))
+      const oldMonitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.id } })
+      const previousProbe = await prisma.uptimeProbe.create({ data: { monitorId: oldMonitor.id, version: oldMonitor.version,
+        targetUrl: oldMonitor.targetUrl, scheduledAt: now, observedAt: now, attempt: 1, result: 'OK', reason: 'response_ok',
+        statusCode: 200, durationMs: 50, finalUrl: oldMonitor.targetUrl } })
+      const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: site.id, slug: 'page-loads' }, include: { bindings: true } })
+      await prisma.project.update({ where: { id: site.id }, data: { watchLastRunAt: now } })
+      const owner = { projectId: site.id, userId }
+      await expect(saveSiteSettings({ ...owner, userId: 'another-owner' }, { checkAddress: scope + '/contact' })).rejects.toMatchObject({ status: 404 })
+      await expect(saveSiteSettings(owner, { checkAddress: 'https://other.example.com/contact' })).rejects.toMatchObject({ code: 'PROJECT_HOST_MISMATCH' })
+      expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.id } })).toEqual(oldMonitor)
+
+      const checkAddress = scope + '/contact'
+      expect(await saveSiteSettings(owner, { checkAddress })).toEqual({ ok: true, checkAddress })
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: site.id } })).toMatchObject({
+        url: checkAddress, watchTargetRevision: 2, watchLastRunAt: null, watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date),
+      })
+      expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.id } })).toMatchObject({
+        id: oldMonitor.id, targetUrl: checkAddress, version: oldMonitor.version + 1, state: 'unknown', lastCheckedAt: null,
+      })
+      expect(await prisma.outcomeExecutionBinding.findUniqueOrThrow({ where: { id: outcome.bindings[0].id } })).toMatchObject({
+        version: 2, config: { startUrl: checkAddress, expectedSelector: 'body' },
+      })
+      expect(await prisma.uptimeProbe.findUniqueOrThrow({ where: { id: previousProbe.id } })).toEqual(previousProbe)
+      await saveSiteSettings(owner, { checkAddress })
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: site.id } })).toMatchObject({ watchTargetRevision: 2 })
+    } finally { await prisma.project.delete({ where: { id: site.id } }) }
   })
 
   it('preserves existing Outcome identity, custom name, confirmation, binding and schedule on repeated setup', async () => {
@@ -68,12 +101,12 @@ run('automatic monitoring with migrated PostgreSQL', () => {
     expect(saved.bindings[0]).toMatchObject({ id: binding.id, version: 3 })
     expect(await transactions.productTransaction(tx => ensureDefaultMonitoring(tx, site.id, 'foreign-user', now))).toBe(false)
     try {
-      await updateOwnedSiteIdentity({ projectId: site.id, userId }, { origin: 'https://example.com' })
+      await updateOwnedSiteIdentity({ projectId: site.id, userId }, { url: 'https://example.com' })
       await transactions.productTransaction(tx => ensureDefaultMonitoring(tx, site.id, userId, now))
       expect(await prisma.outcomeExecutionBinding.findUniqueOrThrow({ where: { id: binding.id } }))
         .toMatchObject({ version: 3, config: binding.config })
     } finally {
-      await updateOwnedSiteIdentity({ projectId: site.id, userId }, { origin: site.url })
+      await updateOwnedSiteIdentity({ projectId: site.id, userId }, { url: site.url })
     }
   })
 

@@ -36,12 +36,12 @@ describe('workspace projections', () => {
     const view = siteViewFixture()
     const confirmedAt = '2026-11-03T00:00:00Z', supersededAt = '2026-11-05T00:00:00Z'
     view.uptimeEvents = [{ id: 'incident', targetUrl: pricing, startedAt: confirmedAt, confirmedAt,
-      recoveredAt: null, supersededAt, reason: 'response_error' }]
+      recoveredAt: null, supersededAt, reason: 'response_error', failureStatusCode: 404 }]
     const events = projectSiteBoard(view, view.site.siteId, true, false, null).timelineEvents.filter(event => event.id.startsWith('uptime-'))
     expect(events).toMatchObject([
       { title: U.targetChanged, detail: pricing, dateTime: supersededAt, state: 'unknown',
         evidenceHref: `/sites/${view.site.siteId}#category-uptime` },
-      { title: U.eventDown, detail: pricing, dateTime: confirmedAt, state: 'attention' },
+      { title: U.eventDown, detail: pricing, dateTime: confirmedAt, state: 'attention', resultLabel: 'HTTP 404' },
     ])
   })
   it('keeps one shared Flag on each affected page with only that page’s capture', () => {

@@ -19,6 +19,8 @@ export function BrokenLinkCheckerClient() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<BrokenLinksResult | null>(null)
+  const unverified = result?.unverified ?? []
+  const browserOnly = result?.browserOnly ?? 0
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -53,19 +55,27 @@ export function BrokenLinkCheckerClient() {
     <ToolUrlForm url={url} onUrlChange={value => { setUrl(value); setError('') }} onSubmit={handleSubmit} loading={loading} error={error} ctaLabel={C.ctaScan} loadingLabel={C.loading} />
     {result ? <section aria-labelledby="broken-links-result" className="space-y-4">
       {result.checked === 0 ? <Card variant="strong" className="p-6 text-center"><h2 id="broken-links-result" className="font-semibold">{C.noLinks}</h2></Card>
-        : result.broken.length === 0 ? <Card variant="strong" className="p-6 text-center">
+        : result.broken.length === 0 && unverified.length === 0 ? <Card variant="strong" className="p-6 text-center">
           <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-success" aria-hidden />
           <h2 id="broken-links-result" className="font-semibold">{C.clearHeading}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{C.clearSubhead(result.checked)}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{C.clearSubhead}</p>
         </Card>
-        : <>
+        : result.broken.length > 0 ? <>
           <h2 id="broken-links-result" className="flex items-center gap-2 font-semibold"><Link2Off className="h-5 w-5 text-destructive" aria-hidden />{C.brokenHeading(result.broken.length)}</h2>
           <ul className="space-y-3">{result.broken.map(link => <li key={link.url}><Card variant="strong" className="p-4">
             <p className="break-all font-mono text-sm">{link.path}</p>
             <p className="mt-1 text-sm font-medium text-destructive">{C.status(link.status)}</p>
             <p className="mt-1 text-xs text-muted-foreground">{C.linkText(link.text)}</p>
           </Card></li>)}</ul>
-        </>}
+        </> : <h2 id="broken-links-result" className="font-semibold">{C.unverifiedHeading(unverified.length)}</h2>}
+      {unverified.length > 0 ? <div className="space-y-2">
+        {result.broken.length > 0 ? <h3 className="font-semibold">{C.unverifiedHeading(unverified.length)}</h3> : null}
+        <p className="text-sm text-muted-foreground">{C.unverifiedBody}</p>
+        <ul className="space-y-2">{unverified.map(link => <li key={link.url} className="break-all text-sm">
+          <span className="font-mono">{link.path}</span>{' · '}<span>{C.status(link.status)}</span>
+        </li>)}</ul>
+      </div> : null}
+      {browserOnly > 0 ? <p className="text-center text-xs text-muted-foreground">{C.browserOnly(browserOnly)}</p> : null}
       {result.checked > 0 ? <p className="text-center text-xs text-muted-foreground">{C.summary(result.checked, result.skipped)}</p> : null}
     </section> : null}
     <Card id="tool-audit" variant="strong" className="scroll-mt-24 p-6">
