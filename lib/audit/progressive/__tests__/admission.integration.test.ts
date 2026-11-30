@@ -19,9 +19,14 @@ run('bounded progressive graph admission across independent resource queues', ()
   const audits: string[] = []
   const origin = 'https://example.com'
   const requests: string[] = []
+  let legacyDocumentPath: string | undefined
   const server = createServer((request, response) => {
     requests.push(request.url!)
     response.setHeader('content-type', 'text/html')
+    if (request.url === legacyDocumentPath) {
+      response.end('<!doctype html><title>Café hours</title><main>Opening\0hours</main>')
+      return
+    }
     response.end('<!doctype html><html lang="en"><head><title>Admission fixture</title></head><body><main>Public page</main></body></html>')
   })
   let workers: ReturnType<typeof startProgressiveWorkers> | undefined
@@ -126,6 +131,22 @@ run('bounded progressive graph admission across independent resource queues', ()
       .toMatchObject({ workState: 'READY', workAttempts: 0 })
     expect(await getAuditTaskQueue('pagespeed').isPaused()).toBe(true)
   })
+
+  it('publishes an HTTP observation with a legacy text separator on the first attempt', async () => {
+    const audit = await createAudit('security-headers-missing')
+    legacyDocumentPath = new URL(audit.url).pathname
+    try {
+      await coordinateProgressiveAudit(audit.id)
+      await vi.waitFor(async () => {
+        const task = (await loadTasks(audit.id)).find(item => item.workKind === 'http')
+        expect(task).toMatchObject({ workState: 'COMPLETED', workAttempts: 1, workErrorCode: null })
+        const { document } = httpArtifactSchema.parse(readArtifact(task!.workResult, 'http').data)
+        expect(document).toMatchObject({ url: audit.url, status: 200, complete: true,
+          body: expect.stringContaining('Café hours</title><main>Opening\ufffdhours') })
+        expect(await prisma.flag.findFirst({ where: { auditId: audit.id, checkId: 'security-headers-missing' } })).not.toBeNull()
+      }, { timeout: 12_000, interval: 75 })
+    } finally { legacyDocumentPath = undefined }
+  }, 20_000)
 
   it('bounds concurrent resource deliveries while admitting independent graphs and recovering waiting work', async () => {
     const window = taskDeliveryWindow('pagespeed')

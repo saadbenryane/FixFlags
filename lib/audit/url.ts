@@ -35,13 +35,13 @@ async function readGzipDocument(input: Buffer, maxBytes: number, signal: AbortSi
 }
 
 /** Decode collected bytes once, after transport and file decompression. The
- * shared HTML sniffer handles BOM, HTTP, meta and XML declarations without
- * rewriting the source. Undeclared documents retain the existing UTF-8 default. */
+ * shared sniffer handles BOM, HTTP, meta and XML declarations. Normalize NUL
+ * to a replacement character so adjacent text remains separate in stored evidence. */
 function decodeDocument(bytes: Buffer, contentType?: string) {
   let charset: string | undefined
   try { charset = new MIMEType(contentType ?? '').params.get('charset') ?? undefined }
   catch { /* A malformed media type cannot discard otherwise collected evidence. */ }
-  return decodeBuffer(bytes, { transportLayerEncodingLabel: charset, defaultEncoding: 'utf-8' })
+  return decodeBuffer(bytes, { transportLayerEncodingLabel: charset, defaultEncoding: 'utf-8' }).replaceAll('\0', '\ufffd')
 }
 
 export function isBlockedHostname(hostname: string, allowDevLocalhost = process.env.DEV_ALLOW_LOCALHOST === 'true'): boolean {
