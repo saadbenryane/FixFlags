@@ -69,6 +69,12 @@ export type WatchLaunchReadiness = {
     targetFailuresExcluded: number
     terminalCompletions: number
     terminalCompletionRate: number | null
+    outcomeCoverage: {
+      allRecordedConclusive: number
+      mixed: number
+      inconclusiveOnly: number
+      noAssessments: number
+    }
     lostScheduledRuns: number
     notificationAttempts: number
     durableNotificationRecords: number
@@ -153,6 +159,15 @@ export function calculateWatchLaunchReadiness(input: {
   const completedAudits = settled.filter(
     (run) => run.status === 'COMPLETED' && run.audit?.status === 'COMPLETED',
   )
+  const outcomeCoverage = { allRecordedConclusive: 0, mixed: 0, inconclusiveOnly: 0, noAssessments: 0 }
+  for (const run of completedAudits) {
+    if (run.completedAt === null) continue
+    const conclusive = run.assessments.filter(({ state }) => state === 'CLEAR' || state === 'FLAG').length
+    if (run.assessments.length === 0) outcomeCoverage.noAssessments += 1
+    else if (conclusive === 0) outcomeCoverage.inconclusiveOnly += 1
+    else if (conclusive < run.assessments.length) outcomeCoverage.mixed += 1
+    else outcomeCoverage.allRecordedConclusive += 1
+  }
   const attemptedNotifications = completedAudits.filter(
     (run) => (run.audit?.watchNotificationAttempts ?? 0) > 0,
   )
@@ -304,6 +319,7 @@ export function calculateWatchLaunchReadiness(input: {
       targetFailuresExcluded: targetFailures.length,
       terminalCompletions,
       terminalCompletionRate: terminalRate === null ? null : percentage(terminalCompletions, comparableRuns.length),
+      outcomeCoverage,
       lostScheduledRuns: lostRuns.length,
       notificationAttempts: attemptedNotifications.length,
       durableNotificationRecords: durableNotifications.length,

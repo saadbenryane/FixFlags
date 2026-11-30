@@ -404,6 +404,22 @@ export default async function AdminAnalyticsPage() {
         </div>
         <Card>
           <CardHeader>
+            <CardTitle className="text-sm">{ADMIN_COPY.analytics.watchOutcomeCoverage.title}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.description}</p>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(watchLaunchReadiness.metrics.outcomeCoverage).map(([key, count]) => (
+                <div key={key} className="space-y-1">
+                  <dt className="text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.labels[key as keyof typeof ADMIN_COPY.analytics.watchOutcomeCoverage.labels]}</dt>
+                  <dd className="font-medium tabular-nums">{count.toLocaleString()}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
             <CardTitle className="text-sm">Release gates</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">

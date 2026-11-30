@@ -107,6 +107,25 @@ describe('Watch launch readiness', () => {
     expect(readiness.metrics.medianWatchCostUsd).toBe(0.3)
   })
 
+  it('distinguishes finished work from conclusive assessments in the settled cohort', () => {
+    const runs = [
+      run(0, { assessments: [{ state: 'CLEAR' }, { state: 'FLAG' }] }),
+      run(1, { assessments: [{ state: 'FLAG' }, { state: 'COULD_NOT_VERIFY' }] }),
+      run(2, { assessments: [{ state: 'COULD_NOT_VERIFY' }] }),
+      run(3, { assessments: [] }),
+      run(4, { status: 'FAILED' }),
+      run(5, { completedAt: null }),
+      run(6, { audit: null }),
+      run(7, { requestedAt: new Date(AS_OF.getTime() - 60_000) }),
+    ]
+
+    const { metrics } = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs })
+    expect(metrics.terminalCompletions).toBe(5)
+    expect(metrics.outcomeCoverage).toEqual({
+      allRecordedConclusive: 1, mixed: 1, inconclusiveOnly: 1, noAssessments: 1,
+    })
+  })
+
   it('keeps unexercised paths collecting instead of treating absence as success', () => {
     const readiness = calculateWatchLaunchReadiness({
       asOf: AS_OF,

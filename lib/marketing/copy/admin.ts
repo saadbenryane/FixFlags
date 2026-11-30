@@ -16,6 +16,16 @@ export const ADMIN_COPY = {
     firstPreviewSample: (available: number, tracked: number) => `${available.toLocaleString()} of ${tracked.toLocaleString()} tracked starts`,
     firstPreviewMeaning: 'Preview timing runs from admission to the first page observation available in the public preview.',
     completionMeaning: 'Completion records finished analysis, not customer usefulness. Owner feedback, copied handoffs, published changes, verified recovery and monitoring return require separate evidence.',
+    watchOutcomeCoverage: {
+      title: 'Outcome evidence from completed Watch runs',
+      description: 'Each run appears once. A conclusive assessment recorded Clear or a Flag. These counts cover recorded assessments.',
+      labels: {
+        allRecordedConclusive: 'All recorded assessments conclusive',
+        mixed: 'Conclusive and inconclusive',
+        inconclusiveOnly: 'Inconclusive only',
+        noAssessments: 'No assessments recorded',
+      },
+    },
   },
   navigation: [
     { href: '/admin', label: 'Overview', icon: 'overview' },
