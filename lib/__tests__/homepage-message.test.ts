@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { CARE_HOME, SEO } from '@/lib/marketing/copy-barrel'
 import { PUBLIC_SITE_COPY } from '@/lib/marketing/copy/public-site'
 import { REVIEW_ENTRY } from '@/lib/marketing/copy/terminology'
@@ -26,6 +27,10 @@ describe('shared product story contracts', () => {
   it('keeps the hero and social artwork on the same product promise', () => {
     expect(CARE_HOME.hero.headline.join(' ')).toBe(BRAND.tagline)
     expect(SOCIAL_CARD.headline.join(' ')).toBe(BRAND.tagline)
+  })
+  it('uses the shared product promise in the installable web app description', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8'))
+    expect(manifest.description).toBe(PRODUCT_STORY.summary)
   })
   it('keeps the first analysis and public evidence destinations reachable before signup', () => {
     expect(REVIEW_ENTRY.href).toBe('/new')

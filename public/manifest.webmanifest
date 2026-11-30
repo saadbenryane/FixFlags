@@ -1,7 +1,7 @@
 {
   "name": "FixFlags",
   "short_name": "FixFlags",
-  "description": "Find what’s broken. Hand your AI the fix. Prove it worked.",
+  "description": "More visitors. More customers. Fewer things going wrong.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
