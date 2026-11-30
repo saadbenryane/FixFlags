@@ -20,13 +20,10 @@ export const SIGNATURE_SEQUENCE = {
   },
   steps: [
     { id: 'check', tab: CHECK, caption: 'We open your live site and try it like a visitor.', points: ['A real browser', 'Phone and desktop', 'Your live site'] },
-    { id: 'flag', tab: FLAG, caption: 'Anything broken gets a Flag, with the evidence.', points: ['Screenshot', 'What happened', 'What should happen'] },
-    { id: 'fix', tab: FIX, caption: 'Paste the fix instructions into your AI tool.', points: [] },
+    { id: 'flag', tab: FLAG, caption: 'A Flag shows what went wrong and where.', points: ['Screenshot', 'What happened', 'What should happen'] },
+    { id: 'fix', tab: FIX, caption: 'Get the steps to fix it yourself or share them with your team.', points: [] },
     { id: 'verify', tab: VERIFY, caption: 'We recheck your live site ourselves and keep the receipt.', points: ['Same page', 'Same action', 'Before and after'] },
   ],
-  /** The AI tools shown on the Fix step. */
-  tools: ['Lovable', 'Bolt', 'Replit', 'Cursor', 'Claude Code'],
-  toolsLabel: 'Works with',
   check: {
     title: 'Checking everydaygoods.example',
     state: 'Running',
@@ -41,8 +38,8 @@ export const SIGNATURE_SEQUENCE = {
     ],
   },
   fix: {
-    tool: 'Claude Code',
-    command: 'Fix this FixFlags Flag',
+    title: 'Fix instructions',
+    command: 'Restore Add to cart',
     lines: [
       'Page: /products/canvas-tote',
       'Action: select Add to cart',

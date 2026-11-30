@@ -100,7 +100,7 @@ export const AI_BUILDERS_PAGE = {
   loop: [
     { label: PRODUCT_STORY.loop[0], title: 'Check the live site', body: 'Paste your published URL. No install. Free account, free during open beta.' },
     { label: PRODUCT_STORY.loop[1], title: 'See what’s broken', body: 'Each Flag shows the page, what happened, what should happen, and the evidence.' },
-    { label: PRODUCT_STORY.loop[2], title: 'Hand your AI the fix', body: 'Copy the fix instructions into the tool you build with. Review the change and publish.' },
+    { label: PRODUCT_STORY.loop[2], title: 'Share the fix instructions', body: 'Copy the fix instructions into the tool you build with. Review the change and publish.' },
     { label: PRODUCT_STORY.loop[3], title: 'Prove it worked', body: 'Select Recheck. FixFlags checks the same page and action on the live site.' },
   ],
   why: {
@@ -110,8 +110,8 @@ export const AI_BUILDERS_PAGE = {
   tool: {
     back: 'All AI tools',
     label: (name: string) => `FixFlags for ${name}`,
-    title: (name: string) => `${name} built it. We make sure it works.`,
-    titleLines: (name: string) => [`${name} built it.`, 'We make sure it works.'] as const,
+    title: (name: string) => `Built with ${name}? Check the live site.`,
+    titleLines: (name: string) => [`Built with ${name}?`, 'Check the live site.'] as const,
     stepsTitle: 'How it works',
     steps: (tool: AiBuilderTool) => [
       { title: 'Check your live site', body: 'Paste your published URL into FixFlags. Nothing to install. Free account, free during open beta.' },

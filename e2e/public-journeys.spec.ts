@@ -23,7 +23,7 @@ for (const height of [900, 225]) {
     await page.goto('/')
     const consent = page.getByRole('dialog', { name: ANALYTICS_CONSENT_COPY.title })
     await expect(consent).toBeVisible()
-    const copy = page.getByRole('button', { name: CARE_HOME.builtForAi.copy, exact: true })
+    const copy = page.getByRole('button', { name: CARE_HOME.fixHandoff.copy, exact: true })
     await copy.click()
     const toast = page.getByRole('button', { name: 'Dismiss confirmation', exact: true })
     const manual = page.getByRole('textbox', { name: HOMEPAGE_SAMPLE.guidanceLabel, exact: true })

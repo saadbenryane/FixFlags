@@ -21,8 +21,6 @@
   color: hsl(var(--foreground)); font-size: var(--text-caption); font-weight: 550; box-shadow: var(--shadow-chip);
 }
 .points li:not(:has(svg))::before { content: ''; width: 5px; height: 5px; border-radius: var(--radius-pill); background: hsl(var(--brand)); }
-.toolMark { display: inline-flex; width: 15px; height: 15px; flex: none; }
-.toolMark svg { width: 100%; height: 100%; }
 
 /* The rail: four stations that warm to Flag Orange as the story moves. Filled shapes only. */
 .rail {
@@ -107,7 +105,6 @@
 .terminalBar { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; background: hsl(var(--stage-raised)); color: hsl(var(--stage-muted)); font-size: var(--text-xs); font-weight: 550; }
 .terminalBody { padding: 16px; font-family: var(--font-mono), monospace; font-size: var(--text-xs); line-height: 1.7; }
 .command { margin: 0 0 8px; font-weight: 600; }
-.command span { color: hsl(var(--brand)); }
 .terminalBody ul { margin: 0; padding: 0 0 0 12px; list-style: none; color: hsl(var(--stage-muted)); }
 .copyState { position: relative; display: inline-flex; align-items: center; margin: 14px 0 0; padding: 7px 12px; border-radius: 8px; background: hsl(var(--brand-control)); color: hsl(var(--brand-foreground)); font-family: var(--font-sans), sans-serif; font-size: var(--text-caption); font-weight: 600; }
 .copied { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: inherit; background: color-mix(in srgb, hsl(var(--success)) 62%, hsl(240 10% 7%)); color: hsl(var(--success-foreground)); opacity: 1; }

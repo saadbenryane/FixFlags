@@ -24,7 +24,7 @@ import { HomepageDeferredDashboard } from './HomepageDeferredDashboard'
 import { SITE_ROUTES, type SiteRoute } from '@/components/sites/SiteWorkspaceNavigation'
 import { HomepageCheckCoverage } from './HomepageCheckCoverage'
 import { HomepageFinalSection, HomepageLoopSection, HomepageOutcomes, HomepageQuestions, type HomepageCopyResult, type HomepageCopySource } from './HomepageSections'
-import { HomepageBuiltForAiSection } from './HomepageStorySections'
+import { HomepageFixHandoff } from './HomepageStorySections'
 import { SignatureSequence } from './SignatureSequence'
 import s from './CareHomepage.module.css'
 
@@ -112,7 +112,7 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
     <HomepageOutcomes />
     <SignatureSequence />
     <HomepageCheckCoverage />
-    <HomepageBuiltForAiSection onCopy={(source, prompt) => void copyFlag(source, prompt)} copyResult={copyResult} manualPrompt={selected === null ? manualPrompt : null} />
+    <HomepageFixHandoff onCopy={(source, prompt) => void copyFlag(source, prompt)} copyResult={copyResult} manualPrompt={selected === null ? manualPrompt : null} />
     <HomepageLoopSection onOpenFlag={trigger => { openCard('site'); setFlag('availability'); opener.current = trigger }} />
     <HomepageQuestions />
     <HomepageFinalSection />

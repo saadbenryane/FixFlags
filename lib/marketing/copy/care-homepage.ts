@@ -60,31 +60,16 @@ export const CARE_HOME = {
     ],
   },
   checks: HOMEPAGE_CHECK_COVERAGE,
-  builtForAi: {
+  fixHandoff: {
     label: 'Fix and verify',
     titleLines: ['Know what to fix.', 'See when it works.'] as const,
-    body: 'A Flag shows what happened on a specific page. Share the instructions with your developer or AI tool, then run a fresh check to verify the change.',
+    body: 'When something gets in a customer’s way, you get the exact page, what happened, and a clear next step.',
     cardLabel: 'Fix instructions',
     sampleLabel: 'Sample',
     copy: 'Copy fix instructions',
-    waysLabel: 'Hand it off your way',
     ways: [
-      { id: 'paste', title: 'Copy and paste', body: 'One fix, or all of them at once, into the AI you build with.' },
-      { id: 'agent', title: 'Connect your agent', body: 'Over MCP, your agent reads your Flags and asks FixFlags to recheck when it’s done.', action: 'Connect with MCP', href: '/connect-ai' },
-      { id: 'record', title: 'Linked to the full record', body: 'Every fix points back to its Flag, so a connected agent can read the evidence itself.' },
-    ],
-    toolsLabel: 'AI tools',
-    guideAction: (tool: string) => `Using FixFlags with ${tool}`,
-    tools: [
-      { key: 'lovable', label: 'Lovable' },
-      { key: 'bolt', label: 'Bolt' },
-      { key: 'replit', label: 'Replit' },
-      { key: 'cursor', label: 'Cursor' },
-      { key: 'claude-code', label: 'Claude Code' },
-    ],
-    reasons: [
-      { id: 'tokens', title: 'Save your building tokens', body: 'Checks run in FixFlags, not in your AI tool. Your AI gets one clear problem, not a “check everything” prompt.' },
-      { id: 'proof', title: 'A second pair of eyes', body: 'Your AI saying it worked isn’t proof. We recheck the live site and show you the result.' },
+      { id: 'share', title: 'Share the fix', body: 'Use the instructions yourself or send them to whoever looks after your site. The Flag keeps the evidence in one place.' },
+      { id: 'verify', title: 'Check the change', body: 'After you publish the fix, recheck the same page or action and see what FixFlags observes.' },
     ],
   },
   workflow: {

@@ -4,8 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { Route } from 'next'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, BadgeCheck, Check, Flag, ScanSearch, Sparkles, Terminal } from 'lucide-react'
-import { EditorMark } from '@/components/brand/EditorMarks'
+import { ArrowRight, BadgeCheck, Check, FileText, Flag, ScanSearch, Sparkles } from 'lucide-react'
 import { SIGNATURE_SEQUENCE as C } from '@/lib/marketing/copy/signature-sequence'
 import s from './SignatureSequence.module.css'
 
@@ -51,9 +50,9 @@ function Layers() {
     </div>
     <div className={s.layer} data-for="fix">
       <div className={s.terminal}>
-        <p className={s.terminalBar}><Terminal size={13} aria-hidden="true" />{C.fix.tool}</p>
+        <p className={s.terminalBar}><FileText size={13} aria-hidden="true" />{C.fix.title}</p>
         <div className={s.terminalBody}>
-          <p className={s.command}><span aria-hidden="true">&gt;</span> {C.fix.command}</p>
+          <p className={s.command}>{C.fix.command}</p>
           <ul>{C.fix.lines.map((line, index) => <li key={line} style={{ '--i': index } as React.CSSProperties}>{line}</li>)}</ul>
           <p className={s.copyState} aria-hidden="true"><span>{C.fix.copy}</span><span className={s.copied}><Check size={13} strokeWidth={2.6} />{C.fix.copied}</span></p>
         </div>
@@ -128,7 +127,6 @@ export function SignatureSequence() {
           <h3 ref={node => { headings.current[index] = node }}>{item.tab}<span aria-hidden="true">.</span></h3>
           <p>{item.caption}</p>
           {item.points.length ? <ul className={s.points}>{item.points.map(point => <li key={point}>{point}</li>)}</ul> : null}
-          {item.id === 'fix' ? <ul className={s.points} aria-label={C.toolsLabel}>{C.tools.map(name => <li key={name}><EditorMark name={name} className={s.toolMark} />{name}</li>)}</ul> : null}
           {item.id === 'verify' ? <Link href={C.verifyAction.href as Route} className={s.link}>{C.verifyAction.label}<ArrowRight size={16} aria-hidden="true" /></Link> : null}
         </div>
       </li>)}

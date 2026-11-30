@@ -3,6 +3,7 @@ import { AI_BUILDER_TOOLS } from './copy/ai-builders'
 import { SEO } from './copy'
 import { PUBLIC_OFFER } from './copy/public-offer'
 import { PUBLIC_RESEARCH_COPY } from './copy/research'
+import { PRODUCT_STORY } from './copy/product-story'
 
 export type SeoPageKey = keyof typeof SEO
 
@@ -63,12 +64,9 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
   {
     title: 'Product',
     links: [
-      { path: '/', label: 'Home', note: 'Find what’s broken. Hand your AI the fix. Prove it worked.' },
-      { path: '/ai-builders', label: 'For AI builders', note: 'Check the live site your AI tool built and hand it the fix' },
-      ...AI_BUILDER_TOOLS.map(tool => ({ path: `/ai-builders/${tool.slug}`, label: `FixFlags for ${tool.name}`, note: tool.summary })),
+      { path: '/', label: 'Home', note: PRODUCT_STORY.description },
       { path: '/for-agencies', label: 'For agencies', note: 'Check client websites without installing anything and prove each fix' },
       { path: '/compare', label: 'Compare', note: 'FixFlags beside Elu, Lighthouse, uptime monitors, and Checkly, with sources' },
-      { path: '/connect-ai', label: 'FixFlags and your AI', note: 'Connect your coding agent over MCP, or copy and paste focused fix instructions' },
       { path: '/coverage', label: 'What FixFlags checks', note: 'Coverage, setup, and evidence limits' },
       { path: '/security', label: 'Privacy and security', note: 'Evidence access, AI processing, and control' },
       { path: '/how-it-works', label: 'Product', note: 'URL in, Site board, Flags, Verify, Watch, and the interactive sample' },
@@ -93,6 +91,14 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
       { path: '/help/account-and-billing/free-and-pro', label: 'Free vs Pro' },
       { path: '/help/troubleshooting/check-failed-or-stuck', label: 'A check failed or is stuck' },
       { path: '/help/troubleshooting/contact-support', label: 'Contact support' },
+    ],
+  },
+  {
+    title: 'For AI builders',
+    links: [
+      { path: '/ai-builders', label: 'For AI builders', note: 'Check your published website and verify changes after you publish' },
+      ...AI_BUILDER_TOOLS.map(tool => ({ path: `/ai-builders/${tool.slug}`, label: `FixFlags for ${tool.name}`, note: tool.summary })),
+      { path: '/connect-ai', label: 'FixFlags and your AI', note: 'Connect your coding agent over MCP, or copy and paste focused fix instructions' },
     ],
   },
   {

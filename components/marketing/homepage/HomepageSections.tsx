@@ -12,7 +12,7 @@ import { MarketingSectionHeader } from '../MarketingSectionHeader'
 import s from './CareHomepage.module.css'
 import t from './HomepageSections.module.css'
 
-export type HomepageCopySource = 'read' | 'ai' | 'all'
+export type HomepageCopySource = 'read' | 'handoff' | 'all'
 export type HomepageCopyResult = { source: HomepageCopySource; message: string } | null
 
 const N = C.notifications

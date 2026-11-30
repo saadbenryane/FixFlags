@@ -14,6 +14,14 @@ describe('pre-publish brand discovery copy', () => {
     assert.doesNotMatch(SEO.home.description, FEATURE_FLAG_INFRA)
   })
 
+  it('uses the homepage description in discovery and keeps builder guides in their own section', () => {
+    const [product] = LLMS_SECTIONS
+    assert.equal(product.links[0]?.path, '/')
+    assert.equal(product.links[0]?.note, SEO.home.description)
+    assert.ok(LLMS_SECTIONS.find(section => section.title === 'For AI builders')?.links.some(link => link.path === '/ai-builders'))
+    assert.ok(!product.links.some(link => link.path.startsWith('/ai-builders')))
+  })
+
   it('names FixFlags on pricing and use-case sitelinks', () => {
     assert.match(SEO.pricing.title, /FixFlags/)
     assert.match(SEO.pricing.description, /open beta/i)

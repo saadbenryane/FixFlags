@@ -15,7 +15,7 @@ describe('AI connection explainer', () => {
   it('explains the value without promising zero token use for AI repairs', () => {
     render(<ConnectAiPage />)
     expect(screen.getByRole('heading', { level: 1, name: C.title })).toBeVisible()
-    expect(C.title).not.toBe(CARE_HOME.builtForAi.titleLines.join(' '))
+    expect(C.title).not.toBe(CARE_HOME.fixHandoff.titleLines.join(' '))
     expect(screen.getByText(/Reading the results and making fixes with your AI still uses its tokens/)).toBeVisible()
     expect(metadata.alternates?.canonical).toMatch(/\/connect-ai$/)
   })

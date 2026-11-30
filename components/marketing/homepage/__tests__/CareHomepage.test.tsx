@@ -502,18 +502,17 @@ describe('comprehensive homepage experience', () => {
     expect(screen.getByRole('dialog')).toBeVisible()
   })
 
-  it('shows one set of fix instructions to copy, why they work, and a guide for each AI tool', async () => {
+  it('shows one set of fix instructions and explains how to share and verify the fix', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<><CareHomepage /><Toaster /></>)
-    const section = screen.getByRole('region', { name: C.builtForAi.titleLines.join(' ') })
+    const section = screen.getByRole('region', { name: C.fixHandoff.titleLines.join(' ') })
     expect(within(section).queryByRole('tab')).not.toBeInTheDocument()
     expect(within(section).getByText(C.workflow.instructions)).toBeVisible()
-    for (const reason of C.builtForAi.reasons) expect(within(section).getByRole('heading', { name: reason.title })).toBeVisible()
-    const tools = within(section).getByRole('list', { name: C.builtForAi.toolsLabel })
-    for (const tool of C.builtForAi.tools)
-      expect(within(tools).getByRole('link', { name: C.builtForAi.guideAction(tool.label) })).toHaveAttribute('href', `/ai-builders/${tool.key}`)
-    fireEvent.click(within(section).getByRole('button', { name: C.builtForAi.copy }))
+    expect(within(section).getByRole('heading', { name: 'Share the fix' })).toBeVisible()
+    expect(within(section).getByRole('heading', { name: 'Check the change' })).toBeVisible()
+    expect(within(section).queryByText(/building tokens|connect your agent/i)).not.toBeInTheDocument()
+    fireEvent.click(within(section).getByRole('button', { name: C.fixHandoff.copy }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(C.workflow.instructions))
     expect(await within(section).findByRole('status')).toHaveTextContent(S.guidanceCopied)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -588,11 +587,11 @@ describe('comprehensive homepage experience', () => {
     await waitFor(() => expect(opener).toHaveFocus())
   })
 
-  it('keeps the AI handoff available inline when clipboard access fails', async () => {
+  it('keeps the fix handoff available inline when clipboard access fails', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }, configurable: true })
     render(<CareHomepage />)
-    const section = screen.getByRole('region', { name: C.builtForAi.titleLines.join(' ') })
-    fireEvent.click(within(section).getByRole('button', { name: C.builtForAi.copy }))
+    const section = screen.getByRole('region', { name: C.fixHandoff.titleLines.join(' ') })
+    fireEvent.click(within(section).getByRole('button', { name: C.fixHandoff.copy }))
     await waitFor(() => expect(within(section).getByRole('textbox', { name: S.guidanceLabel })).toHaveValue(C.workflow.instructions))
     expect(within(section).getByRole('status')).toHaveTextContent(S.copyFailed)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -606,7 +605,7 @@ describe('comprehensive homepage experience', () => {
     expect(within(story).getByText(STORY.label)).toBeVisible()
     for (const outcome of C.outcomes) expect(screen.getByRole('heading', { name: outcome.title })).toBeVisible()
     expect(screen.getByRole('link', { name: C.questions.pricing })).toHaveAttribute('href', '/pricing')
-    const order = [STORY.title, ...[C.checks, C.builtForAi, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
+    const order = [STORY.title, ...[C.checks, C.fixHandoff, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
       .map(name => screen.getByRole('region', { name }))
     for (let index = 1; index < order.length; index++) expect(order[index - 1].compareDocumentPosition(order[index])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
