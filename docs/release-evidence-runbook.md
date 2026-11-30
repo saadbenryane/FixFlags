@@ -226,6 +226,8 @@ The working candidate qualifies cost estimates for the Watch economics gate only
 
 Release commands default to `RELEASE_PROFILE=free-launch`. This profile requires every stage below except `billing-open`; its credentialed core contains website journeys, including accounts, uptime, category rechecks and removal. The separate `RELEASE_PROFILE=paid-opening` profile retains `billing-open`, including production Watch cost/reliability proof. The `billing-closed` stage still requires its real Stripe test-mode and access-revocation proof but does not require the production Watch cost database. Each receipt records its profile; the final gate rejects missing or mixed-profile evidence. Historical receipts without the profile must be rerun.
 
+Paid-opening Watch evidence requires a current receipt for the candidate, containing zero completed runs with missing selected Outcome assessments. The readiness command checks selected Outcomes against assessments from the linked execution and excludes operator and non-production requests. The quiet Clear count requires the selected assessments to be present. Broad runs without a selected set describe their recorded assessments. Shared Watch admissions are reported by the operations query, with costs retained against the original execution. [Watch readiness command](../scripts/watch-launch-readiness.ts) · [Watch operations query](../ops/watch-observation-audit.sql)
+
 MCP protocol and external agent sessions remain parked outside website acceptance. The historical credentialed matrix remains in Git history. Agent task observations identify their observer accurately and cannot establish a human usability study.
 
 Run from a clean candidate revision, in this order. Do not commit between stages:

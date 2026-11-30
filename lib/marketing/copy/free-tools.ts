@@ -1,12 +1,18 @@
 /** Free tools index. Each tool checks one thing on one page; the full check covers the Site. */
 export const FREE_TOOLS_PAGE = {
   label: 'Free tools',
+  websiteChecker: {
+    title: 'Free website checker.',
+    body: 'Enter a public page you own or have permission to check. FixFlags will show what it can confirm before you sign up. Save your website to check more pages, get fix instructions and keep watching.',
+    scope: 'What FixFlags checks',
+    privacy: 'How we protect your results',
+  },
   title: 'Small checks. No signup.',
   titleLines: ['Small checks.', 'No signup.'] as const,
   body: 'Each tool checks one thing on one page and answers in seconds. When you want the whole site tried like a visitor, run a full check.',
   seo: {
     title: 'Free website tools | FixFlags',
-    description: 'Free single-page checks from FixFlags: link previews, broken links, and placeholder copy. No signup. Then check your whole website.',
+    description: 'Free single-page checks from FixFlags: link previews, broken links, and placeholder copy. No signup. Start a broader check when you’re ready.',
   },
   open: (name: string) => `Open ${name}`,
   tools: [
@@ -16,6 +22,6 @@ export const FREE_TOOLS_PAGE = {
   ],
   fullCheck: {
     title: 'What the full check adds',
-    body: 'A full check opens your live site in a real browser, tries its main actions on desktop and phone, flags what is broken with evidence, and writes fix instructions for your AI tool. After you publish the fix, Recheck proves it worked.',
+    body: 'Start with a useful preview from a public page. Save your website to check more pages and supported customer actions, get clear fix instructions and request a fresh check after you publish a change.',
   },
 } as const

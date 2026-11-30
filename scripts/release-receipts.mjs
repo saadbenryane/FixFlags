@@ -408,6 +408,9 @@ export function validateWatchLaunchEvidence(evidence, context) {
   if (WATCH_COUNT_METRICS.some((name) => !Number.isInteger(metrics[name]) || metrics[name] < 0)) {
     throw new Error('Watch launch evidence has invalid count metrics')
   }
+  if (metrics.outcomeCoverage?.missingSelectedAssessments !== 0) {
+    throw new Error('Watch launch evidence needs complete selected Outcome assessment records')
+  }
   const scheduledExecutions = metrics.scheduledExecutions
   const terminalCompletionRate = metrics.terminalCompletionRate
   const projectedDailyCareCostUsd = metrics.projectedDailyCareCostUsd

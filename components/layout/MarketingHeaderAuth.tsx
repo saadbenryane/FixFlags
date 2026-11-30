@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { PublicLink } from "@/components/marketing/public-site/PublicInteraction";
@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import { useMe } from "@/hooks/useMe";
 import { useSiteSignInHref } from "@/hooks/useSiteSignInHref";
 import { AUTH } from "@/lib/marketing/copy/auth";
-import { REVIEW_ENTRY } from "@/lib/marketing/copy/terminology";
+import { PRODUCT_STORY } from "@/lib/marketing/copy/product-story";
 import { SITE_WORKSPACE_COPY } from "@/lib/marketing/copy/workspace";
-import { AvatarMenu } from "@/components/layout/AvatarMenu";
 import { cn } from "@/lib/utils";
+
+const AvatarMenu = lazy(() => import("@/components/layout/AvatarMenu").then(module => ({ default: module.AvatarMenu })));
 
 type HeaderAuthProps = {
   mode?: "desktop" | "mobileTop" | "mobileSheet";
@@ -20,7 +21,7 @@ type HeaderAuthProps = {
 
 function AnalyzeAction({ mode, onNavigate }: HeaderAuthProps) {
   return <Button variant="brand" size="sm" className={cn("whitespace-nowrap", mode === "mobileSheet" && "w-full")} asChild>
-    <PublicLink href="/new" target="analyze" onClick={onNavigate}>{REVIEW_ENTRY.compactCta}</PublicLink>
+    <PublicLink href="/new" target="analyze" onClick={onNavigate}>{PRODUCT_STORY.action}</PublicLink>
   </Button>;
 }
 
@@ -47,6 +48,9 @@ function MarketingHeaderAuthContent({ mode = "desktop", onNavigate }: HeaderAuth
     <Button variant="outline" size="sm" className="w-full justify-center" asChild><Link prefetch={false} href="/dashboard" onClick={onNavigate}>{SITE_WORKSPACE_COPY.websites}</Link></Button>
     <AnalyzeAction mode={mode} onNavigate={onNavigate} />
   </div>;
-  if (mode === "mobileTop") return <AvatarMenu user={user} />;
-  return <div className={cn("flex items-center gap-2", mode === "desktop" && "ml-2")}><AvatarMenu user={user} /></div>;
+  const accountMenu = <Suspense fallback={
+    <Button variant="ghost" size="sm" asChild><Link prefetch={false} href="/dashboard">{SITE_WORKSPACE_COPY.websites}</Link></Button>
+  }><AvatarMenu user={user} /></Suspense>;
+  if (mode === "mobileTop") return accountMenu;
+  return <div className="ml-2 flex items-center gap-2">{accountMenu}</div>;
 }

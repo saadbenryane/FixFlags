@@ -70,6 +70,7 @@ function passingWatchEvidence(overrides = {}) {
       targetFailuresExcluded: 0,
       terminalCompletions: 99,
       terminalCompletionRate: 99,
+      outcomeCoverage: { missingSelectedAssessments: 0 },
       lostScheduledRuns: 0,
       notificationAttempts: 2,
       durableNotificationRecords: 2,
@@ -215,6 +216,14 @@ describe('release evidence receipts', () => {
       }), context),
       /thresholds/,
     )
+    for (const outcomeCoverage of [undefined, { missingSelectedAssessments: 1 }]) {
+      assert.throws(
+        () => validateWatchLaunchEvidence(passingWatchEvidence({
+          metrics: { ...passingWatchEvidence().metrics, outcomeCoverage },
+        }), context),
+        /complete selected Outcome assessment records/,
+      )
+    }
     assert.throws(
       () => validateWatchLaunchEvidence(passingWatchEvidence({
         gates: {

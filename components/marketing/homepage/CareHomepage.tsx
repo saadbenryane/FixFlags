@@ -1,7 +1,7 @@
 'use client'
 
 import { InteractiveButton, InteractiveTextarea } from '@/components/ui/interactive-controls'
-import { useId, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import type { Route } from 'next'
@@ -10,11 +10,9 @@ import { ResponsiveDepth } from '@/components/sites/ResponsiveDepth'
 import { FixPromptCard } from '@/components/sites/FixPromptCard'
 import { SampleFlagSelection, sampleFixPrompt } from './SampleFlagSelection'
 import { SiteFlagSelectionCheckbox } from '@/components/sites/SiteFlagSelection'
-import { SitePageResults } from '@/components/sites/SitePageResults'
 import { samplePages } from './sample-pages'
 import { showFixPromptCopied } from '@/components/sites/FixPromptToast'
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { FlagEvidenceDetails } from '@/components/sites/FlagEvidenceDetails'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
 import { HOMEPAGE_SAMPLE as S, SAMPLE_FLAGS, type SampleFlagId } from '@/lib/marketing/copy/care-homepage'
 import { SITE_DASHBOARD_COPY as Dashboard } from '@/lib/marketing/copy/site-dashboard'
@@ -23,10 +21,13 @@ import type { SampleFlagOpener } from './HomepageDashboardPreview'
 import { HomepageDeferredDashboard } from './HomepageDeferredDashboard'
 import { SITE_ROUTES, type SiteRoute } from '@/components/sites/SiteWorkspaceNavigation'
 import { HomepageCheckCoverage } from './HomepageCheckCoverage'
-import { HomepageFinalSection, HomepageLoopSection, HomepageOutcomes, HomepageQuestions, type HomepageCopyResult, type HomepageCopySource } from './HomepageSections'
+import { HomepageBusiness, HomepageFinalSection, HomepageLoopSection, HomepageOutcomes, HomepageQuestions, type HomepageCopyResult, type HomepageCopySource } from './HomepageSections'
 import { HomepageFixHandoff } from './HomepageStorySections'
 import { SignatureSequence } from './SignatureSequence'
 import s from './CareHomepage.module.css'
+
+const SitePageResults = lazy(() => import('@/components/sites/SitePageResults').then(module => ({ default: module.SitePageResults })))
+const FlagEvidenceDetails = lazy(() => import('@/components/sites/FlagEvidenceDetails').then(module => ({ default: module.FlagEvidenceDetails })))
 
 /** `dashboardOnly` renders just the interactive sample; `lazy` defers it until it nears the viewport. */
 export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboardOnly?: boolean; lazy?: boolean } = {}) {
@@ -112,6 +113,7 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
     <HomepageOutcomes />
     <SignatureSequence />
     <HomepageCheckCoverage />
+    <HomepageBusiness />
     <HomepageFixHandoff onCopy={(source, prompt) => void copyFlag(source, prompt)} copyResult={copyResult} manualPrompt={selected === null ? manualPrompt : null} />
     <HomepageLoopSection onOpenFlag={trigger => { openCard('site'); setFlag('availability'); opener.current = trigger }} />
     <HomepageQuestions />
@@ -123,8 +125,10 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
     </>} open={selected !== null || manualBundle} onOpenChange={open => { if (!open) { setSelected(null); if (manualBundle) setManualPrompt(null) } }} onCloseAutoFocus={restoreFocus} className={s.dialog}>
       <DialogDescription className={selectedFlag || manualBundle ? undefined : 'sr-only'}>{selectedFlag?.scope ?? (selectedCard ? Dashboard.categoryDescription : undefined) ?? (manualBundle ? Dashboard.bundleBody : '')}</DialogDescription>
       {selectedFlag ? <>
-        <FlagEvidenceDetails observed={selectedFlag.observed} expected={selectedFlag.expected}
-          observedLabel={S.observedLabel} expectedLabel={S.expectedLabel} factsClassName={s.flagFacts} />
+        <Suspense fallback={<p role="status">{S.loadingEvidence}</p>}>
+          <FlagEvidenceDetails observed={selectedFlag.observed} expected={selectedFlag.expected}
+            observedLabel={S.observedLabel} expectedLabel={S.expectedLabel} factsClassName={s.flagFacts} />
+        </Suspense>
         <section className={s.flagSource} aria-label="Affected page">
           {selectedFlag.image ? <Image src={selectedFlag.image} alt={selectedFlag.imageAlt ?? ''} width={1280} height={720} /> : null}
           <a href={selectedFlag.url}>{selectedFlag.page}</a>
@@ -132,7 +136,7 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
         <FixPromptCard prompt={prompt} onCopy={() => void copyFlag('read', prompt)} copied={copyResult?.source === 'read' && !manualPrompt} copyLabel={S.sampleCopy} copiedLabel={Dashboard.bundleCopied} />
         <details className={s.modalDetails}><summary>{Dashboard.checkDetails}<ChevronDown size={15} aria-hidden /></summary><Link href="/docs/fix-with-ai">{S.guidanceAction}<ArrowRight size={15} aria-hidden /></Link></details>
       </> : selectedCard ? <SampleFlagSelection key={selectedCard.id} ids={selectedCard.flags ?? (selectedCard.flag ? [selectedCard.flag] : [])} onCopy={text => void copyFlag('read', text)}>
-        {selectedCard.id === 'site' ? <SitePageResults pages={samplePages(['availability', 'contact'], openFlag)} /> : <>
+        {selectedCard.id === 'site' ? <Suspense fallback={<p role="status">{S.loadingEvidence}</p>}><SitePageResults pages={samplePages(['availability', 'contact'], openFlag)} /></Suspense> : <>
           <h3 className={s.categoryAnswer}>{selectedCard.answer}</h3>
           <ul className={`${s.resultList} ${s.compactResults}`}>{selectedCard.results.map((result, index) => <li key={result.label}>
             {result.status === 'Flag' && (result.flag ?? selectedCard.flag) ? <SiteFlagSelectionCheckbox flagId={(result.flag ?? selectedCard.flag)!} title={SAMPLE_FLAGS[(result.flag ?? selectedCard.flag)!].title} /> : null}

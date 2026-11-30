@@ -10,7 +10,6 @@ import { getGoogleAdsId, getMetaPixelId } from '@/lib/analytics/ad-conversions'
 import {
   CLICK_IDS_COOKIE,
   CLICK_IDS_MAX_AGE,
-  parseClickIds,
   serializeClickIds,
 } from '@/lib/analytics/click-ids'
 import {
@@ -24,8 +23,9 @@ import {
 import { ANALYTICS_CONSENT_COPY } from '@/lib/marketing/copy/legal'
 import { getGoogleAnalyticsId, initializeGoogleTag, isAnalyticsSuppressedPath, trackControlledGooglePageview } from '@/lib/analytics/gtag'
 import { isControlledGooglePath, usesControlledGooglePageviews } from '@/lib/analytics/controlled-pageview'
+import { CAMPAIGN_STORAGE_KEY, consentedCampaignAttribution, normalizeCampaignClickId } from '@/lib/analytics/campaign-attribution'
 import { ANALYTICS_JOURNEY_STORAGE_KEY } from '@/lib/analytics/journey-id'
-import { carriesPrivateContinuation, isAuthContinuationPath } from '@/lib/http/private-document'
+import { carriesPrivateContinuation, isAuthContinuationPath, isWaitlistPath } from '@/lib/http/private-document'
 import styles from './ConversionScripts.module.css'
 
 /**
@@ -33,29 +33,23 @@ import styles from './ConversionScripts.module.css'
  * cookie so the server-side signup hook can attribute the account to the click,
  * even for visitors who sign up without running a scan.
  */
-function useCaptureClickIds(enabled: boolean) {
+function useCaptureCampaign(enabled: boolean, pathname: string | null) {
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !pathname) return
     const params = new URLSearchParams(window.location.search)
-    const gclid = params.get('gclid')
-    const fbclid = params.get('fbclid')
+    consentedCampaignAttribution(params)
+    const gclid = params.getAll('gclid').length === 1 ? normalizeCampaignClickId(params.get('gclid')) : undefined
+    const fbclid = params.getAll('fbclid').length === 1 ? normalizeCampaignClickId(params.get('fbclid')) : undefined
     if (!gclid && !fbclid) return
-
-    const existingRaw = document.cookie.match(
-      new RegExp(`(?:^|; )${CLICK_IDS_COOKIE}=([^;]+)`),
-    )?.[1]
-    const existing = parseClickIds(existingRaw ? decodeURIComponent(existingRaw) : null)
-    const value = serializeClickIds({
-      gclid: gclid ?? existing.gclid,
-      fbclid: fbclid ?? existing.fbclid,
-    })
-    document.cookie = `${CLICK_IDS_COOKIE}=${encodeURIComponent(value)}; path=/; max-age=${CLICK_IDS_MAX_AGE}; SameSite=Lax`
-  }, [enabled])
+    const value = serializeClickIds({ gclid: gclid ?? null, fbclid: fbclid ?? null })
+    const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${CLICK_IDS_COOKIE}=${encodeURIComponent(value)}; path=/; max-age=${CLICK_IDS_MAX_AGE}; SameSite=Lax${secure}`
+  }, [enabled, pathname])
 }
 
 export function ConversionScripts() {
   const pathname = usePathname()
-  if (pathname && isAuthContinuationPath(pathname)) {
+  if (pathname && (isAuthContinuationPath(pathname) || isWaitlistPath(pathname))) {
     return <Suspense fallback={null}><AuthContinuationAnalytics pathname={pathname} /></Suspense>
   }
   return <AnalyticsForPage pathname={pathname} analyticsSuppressed={isAnalyticsSuppressedPath(pathname)} />
@@ -101,6 +95,7 @@ function AnalyticsForPage({ pathname, analyticsSuppressed }: { pathname: string 
         document.cookie = `${CLICK_IDS_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
         try {
           window.sessionStorage.removeItem(ANALYTICS_JOURNEY_STORAGE_KEY)
+          window.sessionStorage.removeItem(CAMPAIGN_STORAGE_KEY)
         } catch {
           // Storage can be unavailable in privacy-restricted browsers.
         }
@@ -132,7 +127,7 @@ function AnalyticsForPage({ pathname, analyticsSuppressed }: { pathname: string 
     choice?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
   }, [showPreferences])
   useFixedBottomNotice(notice, asking, 10)
-  useCaptureClickIds(enabled)
+  useCaptureCampaign(enabled, pathname)
 
   const gtagId = gaId || (enabled ? adsId : undefined)
 

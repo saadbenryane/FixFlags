@@ -8,7 +8,7 @@ import { hasAnalyticsConsent, isGoogleAnalyticsEnabled } from '@/lib/analytics/c
 import { readOrCreateAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import { GUIDE_ANALYZE_EVENT } from '@/lib/analytics/guide-entry'
 import { durableCheckId } from '@/lib/audit/check-identity'
-import { controlledGoogleLocation } from '@/lib/analytics/controlled-pageview'
+import { consentedCampaignAttribution } from '@/lib/analytics/campaign-attribution'
 
 /**
  * Funnel events for launch instrumentation.
@@ -113,6 +113,7 @@ type EventParams = {
   started_audit: {
     source?: string
     is_logged_in?: boolean
+    entry_page?: string
     cta_placement?: 'hero' | 'final' | 'dashboard' | 'other'
     utm_source?: string
     utm_campaign?: string
@@ -267,11 +268,8 @@ function deviceClass(): string | undefined {
 
 function utmParams(): { utm_source?: string; utm_campaign?: string } {
   if (typeof window === 'undefined') return {}
-  const params = new URL(controlledGoogleLocation(new URL(window.location.href), false)).searchParams
-  return {
-    utm_source: params.get('utm_source') ?? undefined,
-    utm_campaign: params.get('utm_campaign') ?? undefined,
-  }
+  const campaign = consentedCampaignAttribution(new URLSearchParams(window.location.search))
+  return { utm_source: campaign?.utmSource, utm_campaign: campaign?.utmCampaign }
 }
 
 export function trackEvent<T extends FunnelEvent>(

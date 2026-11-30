@@ -55,6 +55,70 @@ const checkly: GuideSource = { title: 'Checkly: browser checks overview', href: 
 
 export const WEBSITE_GUIDES: WebsiteGuide[] = [
   {
+    slug: 'check-a-paid-landing-page',
+    reviewedAt: '2026-11-30',
+    title: 'How to check a landing page before sending paid traffic',
+    description: 'Use the published destination, follow the customer action and confirm that your measurement setup receives the result.',
+    decision: 'Open the exact destination in the ad, on a phone and without being signed in. Follow the next step a customer would take.',
+    sections: [
+      { id: 'start-at-the-ad', title: 'Start with the address people will actually open', paragraphs: [
+        'Open the destination with its normal campaign parameters in a private window. Check that it reaches the page you intended. Keep private preview keys out of URLs you share with a checker.',
+        'Look at the page on a slow connection. Can you read the offer and reach the button before an overlay or delayed layout gets in the way?',
+      ] },
+      { id: 'follow-the-next-step', title: 'Follow one action from start to finish', paragraphs: [
+        'Choose the action the campaign pays for, such as reaching an enquiry form. Follow it from the offer to the expected destination. If you own the site and have a safe test inbox, use one labeled test submission and check where it arrives.',
+        'Check website behavior and measurement separately. A visible confirmation and a recorded conversion answer different questions. Record the URL, the step and the outcome so someone else can reproduce it.',
+      ], sourceIds: [0] },
+      { id: 'confirm-measurement', title: 'Confirm the event in the receiving account', paragraphs: [
+        'Record the step your analytics setup treats as success. Loading a thank-you page, receiving a form submission and registering a sale are different events. Use the receiving account’s diagnostics to look for your test.',
+        'Check that your test does not count twice. Note which consent setting you used so a missing event can be investigated in the right context.',
+      ] },
+      { id: 'repeat-before-scaling', title: 'Repeat the check when the offer changes', paragraphs: [
+        'Reopen the destination after changing the offer, form or scheduling provider. A saved URL and screenshot give you a reference if the new page looks or behaves differently. Use independent verification for the steps FixFlags can observe.',
+        'If a destination needs sign-in or blocks the check, treat Couldn’t verify as an open question and reproduce that step in your own authorized session.',
+      ], sourceIds: [0] },
+    ],
+    example: { title: 'An offer link can work while the next step is broken', paragraphs: [
+      'In this controlled illustration, a campaign points to /spring-offer. The offer page opens, but the Book a call button points to a retired scheduling page. Updating the destination restores the path.',
+      'Open the original offer page again and follow the same button to verify the change. Check booking completion only with an authorized test setup.',
+    ] },
+    sources: [coverage], related: ['checking-after-publishing', 'website-online-but-not-working'],
+  },
+  {
+    slug: 'website-ai-search-readiness',
+    reviewedAt: '2026-11-30',
+    title: 'How to check whether your website is ready for AI search',
+    description: 'Inspect crawl access, indexing directives and the content your important pages actually present. Learn what these signals can tell you.',
+    decision: 'Start with one page a customer should be able to find, such as a product, service or location page.',
+    sections: [
+      { id: 'check-access', title: 'Check that the page can be reached and indexed', paragraphs: [
+        'Open the published address without signing in and check where it ends up. Review indexing directives, the canonical URL and whether other relevant pages link to it.',
+        'Google says its AI search features build on normal search eligibility. Check actual indexing in Google Search Console. Actual appearance in search or in an AI answer depends on the search provider.',
+      ], sourceIds: [0] },
+      { id: 'read-the-page', title: 'Read what the page says about the business', paragraphs: [
+        'A visitor should be able to tell what you offer, whom you serve and what to do next. Make important information available in visible page text. Keep structured data consistent with it.',
+        'Repeat the check after publishing a change. Use observations about the page to verify the change, and separate them from any measurement of rankings or assistant mentions.',
+      ], sourceIds: [0, 1] },
+      { id: 'connect-related-pages', title: 'Give important pages a clear route from the rest of the site', paragraphs: [
+        'Link to a service from your services directory and related pages where it helps the reader. A sitemap can list an address, while clear navigation also shows how it belongs in the rest of the site.',
+        'If several URLs lead to similar pages, check which one you want visitors to find. Make sure internal links use that URL and the canonical declaration agrees with it.',
+      ], sourceIds: [0] },
+      { id: 'verify-the-change', title: 'Separate a website fix from measured discovery', paragraphs: [
+        'Independent verification means checking the published page again and confirming the original directive or link changed. Treat Couldn’t verify as incomplete evidence.',
+        'Track observed indexing or search traffic separately using a supported reporting tool. A change in a technical signal tells you what you fixed, while traffic depends on what people search for and what results they see.',
+      ], sourceIds: [0, 1] },
+    ],
+    example: { title: 'A service page carries over its preview settings', paragraphs: [
+      'In this controlled illustration, a service page opens to visitors but carries the noindex tag used during the redesign. A page check can show the tag. If the page should be discoverable, remove the tag and confirm the published response.',
+      'Then inspect the URL in Search Console. A clean page check does not establish that Google has indexed it.',
+    ] },
+    sources: [
+      { title: 'Google Search Central: AI features and your website', href: 'https://developers.google.com/search/docs/appearance/ai-features', supports: 'Normal search eligibility, accessible text and consistent structured data apply to Google AI features.' },
+      coverage,
+    ],
+    related: ['checking-after-publishing', 'fixflags-vs-lighthouse'],
+  },
+  {
     slug: 'monitoring-ai-built-websites',
     title: 'You built a website. How do you keep it working?',
     description: 'Find the problems you missed, copy the fix instructions, and check the result after publishing.',

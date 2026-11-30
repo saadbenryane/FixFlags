@@ -16,8 +16,8 @@ import { useMe } from '@/hooks/useMe'
 import { WAITLIST_PAGE, BILLING_ACTION_COPY } from '@/lib/marketing/copy-barrel'
 import { trackEvent } from '@/lib/analytics/events'
 import { submitWaitlistJoin, type CheckoutPlan } from '@/lib/billing/client-checkout'
-import { toast } from 'sonner'
-import { WaitlistAuthDialog } from '@/components/billing/WaitlistAuthDialog'
+import { consentedCampaignAttribution } from '@/lib/analytics/campaign-attribution'
+import { MarketingPageViewTracker } from '@/components/marketing/MarketingPageViewTracker'
 import { WAITLIST_PLAN_BY_SEGMENT, waitlistPathForSegment, type WaitlistPlanSegment } from '@/lib/billing/waitlist-path'
 
 const PENDING_KEY = 'ff_waitlist_pending'
@@ -67,13 +67,14 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
   const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const completingRef = useRef(false)
 
   async function completeJoin(pending: PendingJoin) {
     if (completingRef.current) return
     completingRef.current = true
     setSubmitting(true)
+    setError(null)
     try {
       const outcome = await submitWaitlistJoin({
         email: pending.email,
@@ -82,13 +83,12 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
         campaign: pending.campaign,
       })
       if (outcome.kind === 'error') {
-        toast.error(outcome.message)
+        setError(outcome.message)
         return
       }
       trackEvent('waitlist_joined', { plan: pending.plan, source: pending.source ?? 'waitlist' })
       clearPendingJoin()
       setSubmitted(true)
-      setDialogOpen(false)
     } finally {
       setSubmitting(false)
       completingRef.current = false
@@ -108,41 +108,15 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
     event.preventDefault()
     const trimmed = email.trim()
     if (!trimmed) return
-    setSubmitting(true)
-    try {
-      if (user) {
-        // Signed in: join directly.
-        const outcome = await submitWaitlistJoin({
-          email: trimmed,
-          plan,
-          source,
-        })
-        if (outcome.kind === 'error') {
-          toast.error(outcome.message)
-          return
-        }
-        trackEvent('waitlist_joined', { plan, source })
-        setSubmitted(true)
-        return
-      }
-      // Signed out: remember the join, then open the unified auth modal with the
-      // email prefilled. After auth (email or SSO) the join completes.
-      const pending: PendingJoin = { email: trimmed, plan, source }
-      try {
-        sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending))
-      } catch {
-        // sessionStorage unavailable: still open the modal, the email is prefilled.
-      }
-      setDialogOpen(true)
-    } finally {
-      setSubmitting(false)
-    }
+    const campaign = consentedCampaignAttribution(new URLSearchParams(window.location.search))?.utmCampaign
+    await completeJoin({ email: trimmed, plan, source, campaign })
   }
 
   const planLabel = copy.label
 
   return (
     <Section spacing="tight" className="relative overflow-hidden">
+      <MarketingPageViewTracker page={waitlistPathForSegment(segment)} />
       <Container variant="marketing" className="mx-auto max-w-2xl px-4 py-14 sm:px-6 sm:py-20">
         <MarketingEyebrow>{WAITLIST_PAGE.eyebrow}</MarketingEyebrow>
         <Heading
@@ -175,7 +149,7 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
             role="status"
           >
             <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
-            {BILLING_ACTION_COPY.waitlist.success}
+            {WAITLIST_PAGE.success}
           </div>
         ) : (
           <form
@@ -196,6 +170,7 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
                 onChange={(event) => setEmail(event.target.value)}
                 required
                 disabled={submitting}
+                aria-describedby={error ? `${inputId}-error` : undefined}
                 className="min-w-0 flex-1"
               />
               <Button
@@ -207,37 +182,12 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
                 {copy.submit}
               </Button>
             </div>
-            {!user ? <div className="text-center text-xs leading-snug"><Link className="inline-flex min-h-11 items-center underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" href={`/sign-up?next=${encodeURIComponent(waitlistPathForSegment(segment))}&from=waitlist` as Route}>{WAITLIST_PAGE.signUpRequired}</Link></div> : null}
+            {error && <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
           </form>
         )}
 
-        <div className="mt-8 grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
-          <div className="rounded-card bg-muted/40 p-4">
-            <p className="font-medium text-foreground">
-              {BILLING_ACTION_COPY.tierOffers.tier1Label}
-            </p>
-            <p className="mt-1 leading-snug">
-              First 500 joiners on {planLabel} get 25% off for 12 months from launch.
-            </p>
-          </div>
-          <div className="rounded-card bg-muted/40 p-4">
-            <p className="font-medium text-foreground">
-              {BILLING_ACTION_COPY.tierOffers.tier2Label}
-            </p>
-            <p className="mt-1 leading-snug">
-              Next 500 joiners get 15% off for 12 months from launch.
-            </p>
-          </div>
-        </div>
+        <Link href="/new" className="mt-6 inline-flex min-h-11 items-center underline underline-offset-4">{WAITLIST_PAGE.tryFree}</Link>
       </Container>
-
-      <WaitlistAuthDialog
-        open={dialogOpen}
-        initialEmail={email}
-        segment={segment}
-        onClose={() => setDialogOpen(false)}
-        onAuthenticated={() => completeJoin(readPendingJoin() ?? { email, plan, source })}
-      />
     </Section>
   )
 }

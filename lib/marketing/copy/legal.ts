@@ -38,7 +38,7 @@ export const TERMS_SECTIONS = {
   waitlist: {
     title: 'Waitlist',
     body:
-      'If paid checkout is not yet open, you may join a Pro, Team or Agency waitlist with a signed-in account. We record the email you enter at join time and use it to notify you when checkout opens. Joining the waitlist does not start a subscription or charge you, and it does not guarantee a specific opening date or discount eligibility beyond the published terms. Discount tiers are assigned by join order: the first 500 waitlisters per plan receive 25% off and the next 500 receive 15% off, each for twelve months from plan release.',
+      'If paid checkout is not yet open, you may join a Pro, Team or Agency waitlist by entering your email address. We record the email you enter at join time and use it to notify you when checkout opens. Joining the waitlist does not start a subscription or charge you, and it does not guarantee a specific opening date or discount eligibility beyond the published terms. Discount tiers are assigned by join order: the first 500 waitlisters per plan receive 25% off and the next 500 receive 15% off, each for twelve months from plan release.',
   },
   refunds: {
     title: 'Refunds and cancellation',

@@ -265,15 +265,16 @@ export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMon
     if (!URL.canParse(response.url())) return
     const url = new URL(response.url())
     if (isNoiseHost(url.hostname)) return
+    const requestKey = admission?.observation?.redirectKey ?? admission?.observation?.requestKey
     const failure: NetworkFailureRecord = {
-      url: admission && !isEngagementPath(url.pathname) ? admission.observation?.destination ?? url.origin : response.url().slice(0, 500),
+      url: admission && !isEngagementPath(url.pathname) ? admission.observation?.destination ?? url.origin : displayDestination(url.href),
       method: request.method(),
       status,
       resourceType,
       sameOrigin: url.origin === admitted?.origin || Boolean(admission),
       engagementPath: Boolean(admission) && !challenge,
-      engagementPhase: admission?.phase,
-      requestKey: admission?.observation && (admission.observation.redirectKey ?? admission.observation.requestKey),
+      ...(admission ? { engagementPhase: admission.phase } : {}),
+      ...(requestKey ? { requestKey } : {}),
       at: Date.now(),
     }
     failures.push(failure)

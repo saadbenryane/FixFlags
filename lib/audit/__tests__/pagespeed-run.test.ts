@@ -118,6 +118,24 @@ describe('fetchPageSpeedData', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it.each([
+    ['malformed JSON', () => new Response('<html>Unavailable</html>')],
+    ['empty body', () => new Response(null)],
+    ['excess body size', () => new Response('{}', { headers: { 'content-length': '8000001' } })],
+  ] as const)('classifies a successful HTTP response with %s as invalid provider evidence', async (_case, response) => {
+    fetchMock.mockResolvedValueOnce(response())
+    const result = await fetchPageSpeedData('https://example.com/', undefined, { fresh: true, strategies: ['mobile'], singleAttempt: true })
+    expect(result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_RESPONSE_INVALID', retryable: false } })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a broken response stream eligible for transport recovery', async () => {
+    const body = new ReadableStream({ start(controller) { controller.error(new TypeError('Connection closed')) } })
+    fetchMock.mockResolvedValueOnce(new Response(body))
+    const result = await fetchPageSpeedData('https://example.com/', undefined, { fresh: true, strategies: ['mobile'], singleAttempt: true })
+    expect(result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_UNAVAILABLE', retryable: true } })
+  })
+
   it('returns parsed desktop and mobile results from the API', async () => {
     fetchMock.mockImplementation(async () => okApiResponse())
     const result = await fetchPageSpeedData('https://example.com')

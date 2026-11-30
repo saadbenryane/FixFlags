@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
+import { CAMPAIGNS, PRODUCT_PAGES, SOLUTION_PAGES } from '@/lib/marketing/copy/acquisition'
+import { WAITLIST_PAGE } from '@/lib/marketing/copy/plans'
 import AxeBuilder from '@axe-core/playwright'
 import { inspectAccessibilityViolations } from './approved-contrast'
 import { PUBLIC_SITE_COPY } from '@/lib/marketing/copy/public-site'
@@ -231,7 +234,8 @@ test('auth and pricing entry points render without client errors', async ({ page
   pricingPage.on('pageerror', recordError)
   await pricingPage.goto('/pricing')
   await expect(pricingPage.getByRole('heading', { name: PRICING.headline })).toBeVisible()
-  await expect(pricingPage.getByRole('article', { name: 'Pro', exact: true })).toBeHidden()
+  await expect(pricingPage.getByRole('article', { name: 'Pro', exact: true })).toBeVisible()
+  await expect(pricingPage.getByRole('article', { name: 'Team', exact: true })).toBeHidden()
   await pricingPage.locator('summary').filter({ hasText: PRICING.plannedPricingTitle }).click()
   await expect(pricingPage.getByRole('article', { name: 'Pro', exact: true }).getByText('$49', { exact: true })).toBeVisible()
   await pricingPage.getByRole('article', { name: 'Team', exact: true }).getByRole('link', { name: 'Join Team waitlist', exact: true }).click()
@@ -422,7 +426,7 @@ for (const width of DENSITY_WIDTHS) {
     expect(dimensions.reducedMotion).toBe(true)
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1)
 
-    const analyze = page.getByRole('link', { name: PUBLIC_SITE_COPY.analyze, exact: true })
+    const analyze = page.getByRole('main').getByRole('link', { name: PUBLIC_SITE_COPY.analyze, exact: true })
     await analyze.scrollIntoViewIfNeeded()
     await expect(analyze).toBeVisible()
     await analyze.focus()
@@ -470,3 +474,146 @@ for (const width of DENSITY_WIDTHS) {
     ).toBeLessThanOrEqual(dimensions.clientWidth + 1)
   })
 }
+
+
+test('public destinations have distinct canonical pages and campaigns stay out of the sitemap', async ({ request }) => {
+  const sitemap = await (await request.get('/sitemap.xml')).text()
+  const routes = [
+    '/new', '/solutions', '/resources', '/for-agencies', '/ai-builders',
+    ...Object.keys(PRODUCT_PAGES).map(slug => `/product/${slug}`),
+    ...Object.keys(SOLUTION_PAGES).map(slug => `/solutions/${slug}`),
+    ...Object.keys(CAMPAIGNS).map(slug => `/campaign/${slug}`),
+  ]
+  for (const path of routes) {
+    const response = await request.get(path)
+    expect(response.status(), path).toBe(200)
+    const html = await response.text()
+    expect(html, path).toMatch(new RegExp(`rel="canonical" href="https?://[^/]+${path}"`))
+    expect(sitemap.includes(path + '</loc>'), path).toBe(!path.startsWith('/campaign/'))
+    if (path.startsWith('/campaign/')) expect(html, path).toContain('name="robots" content="noindex, follow"')
+  }
+  expect((await request.get('/campaign/unknown')).status()).toBe(404)
+  expect((await request.get('/solutions/unknown')).status()).toBe(404)
+  const comparison = await request.get('/compare')
+  expect(comparison.ok()).toBe(true)
+  expect(comparison.headers()['x-robots-tag'] ?? '').not.toContain('noindex')
+})
+
+test('mobile navigation reaches the main offers and the landing page form validates without a browser check', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const menu = page.getByRole('dialog').filter({ has: page.getByRole('link', { name: 'Solutions' }) })
+  for (const [label, href] of [['Product', '/how-it-works'], ['Solutions', '/solutions'], ['Free tools', '/tools'], ['Resources', '/resources'], ['Pricing', '/pricing']]) {
+    await expect(menu.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href)
+  }
+  await menu.getByRole('link', { name: 'Solutions', exact: true }).click()
+  await page.getByRole('link', { name: 'Businesses running ads', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(SOLUTION_PAGES['paid-traffic'].title)
+  await expect(page.getByRole('textbox', { name: 'Website URL' })).toHaveAttribute('placeholder', 'Enter your website')
+  await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).click()
+  await expect(page.getByText(/Enter a URL like/i)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(376)
+  const audit = await new AxeBuilder({ page }).analyze()
+  expect((await inspectAccessibilityViolations(page, audit.violations)).failures).toEqual([])
+})
+
+test('an interested visitor can join the planned Agency waitlist by email', async ({ page }) => {
+  test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Disposable local database and controlled email only')
+  const address = `public-agency-${randomBytes(10).toString('hex')}@example.invalid`
+  await page.goto('/pricing')
+  await page.getByRole('link', { name: 'Join Agency waitlist', exact: true }).click()
+  await expect(page.getByRole('heading', { name: WAITLIST_PAGE.headline })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Email address' }).fill(address)
+  const joined = page.waitForResponse(response => response.url().endsWith('/api/stripe/waitlist'))
+  await page.getByRole('button', { name: 'Join Agency waitlist' }).click()
+  expect(await (await joined).json()).toMatchObject({ ok: true, mode: 'lead' })
+  await expect(page.getByRole('status')).toHaveText(WAITLIST_PAGE.success)
+})
+
+test('the free tools read FixFlags without submitting any actions on the target', async ({ page }) => {
+  test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Local tool runtime only')
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const { path, api, button, result } of [
+    { path: '/tools/meta-preview', api: '/api/tools/meta-preview', button: 'Check preview', result: { error: null, title: expect.stringContaining('FixFlags') } },
+    { path: '/tools/placeholder-detector', api: '/api/tools/placeholder-detector', button: 'Scan page', result: { error: null, matches: expect.any(Array) } },
+    { path: '/tools/broken-link-checker', api: '/api/tools/broken-links', button: 'Check links', result: { checked: expect.any(Number) } },
+  ]) {
+    await page.goto(path)
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: button, exact: true }) })
+    await form.getByRole('textbox', { name: 'Website URL' }).fill('https://fixflags.com/security')
+    const resultResponse = page.waitForResponse(response => new URL(response.url()).pathname === api)
+    await page.getByRole('button', { name: button, exact: true }).click()
+    const response = await resultResponse
+    expect(response.status(), path).toBe(200)
+    const payload = await response.json()
+    expect(payload, path).toMatchObject(result)
+    if (api.endsWith('placeholder-detector')) expect(payload.matches).not.toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Literal "undefined" in text' })]))
+    if (api.endsWith('broken-links')) {
+      expect(payload.error).toBeNull()
+      expect(payload.checked).toBeGreaterThan(0)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+  }
+})
+
+test('marketing pages keep key content in the viewport and record local rendering metrics', async ({ page }) => {
+  test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Production-mode local measurement only')
+  await page.addInitScript(() => {
+    const values = { lcpMs: 0, cls: 0 }
+    Object.defineProperty(window, '__marketingMetrics', { value: values })
+    const lcp = new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) values.lcpMs = Math.round(entry.startTime)
+    })
+    const cls = new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        const { value, hadRecentInput } = entry as PerformanceEntry & { value: number; hadRecentInput: boolean }
+        if (!hadRecentInput) values.cls += value
+      }
+    })
+    lcp.observe({ type: 'largest-contentful-paint', buffered: true })
+    cls.observe({ type: 'layout-shift', buffered: true })
+  })
+  for (const [view, width, height] of [['mobile', 390, 844], ['desktop', 1280, 900]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const path of ['/', '/solutions/paid-traffic', '/pricing']) {
+      await page.goto(path)
+      await page.evaluate(() => document.fonts.ready)
+      await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
+      await expect(page.getByRole('textbox', { name: 'Website URL' }).first()).toBeInViewport()
+      const label = path === '/' ? 'homepage' : path.split('/').at(-1)
+      await page.screenshot({ path: test.info().outputPath(`${label}-${view}.png`), animations: 'disabled' })
+      const metrics = await page.evaluate(() => {
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
+        const observations = (window as Window & { __marketingMetrics?: { lcpMs: number; cls: number } }).__marketingMetrics
+        return { ...observations, responseMs: Math.round(nav.responseStart), domContentLoadedMs: Math.round(nav.domContentLoadedEventEnd) }
+      })
+      await test.info().attach(`${label}-${view}-performance`, { body: JSON.stringify(metrics), contentType: 'application/json' })
+    }
+  }
+})
+
+
+test('service, SaaS and booking pages start real previews of the submitted public page', async ({ browser, baseURL }) => {
+  test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1' || !baseURL || !process.env.E2E_AUDIT_URL, 'Controlled worker fixture only')
+  test.setTimeout(180_000)
+  if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) throw new Error('The visitor simulation requires loopback')
+  for (const [index, [segment, target]] of [['services', 'service'], ['saas', 'saas'], ['bookings', 'booking']].entries()) {
+    // The isolated runtime represents separate visitors with documentation-range addresses.
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 }, baseURL,
+      extraHTTPHeaders: { 'x-forwarded-for': `192.0.2.${10 + index}` },
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto(`/solutions/${segment}`)
+      await page.getByLabel('Website URL').fill(`${process.env.E2E_AUDIT_URL}/${target}`)
+      const started = page.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST')
+      await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).click()
+      expect((await started).status(), segment).toBe(201)
+      await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 55_000 })
+      await expect(page.getByText(PREVIEW.checks['description-presence'].action)).toBeVisible({ timeout: 55_000 })
+    } finally { await context.close() }
+  }
+})

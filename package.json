@@ -18,7 +18,7 @@
     "validation:session": "node scripts/validation-session.mjs",
     "build": "NODE_ENV=production next build --webpack && node scripts/prepare-standalone-runtime.mjs",
     "start": "node scripts/runtime-start.mjs web",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/typecheck.mjs",
     "lint": "eslint . --max-warnings=0",
     "brand:hex-guard": "node scripts/brand-hex-guard.mjs",
     "ui:drift-guard": "node scripts/ui-drift-guard.mjs",

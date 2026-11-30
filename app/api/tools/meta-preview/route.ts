@@ -6,7 +6,7 @@ import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 export async function POST(req: NextRequest) {
   try {
     const clientId = requestClientId(req.headers)
-    await enforceRateLimit({ scope: 'tool-meta-preview', identifier: clientId, limit: 20, windowSeconds: 60 })
+    await enforceRateLimit({ scope: 'tool-meta-preview', identifier: clientId, limit: 20, windowSeconds: 60, onRedisDown: 'reject' })
 
     const { url } = await req.json()
     if (!url || typeof url !== 'string') {

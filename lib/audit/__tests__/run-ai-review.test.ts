@@ -1,11 +1,13 @@
-import { describe, it, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, vi, beforeEach, afterEach, expect } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildPrescriptionUserPrompt } from '@/lib/prompts/system-prompt'
+import { guidanceHash, prescriptionHash } from '../prescription-scope'
 
 const mocks = vi.hoisted(() => ({
   auditFindUnique: vi.fn(),
   auditUpdate: vi.fn(),
   auditUpdateMany: vi.fn(),
+  committedGuidance: vi.fn(),
   userFindUnique: vi.fn(),
   mergePrescriptionResults: vi.fn(),
   flagKeyForRow: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock('@/lib/db', () => ({
       updateMany: mocks.auditUpdateMany, findUniqueOrThrow: async () => ({ executionGeneration: 1 }) },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: async () => [{ id: 'a1', lifecycleStatus: 'ACTIVE', deletedAt: null, cleanup: false }], audit: { update: mocks.auditUpdate } }),
     user: { findUnique: mocks.userFindUnique },
-    auditPipelineEvent: { findFirst: async () => null },
+    auditPipelineEvent: { findFirst: mocks.committedGuidance },
   },
 }))
 
@@ -114,6 +116,7 @@ function resetMocks(): void {
   mocks.executionOwner.mockReturnValue({ auditId: 'a1', taskId: 'prescription-task', token: 'unit-fixture', generation: 1 })
   mocks.auditUpdate.mockResolvedValue({})
   mocks.auditUpdateMany.mockResolvedValue({ count: 1 })
+  mocks.committedGuidance.mockResolvedValue(null)
   mocks.userFindUnique.mockResolvedValue({ ...USER })
   mocks.hasUnlimitedScans.mockReturnValue(false)
   mocks.remainingAiReportCredits.mockResolvedValue(2)
@@ -246,9 +249,30 @@ describe('runAiReview', () => {
     await assert.rejects(() => runAiReview('a1'), /owner not found/)
   })
 
-  it('throws when the AI report limit is reached', async () => {
+  it('stops before calling the provider when the AI report limit is reached', async () => {
     mocks.remainingAiReportCredits.mockResolvedValue(0)
-    await assert.rejects(() => runAiReview('a1'), /limit reached/)
+    await expect(runAiReview('a1')).rejects.toMatchObject({ code: 'PRESCRIPTION_CREDIT_LIMIT', retryable: false })
+    expect(mocks.runPrescriptionWithRetry).not.toHaveBeenCalled()
+  })
+
+  it('acknowledges the same committed guidance without checking credits or calling the provider', async () => {
+    const original = { ...AUDIT.flags[0], fingerprint: null }
+    const scope = freezePrescriptionScope([original])
+    const saved = { ...original, fix: 'Use HTTPS in the primary navigation.' }
+    mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [saved] })
+    mocks.committedGuidance.mockResolvedValue({ detail: { version: 1, scopeHash: prescriptionHash(scope),
+      guidance: [{ id: saved.id, hash: guidanceHash(saved) }] } })
+    mocks.remainingAiReportCredits.mockResolvedValue(0)
+
+    await expect(runScopedAiReview('a1', undefined, undefined, scope)).resolves.toMatchObject({ inputTokens: 0, outputTokens: 0 })
+    expect(mocks.committedGuidance).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      auditId: 'a1', executionId: 'prescription-task', event: 'prescription_guidance_committed',
+    } }))
+    expect(mocks.remainingAiReportCredits).not.toHaveBeenCalled()
+    expect(mocks.runPrescriptionWithRetry).not.toHaveBeenCalled()
+
+    mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [{ ...saved, evidence: 'Different source evidence' }] })
+    await expect(runScopedAiReview('a1', undefined, undefined, scope)).rejects.toThrow('PRESCRIPTION_SCOPE_CHANGED')
   })
 
   it('skips the limit check for unlimited plans', async () => {
@@ -344,8 +368,4 @@ describe('runAiReview', () => {
     expect(mocks.runPrescriptionWithRetry).not.toHaveBeenCalled()
     expect(mocks.mergePrescriptionResults).not.toHaveBeenCalled()
   })
-
 })
-
-import { expect } from 'vitest'
-void expect

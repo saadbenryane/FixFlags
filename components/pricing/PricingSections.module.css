@@ -10,23 +10,9 @@
 .areas li { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 12px; background: hsl(var(--window)); font-size: var(--text-sm); font-weight: 500; }
 .areas li svg { flex-shrink: 0; color: hsl(var(--brand)); }
 
-/* Impact: published findings */
-.impact { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; scroll-margin-top: var(--header-offset); }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.stats li { display: flex; flex-direction: column; gap: 10px; padding: 28px; border-radius: var(--radius-card); background: hsl(var(--muted) / .5); }
-.stats li:first-child { background: hsl(var(--window)); box-shadow: var(--shadow-window); }
-.statValue { font-family: var(--font-display), sans-serif; font-size: clamp(44px, 5vw, 60px); font-weight: 600; line-height: 1; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
-.stats li:first-child .statValue { color: hsl(var(--brand)); }
-.statLabel { font-size: var(--text-md); font-weight: 500; line-height: 1.45; text-wrap: pretty; }
-.stats blockquote { margin: 4px 0 0; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); line-height: 1.55; text-wrap: pretty; }
-.statSource { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 6px; color: hsl(var(--muted-foreground)); font-size: var(--text-xs); font-weight: 500; }
-
 @media (max-width: 1023px) {
   .story { padding: 28px; gap: 28px; }
-  .stats li { padding: 22px; }
 }
 @media (max-width: 767px) {
   .story { grid-template-columns: minmax(0, 1fr); padding: 24px; }
-  .stats { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .stats li { padding: 22px; }
 }

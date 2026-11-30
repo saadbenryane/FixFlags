@@ -45,6 +45,14 @@ describe('analytics gtag bootstrap', () => {
     expect(pixel).not.toHaveBeenCalled()
   })
 
+  it('does not publish a waitlist invite URL to analytics', () => {
+    vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
+    document.cookie = `${ANALYTICS_CONSENT_COOKIE}=granted; Path=/`
+    window.history.replaceState({}, '', '/waitlist/pro?code=private-invite')
+    trackMarketingPageView('/waitlist/pro')
+    expect(window.dataLayer).toBeUndefined()
+  })
+
   it('queues events on dataLayer before gtag.js config runs', () => {
     vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
     document.cookie = `${ANALYTICS_CONSENT_COOKIE}=granted; Path=/`
@@ -100,10 +108,12 @@ describe('analytics gtag bootstrap', () => {
     expect(sessionStorage.length).toBe(0)
   })
 
-  it('filters unsafe campaign values from first-visit acquisition events', () => {
+  it('filters unsafe campaign values and keeps consented attribution after navigation', () => {
+    document.cookie = `${ANALYTICS_CONSENT_COOKIE}=granted; Path=/`
     vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
     window.history.replaceState({}, '', '/?utm_source=private%40example.com&utm_campaign=launch_2026&token=private-token')
     trackLandingView()
+    window.history.replaceState({}, '', '/pricing')
     trackMarketingPageView('/pricing')
     const events = window.dataLayer!.map(command => Array.from(command as IArguments)).filter(([verb]) => verb === 'event')
     expect(events).toHaveLength(2)

@@ -37,6 +37,7 @@ export const PAGE_CHECK_DEFINITIONS: Readonly<Record<string, PageCheckDefinition
   }),
   metadata: define('metadata', 'Page metadata', 'metadata', {
     'title-presence': assertion('search'), 'description-presence': assertion('search'),
+    'indexing-directive': assertion('search'),
     ...previewAssertions, // Historical rendered preview receipts remain readable.
     'favicon-presence': assertion('search', ['favicon-missing']),
     'viewport-presence': assertion('accessibility', ['viewport-missing']), 'language-presence': assertion('accessibility', ['lang-missing']),

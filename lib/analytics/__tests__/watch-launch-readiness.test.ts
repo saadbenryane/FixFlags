@@ -6,6 +6,10 @@ import {
 
 const AS_OF = new Date('2026-10-05T12:00:00.000Z')
 
+function assessment(index: number, state: string, outcomeId = 'primary') {
+  return { auditId: `audit-${index}`, outcomeId, state }
+}
+
 function run(index: number, overrides: Partial<WatchRunEvidence> = {}): WatchRunEvidence {
   const requestedAt = new Date(AS_OF.getTime() - (index + 1) * 2 * 60 * 60 * 1000)
   return {
@@ -16,7 +20,8 @@ function run(index: number, overrides: Partial<WatchRunEvidence> = {}): WatchRun
     status: 'COMPLETED',
     leaseUntil: null,
     errorCode: null,
-    assessments: [{ state: 'CLEAR' }],
+    selections: [{ outcomeId: 'primary' }],
+    assessments: [assessment(index, 'CLEAR')],
     audit: {
       id: `audit-${index}`,
       status: 'COMPLETED',
@@ -51,7 +56,7 @@ describe('Watch launch readiness', () => {
     const runs = Array.from({ length: 100 }, (_, index) => run(index))
     runs[0] = run(0, {
       projectId: 'project-repeat',
-      assessments: [{ state: 'FLAG' }],
+      assessments: [assessment(0, 'FLAG')],
       audit: {
         ...run(0).audit!,
         watchRegressionCount: 1,
@@ -62,7 +67,7 @@ describe('Watch launch readiness', () => {
     })
     runs[1] = run(1, {
       projectId: 'project-repeat',
-      assessments: [{ state: 'FLAG' }],
+      assessments: [assessment(1, 'FLAG')],
       audit: {
         ...run(1).audit!,
         watchRegressionCount: 1,
@@ -109,10 +114,10 @@ describe('Watch launch readiness', () => {
 
   it('distinguishes finished work from conclusive assessments in the settled cohort', () => {
     const runs = [
-      run(0, { assessments: [{ state: 'CLEAR' }, { state: 'FLAG' }] }),
-      run(1, { assessments: [{ state: 'FLAG' }, { state: 'COULD_NOT_VERIFY' }] }),
-      run(2, { assessments: [{ state: 'COULD_NOT_VERIFY' }] }),
-      run(3, { assessments: [] }),
+      run(0, { selections: [], assessments: [assessment(0, 'CLEAR'), assessment(0, 'FLAG', 'secondary')] }),
+      run(1, { selections: [], assessments: [assessment(1, 'FLAG'), assessment(1, 'COULD_NOT_VERIFY', 'secondary')] }),
+      run(2, { assessments: [assessment(2, 'COULD_NOT_VERIFY')] }),
+      run(3, { selections: [], assessments: [] }),
       run(4, { status: 'FAILED' }),
       run(5, { completedAt: null }),
       run(6, { audit: null }),
@@ -120,10 +125,46 @@ describe('Watch launch readiness', () => {
     ]
 
     const { metrics } = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs })
+    expect(metrics.terminalCompletions).toBe(4)
+    expect(metrics.outcomeCoverage).toEqual({
+      allRecordedConclusive: 1, mixed: 1, inconclusiveOnly: 1, noAssessments: 1, missingSelectedAssessments: 0,
+    })
+  })
+
+  it('requires a receipt from the linked execution for each selected Outcome', () => {
+    const selections = [{ outcomeId: 'primary' }, { outcomeId: 'secondary' }]
+    const runs = [
+      run(0, { selections, assessments: [assessment(0, 'CLEAR')] }),
+      run(1, { selections, assessments: [assessment(1, 'CLEAR'), assessment(1, 'CLEAR', 'unselected')] }),
+      run(2, { selections, assessments: [assessment(2, 'CLEAR'), assessment(0, 'CLEAR', 'secondary')] }),
+      run(3, { selections, assessments: [] }),
+      run(4, { selections, assessments: [assessment(4, 'CLEAR'), assessment(4, 'CLEAR', 'secondary')] }),
+    ]
+
+    const { gates, metrics } = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs })
     expect(metrics.terminalCompletions).toBe(5)
     expect(metrics.outcomeCoverage).toEqual({
-      allRecordedConclusive: 1, mixed: 1, inconclusiveOnly: 1, noAssessments: 1,
+      allRecordedConclusive: 1, mixed: 0, inconclusiveOnly: 0, noAssessments: 0, missingSelectedAssessments: 4,
     })
+    expect(metrics.unchangedClearRuns).toBe(1)
+    expect(gates.noLostRuns.status).toBe('failed')
+  })
+
+  it('requires a completed execution and request timestamp to count a Watch completion', () => {
+    const runs = Array.from({ length: 100 }, (_, index) => run(index))
+    runs[0] = run(0, { audit: null })
+    runs[1] = run(1, { audit: { ...run(1).audit!, status: 'FAILED' } })
+    runs[2] = run(2, { completedAt: null })
+
+    const readiness = calculateWatchLaunchReadiness({
+      asOf: AS_OF,
+      firstWatchRequestedAt: new Date('2026-09-20T00:00:00.000Z'),
+      runs,
+    })
+
+    expect(readiness.metrics.terminalCompletions).toBe(97)
+    expect(readiness.metrics.costedExecutions).toBe(97)
+    expect(readiness.gates.terminalCompletion.status).toBe('failed')
   })
 
   it('keeps unexercised paths collecting instead of treating absence as success', () => {
@@ -142,7 +183,7 @@ describe('Watch launch readiness', () => {
   it('fails measured platform loss, incomplete delivery, noisy Clear, duplicate Flags, and excess cost', () => {
     const duplicateOne = run(0, {
       projectId: 'project-repeat',
-      assessments: [{ state: 'FLAG' }],
+      assessments: [assessment(0, 'FLAG')],
       audit: {
         ...run(0).audit!,
         watchRegressionCount: 1,
@@ -155,7 +196,7 @@ describe('Watch launch readiness', () => {
     })
     const duplicateTwo = run(1, {
       projectId: 'project-repeat',
-      assessments: [{ state: 'FLAG' }],
+      assessments: [assessment(1, 'FLAG')],
       audit: {
         ...run(1).audit!,
         watchRegressionCount: 1,
@@ -197,7 +238,7 @@ describe('Watch launch readiness', () => {
       status: 'FAILED',
       completedAt: new Date('2026-10-05T10:05:00.000Z'),
       errorCode: 'SITE_UNREACHABLE',
-      assessments: [{ state: 'COULD_NOT_VERIFY' }],
+      assessments: [assessment(0, 'COULD_NOT_VERIFY')],
       audit: {
         ...run(0).audit!,
         status: 'FAILED',

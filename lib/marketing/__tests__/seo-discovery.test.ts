@@ -26,7 +26,7 @@ describe('pre-publish brand discovery copy', () => {
     assert.match(SEO.pricing.title, /FixFlags/)
     assert.match(SEO.pricing.description, /open beta/i)
     assert.match(SEO.pricing.description, /one website/i)
-    assert.match(SEO.pricing.description, /no usage limits/i)
+    assert.match(SEO.pricing.description, /no monthly check quota/i)
     assert.match(SEO.waitlist.description, /\$49/)
     assert.match(SEO.waitlist.description, /\$149/)
     assert.match(SEO.waitlist.description, /\$399/)

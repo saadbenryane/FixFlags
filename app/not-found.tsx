@@ -1,10 +1,10 @@
-import { SiteShell } from '@/components/layout/site-shell'
+import { MarketingShell } from '@/components/layout/marketing-shell'
 import { NotFoundContent } from '@/components/report/NotFoundContent'
 
 export default function NotFound() {
   return (
-    <SiteShell variant="marketing">
+    <MarketingShell>
       <NotFoundContent />
-    </SiteShell>
+    </MarketingShell>
   )
 }

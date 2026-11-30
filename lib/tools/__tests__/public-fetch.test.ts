@@ -56,6 +56,26 @@ describe('public HTML tools', () => {
     expect(placeholders.totalFound).toBe(1)
   })
 
+  it('reports published page copy and skips framework payloads and inactive examples', async () => {
+    mockSafeFetchHtml.mockResolvedValue({
+      html: '<script>window.payload = "$undefined"</script><body><h1>TODO</h1><p>Launch your website.</p>' +
+        '<template>TBD</template><p hidden>Hello world</p><pre>{{name}}</pre></body>',
+      finalUrl: 'https://example.com/',
+    })
+    const result = await detectPlaceholders('example.com')
+    expect(result.matches).toEqual([
+      { type: 'placeholder', label: 'TODO marker', match: 'TODO', context: '"TODO Launch your website."' },
+    ])
+  })
+
+  it('caps the displayed matches and tells the visitor the list is incomplete', async () => {
+    const text = Array.from({ length: 102 }, (_, index) => `{{token${index}}}`).join(' ')
+    mockSafeFetchHtml.mockResolvedValue({ html: `<body>${text}</body>`, finalUrl: 'https://example.com/' })
+    const result = await detectPlaceholders('example.com')
+    expect(result).toMatchObject({ totalFound: 100, truncated: true, error: null })
+    expect(result.matches).toHaveLength(100)
+  })
+
   it('surfaces public-network validation errors without fetching through a fallback', async () => {
     mockSafeFetchHtml.mockRejectedValue(
       new AuditUrlError('FixFlags can only check publicly accessible URLs')

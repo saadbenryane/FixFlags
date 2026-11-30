@@ -135,7 +135,9 @@ describe('native engagement request collection', () => {
     expect(monitor.engagement().requests).toMatchObject([
       { captureKey: canonical, destination: 'https://www.example.com/api/contact', status: 503 },
     ])
-    expect(monitor.failures.filter(failure => failure.sameOrigin && failure.engagementPath).map(failure => failure.url)).toEqual([endpoint])
+    expect(monitor.failures.filter(failure => failure.sameOrigin && failure.engagementPath)).toMatchObject([
+      { url: 'https://www.example.com/api/contact', requestKey: trackingRequestKey(endpoint, 'GET') },
+    ])
     monitor.dispose()
   })
   it('keeps the capture scope of an engagement request that finishes after navigation', () => {

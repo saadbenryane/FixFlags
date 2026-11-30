@@ -90,15 +90,16 @@ export function aiBuilderExamplePrompt(tool: AiBuilderTool) {
 
 export const AI_BUILDERS_PAGE = {
   label: 'For AI builders',
-  title: 'Built with AI? Check what your visitors get.',
-  titleLines: ['Built with AI?', 'Check what your visitors get.'] as const,
-  body: 'AI tools build fast and check their own preview. FixFlags checks your live site in a real browser, hands your tool the fix, and rechecks to prove it worked.',
+  sample: 'Try the interactive sample',
+  title: 'You built it. Make sure it works.',
+  titleLines: ['You built it.', 'Make sure it works.'] as const,
+  body: 'Check the website your visitors actually open. See browser evidence, take the fix instructions into your builder and verify what changed after you publish.',
   tools: { label: 'Your tool', lines: ['Pick your tool.', 'Get the fix shaped for it.'] as const },
   kinds: { builder: 'App builder', agent: 'Coding agent' },
   open: (name: string) => `FixFlags for ${name}`,
   loopHeader: { label: 'The loop', lines: ['Four steps.', 'The same in every tool.'] as const },
   loop: [
-    { label: PRODUCT_STORY.loop[0], title: 'Check the live site', body: 'Paste your published URL. No install. Free account, free during open beta.' },
+    { label: PRODUCT_STORY.loop[0], title: 'Check the live site', body: 'Enter your published URL for a free preview. Save your website to keep the evidence and run broader checks.' },
     { label: PRODUCT_STORY.loop[1], title: 'See what’s broken', body: 'Each Flag shows the page, what happened, what should happen, and the evidence.' },
     { label: PRODUCT_STORY.loop[2], title: 'Share the fix instructions', body: 'Copy the fix instructions into the tool you build with. Review the change and publish.' },
     { label: PRODUCT_STORY.loop[3], title: 'Prove it worked', body: 'Select Recheck. FixFlags checks the same page and action on the live site.' },

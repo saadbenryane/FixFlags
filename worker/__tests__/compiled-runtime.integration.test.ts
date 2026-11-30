@@ -14,6 +14,7 @@ import { readWorkerHeartbeat, clearWorkerHeartbeat } from '@/lib/queue/worker-he
 import { TASK_QUEUES } from '@/lib/audit/progressive/queues'
 import { siteFlagPanelSchema } from '@/lib/sites/flag-panel'
 import { siteHomeViewSchema } from '@/lib/sites/site-view-contract'
+import { readSitePreview } from '@/lib/sites/results-gate-contract'
 import { chromium, expect as browserExpect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { inspectAccessibilityViolations } from '../../e2e/approved-contrast'
@@ -21,6 +22,7 @@ import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { CARE_HOME } from '@/lib/marketing/copy/care-homepage'
+import { SITE_RESULTS_GATE as RESULTS } from '@/lib/marketing/copy/site-results-gate'
 import { AUDIT_ERRORS, WATCH_ALERT_DELIVERY } from '@/lib/marketing/copy/errors'
 import { OUTCOME_DETAIL_COPY } from '@/lib/marketing/copy/workspace'
 import { outcomeStatusLabel } from '@/lib/sites/outcome-state'
@@ -1219,7 +1221,9 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       const response = await submitted, admitted = await response.json()
       expect(response.ok(), JSON.stringify(admitted) + '\n' + output).toBe(true)
       expect(admitted.siteId).toEqual(expect.any(String))
+      expect(admitted.reportId).toEqual(expect.any(String))
       const provisionalId = admitted.siteId
+      const auditId = admitted.reportId
       await page.waitForURL(location => location.pathname === '/sites/' + provisionalId)
       const read = async () => {
         const result = await page.evaluate(async path => {
@@ -1227,22 +1231,28 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           return { ok: response.ok, data: await response.json() }
         }, '/api/sites/' + provisionalId)
         expect(result.ok, JSON.stringify(result.data) + '\n' + output).toBe(true)
-        return siteHomeViewSchema.parse(result.data)
+        return result.data as unknown
       }
-      const visitor = await read()
-      expect(visitor.actions.ownership).toBe('provisional')
-      expect(new URL(visitor.site.url).href).toBe(target)
-      const auditId = visitor.audit.id!
+      expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', host: 'example.com', continuation: 'sign_in' })
+      expect(provisionalId).toMatch(/^p_/)
+      const provisional = await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId.slice(2) } })
+      expect(provisional.primaryAuditId).toBe(auditId)
+      expect(new URL(provisional.url).href).toBe(target)
+      expect((await fetch(`${webOrigin}/api/sites/${provisionalId}`)).status).toBe(404)
       await vi.waitFor(async () => {
         expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ status: 'COMPLETED' })
       }, { timeout: 120_000, interval: 250 })
       const collected = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId, targetKey: 'task:p0:browser', workKind: 'browser', workState: 'COMPLETED' },
         select: { id: true, workResult: true } })
       expect(collected.workResult).toMatchObject({ kind: 'browser', data: { metadata: { title: 'Example Domain' } } })
-      const beforeClaim = await read()
-      const sourceFlags = beforeClaim.flags.map(flag => flag.id).sort()
+      expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', state: 'ready',
+        observations: expect.arrayContaining([{ check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } }]) })
+      await browserExpect(page.getByText(RESULTS.pageResponse.success(200))).toBeVisible()
+      const sourceFlags = await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
       const sourcePages = await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
-      await page.goto((signupProof ? '/sign-up' : '/sign-in') + '?next=' + encodeURIComponent('/sites/' + provisionalId))
+      await page.locator('[aria-labelledby="results-gate-title"]').getByRole('link', {
+        name: signupProof ? RESULTS.signUp : RESULTS.signIn, exact: true,
+      }).click()
       await page.getByLabel('Email', { exact: true }).fill(signupProof ? mailRecipient : publicUserId + '@example.test')
       await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByRole('button', { name: signupProof ? AUTH.signUp.cta : AUTH.signIn.cta, exact: true }).click()
@@ -1252,7 +1262,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         fixtureUsers.push(account.id)
         expect(account.emailVerified).toBe(false)
         expect(await prisma.session.count({ where: { userId: account.id } })).toBe(0)
-        expect((await read()).actions.ownership).toBe('provisional')
+        expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', continuation: 'sign_in' })
         await page.screenshot({ path: directory + '/verification-pending.png', fullPage: true })
         const messages = () => mailRequests.filter(request => [request.body.to].flat().includes(mailRecipient) &&
           typeof request.body.text === 'string' && request.body.text.includes('/api/auth/verify-email?'))
@@ -1268,19 +1278,19 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         await vi.waitFor(async () => expect(await prisma.user.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ emailVerified: true }))
       }
       await page.waitForURL(location => location.pathname.startsWith('/sites/'), { timeout: 30_000 })
-      const claimed = await read()
+      const claimed = siteHomeViewSchema.parse(await read())
       expect(claimed.actions.ownership).toBe('owner')
       expect(claimed.audit.id).toBe(auditId)
-      expect(claimed.flags.map(flag => flag.id).sort()).toEqual(sourceFlags)
+      expect(await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourceFlags)
       expect(await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourcePages)
       expect(claimed.watch.interval).not.toBeNull()
       expect(claimed.uptime?.enabled).toBe(true)
-      expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: visitor.site.provisionalSiteId! } }))
+      expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisional.id } }))
         .toMatchObject({ claimedProjectId: claimed.site.projectId, primaryAuditId: auditId })
       writeFileSync(directory + '/observations.json', JSON.stringify({ target, ordinaryUrlEntry: true,
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
-        sourceAuditId: auditId, nativeCollectionTaskId: collected.id, sameEvidenceClaimed: true,
+        sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
         defaultMonitoring: true, providerTransport: 'refused',
         fixtureAccount: signupProof ? 'ordinary browser signup, installed mail SDK with controlled loopback acceptance, native verification link and automatic sign-in'
           : 'verified account seeded locally, not signup or email delivery proof',

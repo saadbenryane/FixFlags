@@ -1,3 +1,4 @@
+import { SOLUTIONS } from './copy/acquisition'
 import { WEBSITE_GUIDES } from './copy/guides'
 import { AI_BUILDER_TOOLS } from './copy/ai-builders'
 import { SEO } from './copy'
@@ -17,6 +18,17 @@ export type IndexableRoute = {
 /** Single registry for sitemap, llms.txt, and SEO guard checks. */
 export const INDEXABLE_ROUTES: readonly IndexableRoute[] = [
   { path: '/', seoKey: 'home', priority: 1.0, changeFrequency: 'weekly' },
+  { path: '/new', seoKey: 'websiteChecker', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions', seoKey: 'solutions', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/resources', seoKey: 'resources', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/product/search-readiness', seoKey: 'searchReadiness', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/product/conversion', seoKey: 'websiteConversion', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/product/website-monitoring', seoKey: 'websiteMonitoring', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions/paid-traffic', seoKey: 'paidTraffic', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions/ecommerce', seoKey: 'ecommerce', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions/services', seoKey: 'services', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions/bookings', seoKey: 'bookings', priority: 0.8, changeFrequency: 'monthly' },
+  { path: '/solutions/saas', seoKey: 'saas', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/connect-ai', seoKey: 'connectAi', priority: 0.6, changeFrequency: 'monthly' },
   { path: '/waitlist', seoKey: 'waitlist', priority: 0.3, changeFrequency: 'yearly' },
   { path: '/coverage', seoKey: 'coverage', priority: 0.8, changeFrequency: 'monthly' },
@@ -65,8 +77,11 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
     title: 'Product',
     links: [
       { path: '/', label: 'Home', note: PRODUCT_STORY.description },
-      { path: '/for-agencies', label: 'For agencies', note: 'Check client websites without installing anything and prove each fix' },
-      { path: '/compare', label: 'Compare', note: 'FixFlags beside Elu, Lighthouse, uptime monitors, and Checkly, with sources' },
+      { path: '/solutions', label: 'Solutions', note: 'Website checks for the actions that matter to different businesses' },
+      { path: '/product/search-readiness', label: 'Get found', note: 'Technical readiness for search and AI discovery' },
+      { path: '/product/conversion', label: 'Sell more', note: 'Observed friction in customer journeys' },
+      { path: '/product/website-monitoring', label: 'Stay protected', note: 'Scheduled website checks, availability and notifications' },
+      { path: '/compare', label: 'Compare', note: 'Compare website care, SEO diagnostics, uptime, scripted tests and experience analytics' },
       { path: '/coverage', label: 'What FixFlags checks', note: 'Coverage, setup, and evidence limits' },
       { path: '/security', label: 'Privacy and security', note: 'Evidence access, AI processing, and control' },
       { path: '/how-it-works', label: 'Product', note: 'URL in, Site board, Flags, Verify, Watch, and the interactive sample' },
@@ -94,6 +109,12 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
     ],
   },
   {
+    title: 'Solutions',
+    links: SOLUTIONS.filter(solution => solution.href !== '/ai-builders').map(solution => ({
+      path: solution.href, label: solution.title, note: solution.description,
+    })),
+  },
+  {
     title: 'For AI builders',
     links: [
       { path: '/ai-builders', label: 'For AI builders', note: 'Check your published website and verify changes after you publish' },
@@ -112,6 +133,7 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
   {
     title: 'Free Tools',
     links: [
+      { path: '/new', label: 'Free website checker', note: 'Check a public page and see a useful private preview before signup' },
       { path: '/tools', label: 'Free tools', note: 'All single-page checks in one place' },
       { path: '/tools/meta-preview', label: 'Meta Preview Tool', note: 'Check social preview tags on any URL' },
       { path: '/tools/placeholder-detector', label: 'Placeholder Copy Detector', note: 'Find lorem ipsum, TODOs, AI template artifacts' },
@@ -128,6 +150,7 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
   {
     title: 'Website guides',
     links: [
+      { path: '/resources', label: 'Resources', note: 'Website guides, comparisons, product help and updates' },
       { path: '/guides', label: 'Website guides', note: 'Practical checks, monitoring decisions, and source-backed comparisons' },
       ...WEBSITE_GUIDES.map(guide => ({ path: `/guides/${guide.slug}`, label: guide.title, note: guide.description })),
     ],

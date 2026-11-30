@@ -4,7 +4,6 @@ import { ArrowRight, Building2, Check, Clock3, Flag, Minus, ShieldCheck, Users }
 import { Button } from '@/components/ui/button'
 import { MarketingSectionHeader } from '@/components/marketing/MarketingSectionHeader'
 import { PRICING_ADD_ONS as ADD_ONS, PRICING_PLAN_TABLE as T, PRICING_TIERS, type PlanFeature, type PricingTier } from '@/lib/marketing/copy/pricing-page'
-import { PricingCTAButton } from './PricingCTAButton'
 import { PlanPrice } from './PlanPrice'
 import s from './PricingComparisonTable.module.css'
 import { PRICING } from '@/lib/marketing/copy/plans'
@@ -29,7 +28,6 @@ function TierHeading({ tier }: { tier: PricingTier }) {
 }
 
 function TierAction({ tier }: { tier: PricingTier }) {
-  if (tier.id === 'free') return <PricingCTAButton plan="FREE" cta={tier.cta.label} signUpHref={tier.cta.href as Route} variant="brand" showHint={false} />
   return <Button asChild variant="outline" className="w-full"><Link prefetch={false} href={tier.cta.href as Route}>{tier.cta.label}</Link></Button>
 }
 
@@ -40,32 +38,31 @@ function PlanCellValue({ cell }: { cell: (typeof T.rows)[number]['cells'][number
   return <span className={s.mark} data-kind="text">{cell.value}</span>
 }
 
+function PaidPlanCard({ tier }: { tier: PricingTier }) {
+  return <article aria-labelledby={`pricing-${tier.id}`} className={s.plan}>
+    <TierHeading tier={tier} />
+    <p className={s.summary}>{tier.summary}</p>
+    <FeatureList features={tier.features} />
+    <div className={s.action}><TierAction tier={tier} /></div>
+  </article>
+}
+
 export function PricingComparisonTable() {
-  const free = PRICING_TIERS.find(tier => tier.id === 'free')!
-  const cards = PRICING_TIERS.filter(tier => tier.id !== 'agency' && tier.id !== 'free')
-  const agency = PRICING_TIERS.find(tier => tier.id === 'agency')!
+  const [free, pro, team, agency] = PRICING_TIERS
   return <div className={s.comparison}>
     <article aria-labelledby="pricing-free" className={`${s.plan} ${s.available}`} data-featured="true">
       <div><TierHeading tier={free} /><p className={s.summary}>{free.summary}</p></div>
       <FeatureList features={free.features} />
       <div className={s.action}><TierAction tier={free} /></div>
     </article>
+    <section className={s.future} aria-labelledby="planned-website-care">
+      <h2 id="planned-website-care" className={s.futureTitle}>{PRICING.paidOptionsTitle}</h2>
+      <p className={s.futureNote}>{PRICING.plannedPricingBody}</p>
+      <div className={s.columns}><PaidPlanCard tier={pro} /><PaidPlanCard tier={agency} /></div>
+    </section>
     <details className={s.future}>
       <summary className="flex min-h-11 cursor-pointer items-center rounded-control font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{PRICING.plannedPricingTitle}</summary>
-      <p className={s.futureNote}>{PRICING.plannedPricingBody}</p>
-    <div className={s.columns}>{cards.map(tier => <article key={tier.id} aria-labelledby={`pricing-${tier.id}`} className={s.plan} data-featured={tier.available}>
-      <TierHeading tier={tier} />
-      <p className={s.summary}>{tier.summary}</p>
-      <FeatureList features={tier.features} />
-      <div className={s.action}><TierAction tier={tier} /></div>
-    </article>)}</div>
-
-    <article aria-labelledby="pricing-agency" className={s.agency}>
-      <TierHeading tier={agency} />
-      <div className={s.agencyBody}><p className={s.summary}>{agency.summary}</p><FeatureList features={agency.features} /></div>
-      <div className={s.agencyAction}><TierAction tier={agency} /></div>
-    </article>
-
+      <div className={s.team}><PaidPlanCard tier={team} /></div>
     <section className={s.addOns} aria-labelledby="pricing-add-ons">
       <div><h3 id="pricing-add-ons">{ADD_ONS.title}</h3><p>{ADD_ONS.note}</p></div>
       <ul>{ADD_ONS.items.map(item => <li key={item.id}><span className={s.addOnName}>{item.name}</span><span className={s.addOnPrice}><PlanPrice price={item.price} size="md" /><span>{item.unit}</span></span></li>)}</ul>

@@ -52,6 +52,14 @@ GROUP BY "workKind"
 ORDER BY stored_result_bytes DESC NULLS LAST
 LIMIT 30;
 
+SELECT source, split_part("targetKey", ':', 1) AS receipt_family,
+       count(*) AS rows, sum(pg_column_size(detail)) AS stored_detail_bytes,
+       sum(pg_column_size("evidenceReference")) AS stored_reference_bytes
+FROM audit_verifier_executions
+GROUP BY 1, 2
+ORDER BY stored_detail_bytes DESC NULLS LAST
+LIMIT 30;
+
 -- An exact match is a candidate, not a deletion instruction. Earlier or
 -- partial generations can contain observations absent from the current task.
 SELECT count(*) AS duplicate_terminal_payloads,

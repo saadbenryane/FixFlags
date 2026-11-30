@@ -15,6 +15,8 @@ vi.mock('node:dns/promises', async () => (await import('@/lib/audit/__tests__/dn
 const run = process.env.KEYBOARD_BROWSER_REQUIRED === 'true' ? describe : describe.skip
 run('independent desktop document observations in native Chromium', () => {
   const pageUrl = 'https://example.com/independent-document'
+  const failingResource = 'https://example.com/site-status.json'
+  const failingRequest = `${failingResource}?token=PRIVATE_RESOURCE_TOKEN`
   const audits: string[] = []
   let repaired = false
   beforeAll(() => {
@@ -30,9 +32,10 @@ run('independent desktop document observations in native Chromium', () => {
           body: '<!doctype html><html lang="en"><head><title>Independent document evidence</title></head>' +
             '<body style="font-family:Arial;color:black;background:white"><main><h1>Useful public service</h1>' +
             '<button id="action"' + (repaired ? ' aria-label="Choose a service"' : '') + '></button></main>' +
-            '<script>console.error("Controlled public script failure");' +
+            `<script>console.error("Controlled public script failure");fetch(${JSON.stringify(failingRequest)});` +
             'Object.defineProperty(document.documentElement,"outerHTML",{configurable:true,get(){delete this.outerHTML;throw new Error("Controlled HTML read interruption")}});</script></body></html>',
-        }) : route.abort('blockedbyclient'))
+        }) : route.request().url() === failingRequest ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+          : route.abort('blockedbyclient'))
       },
     }))
   })
@@ -54,6 +57,8 @@ run('independent desktop document observations in native Chromium', () => {
     expect(snapshot.desktopHttpStatus).toBe(200)
     expect(snapshot.responseHeaders).toMatchObject({ 'authentication-info': '[redacted]' })
     expect(snapshot.captureFailures).toEqual([])
+    expect(snapshot.networkFailures).toContainEqual(expect.objectContaining({ url: failingResource, status: 503, engagementPath: false }))
+    expect(JSON.stringify(snapshot.networkFailures)).not.toContain('PRIVATE_RESOURCE_TOKEN')
     expect(snapshot.consoleErrors).toContainEqual(expect.objectContaining({ text: 'Controlled public script failure' }))
     expect(snapshot.accessibilityEvidence?.rules).toContainEqual(expect.objectContaining({ id: 'button-name', state: repaired ? 'passed' : 'failed' }))
     const context = { audit,

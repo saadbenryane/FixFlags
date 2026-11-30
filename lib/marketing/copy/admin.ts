@@ -18,12 +18,13 @@ export const ADMIN_COPY = {
     completionMeaning: 'Completion records finished analysis, not customer usefulness. Owner feedback, copied handoffs, published changes, verified recovery and monitoring return require separate evidence.',
     watchOutcomeCoverage: {
       title: 'Outcome evidence from completed Watch runs',
-      description: 'Each run appears once. A conclusive assessment recorded Clear or a Flag. These counts cover recorded assessments.',
+      description: 'Each run appears once. A conclusive assessment recorded Clear or a Flag. For a run with selected Outcomes, each selected Outcome needs an assessment from that execution.',
       labels: {
         allRecordedConclusive: 'All recorded assessments conclusive',
         mixed: 'Conclusive and inconclusive',
         inconclusiveOnly: 'Inconclusive only',
         noAssessments: 'No assessments recorded',
+        missingSelectedAssessments: 'Missing selected assessments',
       },
     },
   },

@@ -228,7 +228,7 @@ describe('ConversionScripts consent', () => {
     const origin = window.location.origin
     expect(commands()).toContainEqual(['config', 'G-TEST12345', expect.objectContaining({ send_page_view: false })])
     expect(pageviews()).toEqual([['event', 'page_view', {
-      send_to: 'G-TEST12345', page_location: origin + '/?utm_source=partner-guide', page_referrer: 'https://external.example', page_title: '/',
+      send_to: 'G-TEST12345', page_location: origin + '/', page_referrer: 'https://external.example', page_title: '/',
     }]])
     fireEvent.click(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.allow }))
     expect(pageviews()).toHaveLength(1)

@@ -22,6 +22,7 @@ export function HomepageOutcomes() {
     {C.outcomes.map(outcome => <li key={outcome.title}>
       <h2>{outcome.title}</h2>
       <p>{outcome.body}</p>
+      <Link href={outcome.href} className={t.outcomeLink}>{outcome.example}<ArrowRight size={16} aria-hidden /></Link>
     </li>)}
   </ul>
 }
@@ -33,7 +34,15 @@ export function HomepageQuestions() {
       <summary>{item.question}<ChevronDown size={16} aria-hidden="true" /></summary>
       <p>{item.answer}</p>
     </details>)}
-    <Link href="/pricing" className={s.textLink}>{C.questions.pricing}<ArrowRight size={16} aria-hidden="true" /></Link>
+    <div className="flex flex-wrap gap-x-5"><Link href="/help#faq" className={s.textLink}>{C.questions.help}<ArrowRight size={16} aria-hidden /></Link><Link href="/security" className={s.textLink}>{C.questions.privacy}<ArrowRight size={16} aria-hidden /></Link></div>
+  </section>
+}
+
+export function HomepageBusiness() {
+  return <section className={t.business} aria-labelledby="homepage-business-title">
+    <h2 id="homepage-business-title">{C.business.title}</h2>
+    <p>{C.business.body}</p>
+    <Link className={s.textLink} href="/solutions">{C.business.action}<ArrowRight size={16} aria-hidden /></Link>
   </section>
 }
 
@@ -41,6 +50,7 @@ export function HomepageQuestions() {
 export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTMLButtonElement) => void }) {
   return <section className={s.section} aria-labelledby="homepage-loop-heading">
     <MarketingSectionHeader id="homepage-loop-heading" label={N.label} lines={N.titleLines} lede={N.body} align="center">
+      <p className={t.cadence}>{N.cadence}</p>
       <div className={t.alerts}><span>{N.alertsLabel}</span><ul>{N.alerts.map(alert => <li key={alert}>{alert}</li>)}</ul></div>
     </MarketingSectionHeader>
     <figure className={t.watch}>
@@ -61,6 +71,7 @@ export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTML
     <details className={t.monitoringDetails}>
       <summary>{N.detailTitle}<ChevronDown size={16} aria-hidden="true" /></summary>
       <p>{N.detailBody}</p>
+      <Link href="/product/website-monitoring" className={s.textLink}>{N.actionLabel}<ArrowRight size={16} aria-hidden /></Link>
     </details>
   </section>
 }

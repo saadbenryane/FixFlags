@@ -65,7 +65,7 @@ export function BrokenLinkCheckerClient() {
           <ul className="space-y-3">{result.broken.map(link => <li key={link.url}><Card variant="strong" className="p-4">
             <p className="break-all font-mono text-sm">{link.path}</p>
             <p className="mt-1 text-sm font-medium text-destructive">{C.status(link.status)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{C.linkText(link.text)}</p>
+            <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{C.linkText(link.text)}</p>
           </Card></li>)}</ul>
         </> : <h2 id="broken-links-result" className="font-semibold">{C.unverifiedHeading(unverified.length)}</h2>}
       {unverified.length > 0 ? <div className="space-y-2">

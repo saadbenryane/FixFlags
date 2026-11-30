@@ -207,7 +207,6 @@ export const collectionHandlers: TaskHandler[] = [
       // Secret-bearing original/rendered HTML never enters the durable public collector snapshot.
       delete snapshot.flowResult
       if (snapshot.engagement) {
-        snapshot.networkFailures = snapshot.networkFailures?.map(failure => ({ ...failure, url: displayDestination(failure.url) }))
         const probe = snapshot.formProbe
         if (probe) snapshot.formProbe = { ...probe, url: displayDestination(probe.url), requestKey: trackingRequestKey(probe.url, probe.method) }
       }

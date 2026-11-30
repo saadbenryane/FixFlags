@@ -11,7 +11,7 @@ export const SITE_RESULTS_GATE = {
   },
   ready: {
     title: (host: string) => `Your check of ${host}`,
-    body: 'These results cover the public page you entered at the time we checked it.',
+    body: 'These observations cover the public page you entered. Save your website to see fuller evidence, check more pages and follow supported customer actions.',
   },
   failed: {
     title: 'This check couldn’t finish',
@@ -58,6 +58,12 @@ export const SITE_RESULTS_GATE = {
       attention: 'The captured page had no meta description. A useful description gives search engines text they can use in a search result.',
       action: 'Add a concise description of this page in its search settings or HTML head.',
     },
+    'indexing-directive': {
+      title: 'Search indexing directive',
+      passed: 'A search indexing directive was reviewed.',
+      attention: 'The captured robots tag asks search engines to leave this page out of results.',
+      action: 'If this page should appear in search, review the robots setting. Check actual indexing in Google Search Console.',
+    },
     'viewport-presence': {
       title: 'Mobile viewport',
       passed: 'The captured page declared a mobile viewport.',
@@ -67,7 +73,7 @@ export const SITE_RESULTS_GATE = {
   },
   signUp: 'Save this check for free',
   claim: 'Save this check to your account',
-  saveNote: 'Keep your findings, see detailed evidence, and set up scheduled checks.',
+  saveNote: 'Keep your findings, get clear fix instructions and set up scheduled checks.',
   saveFailedNote: 'Save this run to keep any available evidence and retry from your account.',
   signIn: 'Sign in',
   signInLead: 'Already have an account?',

@@ -3,7 +3,8 @@ import type { Route } from 'next'
 import { ArrowRight } from 'lucide-react'
 import { Container } from '@/components/ui/container'
 import { Section } from '@/components/ui/section'
-import { PublicPageIntro, PublicPageActions } from '@/components/marketing/public-site/PublicPage'
+import { PublicPageIntro } from '@/components/marketing/public-site/PublicPage'
+import { WebsiteCheckEntry } from '@/components/marketing/public-site/WebsiteCheckEntry'
 import { FREE_TOOLS_PAGE as C } from '@/lib/marketing/copy/free-tools'
 import { buildPageMetadata } from '@/lib/marketing/metadata'
 import s from '@/components/marketing/public-site/AiBuilders.module.css'
@@ -24,7 +25,7 @@ export default function FreeToolsPage() {
       <section className={s.why} aria-labelledby="full-check-title">
         <h2 id="full-check-title" className={s.heading}>{C.fullCheck.title}</h2>
         <p>{C.fullCheck.body}</p>
-        <PublicPageActions />
+        <WebsiteCheckEntry id="tools-website-check" />
       </section>
     </Container></Section>
   </>

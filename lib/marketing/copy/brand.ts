@@ -80,6 +80,7 @@ export const TOOLS = {
     noIssuesSubhead:
       'We didn’t find any of the unfinished text this tool looks for. Use the full website check to look for other problems.',
     issuesFound: '{count} match{plural} found',
+    moreMatches: 'The page contains more matches than this tool can show.',
     typeLabels: {
       placeholder: 'Placeholder',
       'template-copy': 'Template Copy',

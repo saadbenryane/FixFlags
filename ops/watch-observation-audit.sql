@@ -41,6 +41,56 @@ FROM scheduled_requests
 GROUP BY 1, 2
 ORDER BY 1, 2;
 
+-- A scheduled duty can join work a Site owner started earlier. Its original
+-- request time describes the manual run, and its Watch key describes the join.
+-- Leave the execution's cost with the original request.
+WITH shared_duties AS (
+  SELECT r."executionSpec"->>'scope' AS scope, r.status, r."auditId",
+         extract(epoch FROM watch_key.joined_at) AS joined_epoch,
+         CASE WHEN jsonb_path_exists(r.context->'scheduled', '$.scheduledAt ? (@.type() == "number" && @ >= 0 && @ <= 9007199254740991 && @ == @.floor())')
+           THEN (r.context#>>'{scheduled,scheduledAt}')::numeric / 1000 END AS scheduled_epoch
+  FROM run_requests r
+  JOIN projects p ON p.id = r."projectId"
+  JOIN LATERAL (
+    SELECT min(k."createdAt") AS joined_at FROM run_request_keys k
+    WHERE k."runRequestId" = r.id AND k."projectId" = r."projectId"
+      AND k.source = 'WATCH' AND k."requestedByUserId" = p."userId"
+  ) watch_key ON watch_key.joined_at >= :'since'::timestamptz
+  WHERE r.source <> 'WATCH' AND r.environment = 'production'
+    AND (r.context ? 'adminOperationId') IS NOT TRUE AND r.context#>'{scheduled,version}' = '1'::jsonb
+)
+SELECT coalesce(scope, 'unclassified') AS scope, status, count(*) AS shared_duties,
+       count("auditId") AS with_execution,
+       count(*) FILTER (WHERE scheduled_epoch <= joined_epoch) AS with_measured_delay,
+       round(max(joined_epoch - scheduled_epoch) FILTER (WHERE scheduled_epoch <= joined_epoch)) AS latest_join_seconds
+FROM shared_duties
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- A settled request can have partial evidence. Count the physical execution
+-- once even when several Watch requests refer to it, and keep unpriced work visible.
+WITH watch_executions AS MATERIALIZED (
+  SELECT DISTINCT a.id, coalesce(a."executionSpec"->>'scope', 'unclassified') AS scope,
+         a.status, a."reportCompleteness"
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+    AND a.status IN ('COMPLETED', 'FAILED')
+), measured AS (
+  SELECT e.scope, e.status, e."reportCompleteness",
+         CASE WHEN c."browserCapacityComplete" THEN c."browserCapacityMs" END AS occupied_ms,
+         CASE WHEN c."pricingBasis" = 'CONFIGURED_ESTIMATE' AND c."browserCapacityComplete" AND c."browserCapacityMs" IS NOT NULL
+              THEN c."estimatedCostUsd" END AS estimate_usd
+  FROM watch_executions e LEFT JOIN audit_run_costs c ON c."auditId" = e.id
+)
+SELECT scope, status, "reportCompleteness" AS coverage,
+       count(*) AS executions, count(occupied_ms) AS measured_browser_executions,
+       sum(occupied_ms) AS occupied_browser_ms, count(estimate_usd) AS priced_executions,
+       sum(estimate_usd) AS configured_estimate_usd
+FROM measured
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;
+
 SELECT t."workKind", t."workErrorCode", count(DISTINCT t.id) AS exhausted_tasks
 FROM run_requests r JOIN audit_execution_tasks t ON t."auditId" = r."auditId"
 WHERE r.source = 'WATCH' AND r.environment = 'production'

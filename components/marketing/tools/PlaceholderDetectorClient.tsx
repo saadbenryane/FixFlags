@@ -37,6 +37,7 @@ export function PlaceholderDetectorClient() {
   const [loading, setLoading] = useState(false)
   const [matches, setMatches] = useState<PlaceholderMatch[]>([])
   const [error, setError] = useState('')
+  const [truncated, setTruncated] = useState(false)
   const [searched, setSearched] = useState(false)
   const [submittedUrl, setSubmittedUrl] = useState('')
 
@@ -77,6 +78,7 @@ export function PlaceholderDetectorClient() {
       }
       outcome = 'succeeded'
       setMatches(data.matches)
+      setTruncated(data.truncated === true)
       setSubmittedUrl(normalized)
       setSearched(true)
     } catch {
@@ -129,19 +131,20 @@ export function PlaceholderDetectorClient() {
               const typeInfo = TYPE_LABELS[match.type] ?? { label: match.type, color: 'secondary' as const }
               return (
                 <Card key={i} variant="strong" className={`${severityClass(match.type)} p-4`}>
-                  <div className="mb-2 flex items-center gap-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
                     <Badge variant={typeInfo.color} size="sm">{typeInfo.label}</Badge>
                     <span className="text-sm font-medium">{match.label}</span>
                   </div>
                   {match.match !== match.label && (
-                    <p className="mb-1 text-xs text-muted-foreground">Matched: <code className="rounded bg-muted px-1 py-0.5 text-xs">{match.match}</code></p>
+                    <p className="mb-1 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">Matched: <code className="rounded bg-muted px-1 py-0.5 text-xs">{match.match}</code></p>
                   )}
-                  <p className="text-sm leading-relaxed text-muted-foreground">{match.context}</p>
+                  <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{match.context}</p>
                 </Card>
               )
             })}
           </div>
 
+          {truncated && <p className="text-sm text-muted-foreground">{copy.moreMatches}</p>}
           <div className="flex justify-center pt-2">
             <Button variant="outline" asChild>
               <Link href="#tool-audit">

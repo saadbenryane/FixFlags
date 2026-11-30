@@ -40,14 +40,14 @@ describe('public supporting pages', () => {
     expect(screen.getByText(/A new check is private to the browser that started it/i)).toBeVisible()
     expect(screen.getByText(/Sharing a link does not give anyone else access/i)).toBeVisible()
     expect(screen.getByText(/Older public reports keep the access they already had/i)).toBeVisible()
-    expect(screen.getByText(/Signup checks only run with a test account you set up and approve/)).toBeVisible()
+    expect(screen.getByText(/Tests that create an account or submit a sensitive action need a supported setup and explicit authorization/)).toBeVisible()
     expect(screen.getByRole('link', { name: C.securityPage.terms })).toHaveAttribute('href', '/terms')
   })
 
   it('shows the Check, Flag, Fix, Verify loop, broad coverage, and a real entry form', () => {
     render(<MeProvider initialUser={null}><HowItWorksPage /></MeProvider>)
     expect(screen.getAllByRole('heading', { name: C.howItWorks.title })).toHaveLength(1)
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getByRole('link', { name: 'Stay protected.' })).toHaveAttribute('href', '/product/website-monitoring')
     expect([...C.howItWorks.steps.map(step => step.label), C.howItWorks.repeat.label]).toEqual(['Check', 'Flag', 'Fix', 'Verify'])
     expect(screen.getByText(C.howItWorks.repeat.label)).toBeVisible()
     expect(screen.getByRole('heading', { name: C.howItWorks.steps[0].title })).toBeVisible()

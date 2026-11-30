@@ -37,8 +37,8 @@ interface MetaFieldProps {
 
 function MetaField({ label, value, missingLabel = 'Not set' }: MetaFieldProps) {
   return (
-    <div className="grid grid-cols-[8rem_1fr] gap-2 text-sm">
-      <span className="font-medium text-muted-foreground">{label}</span>
+    <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2 text-sm">
+      <span className="break-words font-medium text-muted-foreground">{label}</span>
       {value ? (
         <span className="break-all">{value}</span>
       ) : (
@@ -64,6 +64,8 @@ function SocialPreview({ result }: { result: MetaPreviewResult }) {
           <img
             src={result.ogImage!}
             alt="Social preview"
+            loading="lazy"
+            referrerPolicy="no-referrer"
             width={1200}
             height={630}
             className="h-full w-full object-cover"
@@ -79,7 +81,7 @@ function SocialPreview({ result }: { result: MetaPreviewResult }) {
         )}
       </div>
       <div className="space-y-1 p-3">
-        <p className="text-xs text-muted-foreground">{result.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</p>
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{result.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</p>
         <p className="font-semibold leading-snug">{displayTitle}</p>
         <p className="text-sm leading-snug text-muted-foreground line-clamp-2">{displayDesc}</p>
       </div>
@@ -159,13 +161,13 @@ export function MetaPreviewClient() {
 
       {result && (
         <div className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card variant="strong" className="p-5">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <Card variant="strong" className="min-w-0 p-5">
               <h2 className="mb-4 text-sm font-semibold text-muted-foreground">{copy.socialPreviewHeading}</h2>
               <SocialPreview result={result} />
             </Card>
 
-            <Card variant="strong" className="p-5">
+            <Card variant="strong" className="min-w-0 p-5">
               <h2 className="mb-4 text-sm font-semibold text-muted-foreground">{copy.metaTagsHeading}</h2>
               <div className="space-y-3">
                 <MetaField label={copy.metaFieldLabels.title} value={result.title} />
@@ -176,7 +178,7 @@ export function MetaPreviewClient() {
                 <MetaField label={copy.metaFieldLabels.twitterCard} value={result.twitterCard} />
                 <MetaField label={copy.metaFieldLabels.twitterImage} value={result.twitterImage} />
                 <MetaField label={copy.metaFieldLabels.favicon} value={result.favicon} />
-                <div className="flex items-center gap-4 pt-1">
+                <div className="flex flex-wrap items-center gap-4 pt-1">
                   <span className="flex items-center gap-1.5 text-sm">
                     {result.hasCanonical ? (
                       <><CheckCircle2 className="h-3.5 w-3.5 text-success" /> {copy.canonicalPresent}</>

@@ -1,3 +1,5 @@
+import { readCampaignTags, normalizeCampaignClickId } from './campaign-attribution'
+
 export function usesControlledGooglePageviews(): boolean {
   return process.env.NEXT_PUBLIC_GA_PAGEVIEW_MODE === 'controlled'
 }
@@ -9,12 +11,14 @@ export function isControlledGooglePath(pathname: string): boolean {
 export function controlledGoogleLocation(url: URL, consented: boolean): string {
   const location = new URL(url.origin)
   location.pathname = url.pathname
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
-    const value = url.searchParams.get(key)
-    if (value && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(value)) location.searchParams.set(key, value)
+  if (consented) {
+    const { utmSource, utmMedium, utmCampaign } = readCampaignTags(url.searchParams)
+    if (utmSource) location.searchParams.set('utm_source', utmSource)
+    if (utmMedium) location.searchParams.set('utm_medium', utmMedium)
+    if (utmCampaign) location.searchParams.set('utm_campaign', utmCampaign)
+    const gclid = url.searchParams.getAll('gclid').length === 1 ? normalizeCampaignClickId(url.searchParams.get('gclid')) : undefined
+    if (gclid) location.searchParams.set('gclid', gclid)
   }
-  const gclid = url.searchParams.get('gclid')
-  if (consented && gclid && /^[a-zA-Z0-9_-]{1,256}$/.test(gclid)) location.searchParams.set('gclid', gclid)
   return location.href
 }
 

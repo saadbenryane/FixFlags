@@ -66,24 +66,23 @@ export async function runAiReview(auditId: string, deadline?: number, flagKeys?:
     throw new Error(`Audit ${auditId} must be claimed before prescription`)
   }
 
+  // A retry can acknowledge committed guidance without authorizing new work.
+  const receipt = await prisma.auditPipelineEvent.findFirst({ where: { auditId, executionId: owner.taskId,
+    event: 'prescription_guidance_committed' }, orderBy: { sequence: 'desc' }, select: { detail: true } })
+  const parsed = prescriptionCommitSchema.safeParse(receipt?.detail)
+  if (parsed.success && parsed.data.scopeHash === prescriptionHash(scope)) {
+    assertPrescriptionScope(scope, audit.flags, new Map(parsed.data.guidance.map(item => [item.id, item.hash])))
+    return NO_PRESCRIPTION_USAGE
+  }
+  assertPrescriptionScope(scope, audit.flags)
+
   const user = await prisma.user.findUnique({
     where: { id: audit.userId },
     select: { id: true, role: true, plan: true, auditsUsed: true, auditsLimit: true },
   })
   if (!user) throw new Error('Audit owner not found')
   if (!hasUnlimitedScans(user) && (await remainingAiReportCredits(user)) <= 0) {
-    throw new Error('AI report limit reached')
-  }
-
-  if (scope) {
-    const receipt = await prisma.auditPipelineEvent.findFirst({ where: { auditId, executionId: owner.taskId,
-      event: 'prescription_guidance_committed' }, orderBy: { sequence: 'desc' }, select: { detail: true } })
-    const parsed = prescriptionCommitSchema.safeParse(receipt?.detail)
-    if (parsed.success && parsed.data.scopeHash === prescriptionHash(scope)) {
-      assertPrescriptionScope(scope, audit.flags, new Map(parsed.data.guidance.map(item => [item.id, item.hash])))
-      return NO_PRESCRIPTION_USAGE
-    }
-    assertPrescriptionScope(scope, audit.flags)
+    throw new TaskFailure('PRESCRIPTION_CREDIT_LIMIT', false)
   }
 
   const requested = flagKeys ? [...new Set(flagKeys)] : null

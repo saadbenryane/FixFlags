@@ -1,3 +1,4 @@
+import { PRODUCT_PAGES, SOLUTION_PAGES, SOLUTIONS_INDEX, RESOURCES_INDEX } from './acquisition'
 import { GUIDES_PAGE } from './guides'
 import { PUBLIC_OFFER } from './public-offer'
 import { PRODUCT_STORY } from './product-story'
@@ -8,6 +9,17 @@ import { FREE_TOOLS_PAGE } from './free-tools'
 import { AGENCIES_PAGE } from './agencies'
 
 export const SEO = {
+  websiteChecker: { title: 'Free website checker | FixFlags', description: 'Enter a public website URL to see what FixFlags can confirm. Start with useful findings and save your site for scheduled checks.' },
+  solutions: { title: SOLUTIONS_INDEX.searchTitle, description: SOLUTIONS_INDEX.description },
+  resources: { title: RESOURCES_INDEX.searchTitle, description: RESOURCES_INDEX.description },
+  searchReadiness: { title: PRODUCT_PAGES['search-readiness'].searchTitle, description: PRODUCT_PAGES['search-readiness'].description },
+  websiteConversion: { title: PRODUCT_PAGES.conversion.searchTitle, description: PRODUCT_PAGES.conversion.description },
+  websiteMonitoring: { title: PRODUCT_PAGES['website-monitoring'].searchTitle, description: PRODUCT_PAGES['website-monitoring'].description },
+  paidTraffic: { title: SOLUTION_PAGES['paid-traffic'].searchTitle, description: SOLUTION_PAGES['paid-traffic'].description },
+  ecommerce: { title: SOLUTION_PAGES.ecommerce.searchTitle, description: SOLUTION_PAGES.ecommerce.description },
+  services: { title: SOLUTION_PAGES.services.searchTitle, description: SOLUTION_PAGES.services.description },
+  bookings: { title: SOLUTION_PAGES.bookings.searchTitle, description: SOLUTION_PAGES.bookings.description },
+  saas: { title: SOLUTION_PAGES.saas.searchTitle, description: SOLUTION_PAGES.saas.description },
   compare: { title: COMPARE_PAGE.seo.title, description: COMPARE_PAGE.seo.description },
   freeTools: { title: FREE_TOOLS_PAGE.seo.title, description: FREE_TOOLS_PAGE.seo.description },
   agencies: { title: AGENCIES_PAGE.seo.title, description: AGENCIES_PAGE.seo.description },
@@ -40,7 +52,7 @@ export const SEO = {
   howItWorks: {
     title: 'FixFlags product | How checks, Flags, fixes and verification work',
     description:
-      'See how FixFlags checks your live website in a real browser, hands your AI the fix instructions, and rechecks the same page to prove the fix worked. Try the interactive sample.',
+      'See how FixFlags checks a live website, shows what needs attention, verifies published fixes and keeps watching. Try the interactive product sample.',
   },
   help: {
     title: 'Help Center',

@@ -23,10 +23,8 @@ export default function PlaceholderDetectorPage() {
       />
       <Section spacing="marketing">
         <Container variant="narrow" className="space-y-8">
-          <main>
-            <PlaceholderDetectorClient />
-            <ToolEducation tool="placeholder-detector" />
-          </main>
+          <PlaceholderDetectorClient />
+          <ToolEducation tool="placeholder-detector" />
         </Container>
       </Section>
     </>

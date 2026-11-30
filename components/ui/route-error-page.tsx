@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useTransition } from 'react'
+import { lazy, Suspense, useEffect, useTransition } from 'react'
 import type { Route } from 'next'
-import { AuditShell } from '@/components/layout/audit-shell'
-import { SiteShell } from '@/components/layout/site-shell'
 import { StatusPage } from '@/components/ui/status-page'
 import { SYSTEM_COPY } from '@/lib/marketing/copy-barrel'
+
+const AuditShell = lazy(() => import('@/components/layout/audit-shell').then(module => ({ default: module.AuditShell })))
+const SiteShell = lazy(() => import('@/components/layout/site-shell').then(module => ({ default: module.SiteShell })))
 
 type RouteErrorShell = 'marketing' | 'app' | 'admin' | 'audit' | 'none'
 
@@ -66,15 +67,15 @@ export function RouteErrorPage({
     </StatusPage>
   )
 
-  if (shell === 'audit') return <AuditShell>{content}</AuditShell>
   if (shell === 'none') return content
+  if (shell === 'audit') return <Suspense fallback={content}><AuditShell>{content}</AuditShell></Suspense>
 
-  return (
+  return <Suspense fallback={content}>
     <SiteShell
       variant={shell}
       logoHref={shell === 'admin' ? '/dashboard' : undefined}
     >
       {content}
     </SiteShell>
-  )
+  </Suspense>
 }

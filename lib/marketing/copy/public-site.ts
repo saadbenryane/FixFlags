@@ -10,13 +10,16 @@ export const PUBLIC_SITE_COPY = {
   nextBody: 'Start with a free check. Save your website to get copy-and-paste fix instructions and scheduled checks.',
   howItWorks: {
     label: 'Product',
-    title: 'How FixFlags works.',
-    body: 'Four steps, from your web address to a fix you know worked.',
+    title: 'Everything your website needs to perform better.',
+    body: 'See what your website needs, know what to fix first and verify the change after you publish. Scheduled checks help you keep it working.',
     steps: [
       { id: 'check', label: PRODUCT_STORY.loop[0], title: 'Enter your website.', body: 'We check the public page you enter for free. Save your website to check more pages and keep getting scheduled checks.' },
       { id: 'flag', label: PRODUCT_STORY.loop[1], title: 'See what needs fixing.', body: 'See broken pages, slow loading, and other problems. Each problem, called a Flag, shows what happened and where.' },
-      { id: 'fix', label: PRODUCT_STORY.loop[2], title: 'Copy and paste the fix.', body: 'Paste the instructions where you built your website. Review and publish the update.' },
+      { id: 'fix', label: PRODUCT_STORY.loop[2], title: 'Know what to fix.', body: 'Use the instructions yourself or share them with your developer, agency or AI tool. You control when the update goes live.' },
     ],
+    evidenceTitle: 'Know what matters first.',
+    evidenceBody: 'Start with confirmed problems that block important pages or customer actions. A Flag shows what FixFlags observed. A suggestion gives you an improvement to consider. An incomplete check shows where we need more evidence.',
+    outcomesTitle: 'Look after the parts of your website that matter.',
     setupTitle: 'Just your website address.',
     setupBody: 'Nothing to install for public pages. Save your website to get fix instructions and keep it checked on a schedule.',
     setupLink: 'See what we can check',
@@ -35,8 +38,8 @@ export const PUBLIC_SITE_COPY = {
       provenance: 'Examples from our demo website',
       observed: 'What happened',
       expected: 'What should happen',
-      fixTitle: 'The fix starts with a copy and paste.',
-      fixBody: 'Paste these instructions where you built your website, or send them to someone who can help. Review and publish the update.',
+      fixTitle: 'A clear next step for whoever makes the fix.',
+      fixBody: 'Share the evidence and instructions with the person making the change. After the update is live, request a recheck.',
       copy: 'Copy fix instructions',
       copied: 'Fix instructions copied.',
       copyFallback: 'Select and copy the instructions below.',
@@ -71,6 +74,7 @@ export const PUBLIC_SITE_COPY = {
     label: 'Coverage',
     title: 'What FixFlags checks',
     body: 'Broken pages, slow loading, buttons that go nowhere, and more. Each result tells you what we checked and what we couldn’t.',
+    scopeLabel: 'What this check can confirm',
     previewLabel: 'Illustration',
     /** Short labels beside an example. Examples without a label need only a reachable public page. */
     setupTags: {
@@ -90,7 +94,7 @@ export const PUBLIC_SITE_COPY = {
     title: 'Privacy and security',
     body: 'What FixFlags does on your website, what it keeps, and who can see it.',
     sections: [
-      { title: 'What does FixFlags do on my site?', body: 'It opens your public pages in a browser and tries them like a visitor. It does not record your visitors. Shopping checks stop before payment. Signup checks only run with a test account you set up and approve.', href: '/coverage', link: 'See the checks and their limits' },
+      { title: 'What does FixFlags do on my site?', body: 'FixFlags opens public pages and observes supported actions. Shopping checks stop before payment or an order. Tests that create an account or submit a sensitive action need a supported setup and explicit authorization.', href: '/coverage', link: 'See the checks and their limits' },
       { title: 'What does FixFlags keep?', body: 'The address you checked, screenshots, what the browser saw, and the Flags it raised, each with the time of the check. It is a record of FixFlags’ own visit, not of your visitors.', href: '/privacy', link: 'Read the Privacy Policy' },
       { title: 'Who can see my results?', body: 'A new check is private to the browser that started it. When you sign up, it moves to your account. Sharing a link does not give anyone else access. Older public reports keep the access they already had.', href: '/help/privacy-and-security/privacy-and-evidence', link: 'Understand evidence access' },
       { title: 'How is AI used?', body: 'AI helps explain what a check found and answers questions about your site. We send outside AI providers only what each request needs. Your AI tool saying a fix worked is not proof. A fresh check is.', href: '/privacy', link: 'Read how data is used' },
