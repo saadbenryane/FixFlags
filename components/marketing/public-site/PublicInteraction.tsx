@@ -5,9 +5,12 @@ import { trackEvent } from '@/lib/analytics/events'
 import { readOrCreateAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import type { ComponentProps } from 'react'
 
+import { isControlledGooglePath } from '@/lib/analytics/controlled-pageview'
+
 const PUBLIC_PATHS = new Set([
   '/', '/new', '/how-it-works', '/coverage', '/security', '/connect-ai',
-  '/pricing', '/waitlist', '/help', '/docs',
+  '/pricing', '/solutions', '/resources', '/tools', '/compare', '/tools/broken-link-checker', '/ai-builders',
+  '/for-agencies', '/waitlist', '/help', '/docs',
   '/blog', '/guides', '/changelog', '/privacy', '/terms', '/tools/meta-preview', '/tools/placeholder-detector',
 ])
 
@@ -21,7 +24,7 @@ export function PublicLink({ target, children, onClick, ...props }: ComponentPro
 
 export function trackPublicNavigation(target: string) {
   const page = window.location.pathname
-  if (PUBLIC_PATHS.has(page)) trackEvent('marketing_interaction', { page, action: 'navigate', target, journey_id: readOrCreateAnalyticsJourneyId() ?? undefined })
+  if (PUBLIC_PATHS.has(page) || isControlledGooglePath(page)) trackEvent('marketing_interaction', { page, action: 'navigate', target, journey_id: readOrCreateAnalyticsJourneyId() ?? undefined })
 }
 
 export function PublicDisclosure({ page, target, summary, children, className }: {

@@ -23,10 +23,8 @@ export default function MetaPreviewPage() {
       />
       <Section spacing="marketing">
         <Container variant="narrow" className="space-y-8">
-          <main>
-            <MetaPreviewClient />
-            <ToolEducation tool="meta-preview" />
-          </main>
+          <MetaPreviewClient />
+          <ToolEducation tool="meta-preview" />
         </Container>
       </Section>
     </>

@@ -9,6 +9,8 @@ export const WEBSITE_GUIDE_SLUGS = [
   'checkout-broken-after-deploy',
   'ai-built-site-launch-checklist',
   'fixflags-vs-lighthouse',
+  'check-a-paid-landing-page',
+  'website-ai-search-readiness',
 ] as const
 
 export const GUIDE_INDEX_ENTRY = 'guides-index'

@@ -3,11 +3,11 @@ import { pageResponseFactSchema } from '@/lib/audit/checks/page-response-fact'
 
 export const publicPreviewChecks = {
   'page-response': ['page-response'],
-  metadata: ['title-presence', 'description-presence', 'viewport-presence'],
+  metadata: ['title-presence', 'description-presence', 'viewport-presence', 'indexing-directive'],
 } as const
 
 const checkNames = Object.values(publicPreviewChecks).flat()
-export const PUBLIC_PREVIEW_CHECK_COUNT = checkNames.length
+export const PUBLIC_PREVIEW_REQUIRED_CHECKS = checkNames.filter(check => check !== 'indexing-directive')
 const result = z.enum(['passed', 'attention'])
 const observation = z.discriminatedUnion('check', [
   z.object({ check: z.literal('page-response'), result, pageResponse: pageResponseFactSchema.optional() }).strict().refine(
@@ -21,7 +21,7 @@ const gate = z.object({
   kind: z.literal('results_gate'), siteId: z.string().min(1), host: z.string().min(1),
   state: z.enum(['running', 'ready', 'failed', 'unavailable']), stage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   startedAt: z.iso.datetime().nullable().optional(), lastActivityAt: z.iso.datetime().nullable().optional(), queued: z.boolean().optional(),
-  observations: z.array(observation).max(PUBLIC_PREVIEW_CHECK_COUNT).refine(rows => new Set(rows.map(row => row.check)).size === rows.length),
+  observations: z.array(observation).max(checkNames.length).refine(rows => new Set(rows.map(row => row.check)).size === rows.length),
   limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
   retryAuditId: z.string().min(1).optional(),
 }).strict().refine(view => {

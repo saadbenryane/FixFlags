@@ -132,10 +132,12 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
         await page.setViewportSize({ width, height: 900 })
         await page.evaluate(() => { window.scrollTo(0, 0); (document.activeElement as HTMLElement | null)?.blur() })
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        await expect(page.getByRole('article', { name: 'Search', exact: true })).toBeVisible()
-        await expect(page.getByRole('article', { name: 'Search', exact: true })
-          .getByRole('button', { name: SITE_BOARD_COPY.checkAreaAgain('Search'), exact: true })).toBeEnabled()
+        await expect(search).toBeVisible()
+        await search.getByRole('button', { name: 'Open Search', exact: true }).click({ position: { x: 24, y: 24 } })
+        await expect(checkAgain).toBeEnabled()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.keyboard.press('Escape')
+        await expect(categoryDetails).toBeHidden()
         await page.screenshot({ path: `${output}/${theme}-${width}.png`, fullPage: true, animations: 'disabled' })
       }
     }

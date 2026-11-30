@@ -218,7 +218,7 @@ worker journeys retain their disposable verifier and serialized file execution.
 
 | Command | Purpose |
 |---------|---------|
-| `npm run typecheck` | TypeScript type checking |
+| `npm run typecheck` | Generate current route types in `.next-typecheck` and check the TypeScript project against them |
 | `npm run lint` | ESLint (core-web-vitals + a11y + import) |
 | `npm run test:unit` | Vitest (lib/**/*.test.ts, node env) |
 | `npm run test:watch` | Vitest watch mode |

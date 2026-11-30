@@ -15,10 +15,8 @@ export default function BrokenLinkCheckerPage() {
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
     <Section spacing="marketing">
       <Container variant="narrow" className="space-y-8">
-        <main>
-          <BrokenLinkCheckerClient />
-          <ToolEducation tool="broken-links" />
-        </main>
+        <BrokenLinkCheckerClient />
+        <ToolEducation tool="broken-links" />
       </Container>
     </Section>
   </>

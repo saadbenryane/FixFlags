@@ -108,6 +108,7 @@ export function trackStartedAudit(args: {
   utmSource?: string | null
   utmCampaign?: string | null
   journeyId?: string | null
+  entryPage?: string
   reused?: boolean
 }) {
   if (args.reused === undefined) return
@@ -118,6 +119,7 @@ export function trackStartedAudit(args: {
     utm_source: args.utmSource ?? undefined,
     utm_campaign: args.utmCampaign ?? undefined,
     journey_id: args.journeyId ?? undefined,
+    entry_page: args.entryPage,
     reused: args.reused,
   }
   if (args.reused) trackEvent('audit_reused', event)

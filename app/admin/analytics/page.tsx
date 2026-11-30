@@ -49,12 +49,12 @@ const REJECTION_LABELS = {
 
 const WATCH_GATE_LABELS = {
   sample: 'Observation sample',
-  terminalCompletion: 'Terminal completion',
-  noLostRuns: 'No lost runs',
+  terminalCompletion: 'Completed requests and executions',
+  noLostRuns: 'No lost runs or assessments',
   notificationRecords: 'Notification records',
   quietClear: 'Quiet Clear results',
   flagDeduplication: 'Flag deduplication',
-  economics: 'Daily-care economics',
+  economics: 'Estimated cost of daily checks',
 } as const
 
 const COST_ROWS = [
@@ -354,9 +354,8 @@ export default async function AdminAnalyticsPage() {
       <section className="space-y-4">
         <SectionTitle>Watch launch evidence</SectionTitle>
         <p className="max-w-4xl text-sm text-muted-foreground">
-          A 14-day, 100-execution production cohort. Missing evidence stays collecting or
-          unavailable; it never counts as a pass. Paid access remains waitlisted until every gate
-          passes.
+          Evidence from 14 days of customer Watch executions started by the scheduler in production. Paid access also requires
+          proof of the proposed coverage, delivery, billing, and direct costs.
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
@@ -376,7 +375,7 @@ export default async function AdminAnalyticsPage() {
             variant="subtle"
           />
           <MetricCard
-            label="Terminal completion"
+            label="Completed requests and executions"
             value={
               watchLaunchReadiness.metrics.terminalCompletionRate === null
                 ? 'N/A'
@@ -390,14 +389,14 @@ export default async function AdminAnalyticsPage() {
             variant="subtle"
           />
           <MetricCard
-            label="Projected daily-care COGS"
+            label="Estimated cost for 30 checks"
             value={
               watchLaunchReadiness.metrics.projectedDailyCareCostUsd === null
                 ? 'N/A'
                 : `$${watchLaunchReadiness.metrics.projectedDailyCareCostUsd.toFixed(2)}`
             }
             detail={
-              <span className="text-xs text-muted-foreground">per Site / month · $12 maximum</span>
+              <span className="text-xs text-muted-foreground">At the recorded median · $12 budget</span>
             }
             variant="subtle"
           />
@@ -408,7 +407,7 @@ export default async function AdminAnalyticsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.description}</p>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
               {Object.entries(watchLaunchReadiness.metrics.outcomeCoverage).map(([key, count]) => (
                 <div key={key} className="space-y-1">
                   <dt className="text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.labels[key as keyof typeof ADMIN_COPY.analytics.watchOutcomeCoverage.labels]}</dt>

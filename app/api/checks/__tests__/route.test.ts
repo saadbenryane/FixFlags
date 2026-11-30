@@ -153,6 +153,23 @@ describe('POST /api/checks - billing gating enforcement', () => {
     expect(checkAndPlan).not.toHaveBeenCalled()
   })
 
+  it.each(['granted', 'denied'])('keeps only bounded campaign data with a grant (%s)', async consent => {
+    const request = postReq({
+      url: 'https://example.com', utmSource: 'example-source', utmMedium: 'cpc',
+      utmCampaign: 'https://customer.example/private', gclid: 'valid-click', fbclid: 'person@example.com',
+    })
+    request.headers.set('referer', 'http://localhost/new?value=private-data')
+    Object.defineProperty(request, 'cookies', { value: { get: () => ({ value: consent }) } })
+    expect((await POST(request)).status).toBe(201)
+    expect(checkAndPlan.mock.calls[0][0].attribution).toMatchObject({
+      referrer: 'http://localhost/new',
+      utmSource: consent === 'granted' ? 'example-source' : null,
+      utmMedium: consent === 'granted' ? 'cpc' : null,
+      gclid: consent === 'granted' ? 'valid-click' : null,
+      utmCampaign: null, fbclid: null,
+    })
+  })
+
   it.each([undefined, 'denied'])('withholds an unconsented journey key and strips referrer measurement markers (%s)', async consent => {
     const journeyId = `ffj_${'a'.repeat(32)}`
     const req = new NextRequest('http://localhost/api/checks', {
@@ -164,7 +181,7 @@ describe('POST /api/checks - billing gating enforcement', () => {
     })
     expect((await POST(req)).status).toBe(201)
     const { attribution } = checkAndPlan.mock.calls[0][0]
-    expect(attribution).toMatchObject({ journeyId: null, referrer: 'http://localhost/other?utm_campaign=original' })
+    expect(attribution).toMatchObject({ journeyId: null, referrer: 'http://localhost/other' })
     expect(attribution.guideEntry).toBeUndefined()
   })
 
@@ -189,7 +206,7 @@ describe('POST /api/checks - billing gating enforcement', () => {
     expect(attribution.guideEntry).toBe(accepted ? guideEntry : undefined)
     expect(attribution.journeyId).toBe(consent === 'granted' ? `ffj_${'b'.repeat(32)}` : null)
     expect(attribution.utmSource).toBeNull()
-    if (path === '/new') expect(attribution.referrer).toBe(`${req.nextUrl.origin}/new?utm_campaign=original`)
+    if (path === '/new') expect(attribution.referrer).toBe(`${req.nextUrl.origin}/new`)
   })
 
   it('accepts the configured public guide origin when the request URL uses the proxy origin', async () => {

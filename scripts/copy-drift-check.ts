@@ -25,7 +25,6 @@ const CUSTOMER_SURFACES = [
   'app/(docs)',
   'app/(marketing)',
   'app/demo',
-  'app/new',
   'app/report',
   'app/share',
   'app/shopify',

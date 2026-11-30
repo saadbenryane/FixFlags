@@ -30,7 +30,7 @@ export function faqEntryAnchor(question: string): string {
 export const FAQ: readonly FaqEntry[] = [
   {
     question: 'How do I start?',
-    answer: 'Enter your website address for a free check. Create a free account to see and keep the results, get fix instructions you can copy and paste, and start scheduled checks. If you previously paused this website’s checks, they stay paused.',
+    answer: 'Enter your website address for a free check. See a preview from the public page first, then create a free account to keep the results, get fix instructions and start scheduled checks. Paused checks stay paused.',
     learnMore: { href: '/docs/getting-started', label: 'Get started' },
   },
   {

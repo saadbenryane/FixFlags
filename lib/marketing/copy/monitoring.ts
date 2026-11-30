@@ -87,11 +87,9 @@ export const MONITORING_SCHEDULE_COPY = {
   differentSchedule: 'The saved schedule differs from your selection.',
   notScheduled: 'No next check scheduled',
   due: 'Next check due now',
+  overdue: 'Scheduled check overdue',
   scheduled: 'Next check scheduled',
   checks: (cadence: string) => `${cadence} checks.`,
   everyInterval: (every: number, unit: string) => `Every ${every} ${unit}`,
   nextIn: (time: string) => `Next check in ${time}`,
-  nextCompact: (time: string) => `Next in ${time}`,
-  nextDue: 'Due now',
-  noNext: 'Not scheduled',
 } as const

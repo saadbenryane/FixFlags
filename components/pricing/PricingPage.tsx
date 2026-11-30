@@ -1,9 +1,7 @@
-import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { WebsiteCheckEntry } from '@/components/marketing/public-site/WebsiteCheckEntry'
 import { PricingViewTracker } from '@/components/pricing/PricingViewTracker'
 import { PricingComparisonTable } from '@/components/pricing/PricingComparisonTable'
-import { PricingImpact, PricingStory } from '@/components/pricing/PricingSections'
+import { PricingStory } from '@/components/pricing/PricingSections'
 import { FaqSection } from '@/components/marketing/FaqSection'
 import { MarketingPageHeader } from '@/components/marketing/MarketingPageHeader'
 import { MarketingSectionHeader } from '@/components/marketing/MarketingSectionHeader'
@@ -17,9 +15,8 @@ export function PricingPage() {
   return <Section spacing="overview" className={s.page}>
     <PricingViewTracker />
     <Container variant="marketing" className={s.container}>
-      <MarketingPageHeader eyebrow={PRICING.label} lines={[PRICING.headlineLead, PRICING.headlineAccent]} description={PRICING.subhead}>
-        <Button asChild variant="brand" size="lg"><Link prefetch={false} href={PRICING.signupHref}>{PRICING.signupCta}<ArrowRight aria-hidden size={16} /></Link></Button>
-        <p className={s.signupNote}>{PRICING.signupNote}</p>
+      <MarketingPageHeader lines={[PRICING.headlineLead, PRICING.headlineAccent]} description={PRICING.subhead}>
+        <WebsiteCheckEntry id="pricing-website-check" hint={PRICING.signupNote} />
       </MarketingPageHeader>
       <div className={s.sections}>
         <section aria-labelledby="pricing-plans-heading" className={s.plans} id="plans">
@@ -27,7 +24,6 @@ export function PricingPage() {
           <PricingComparisonTable />
         </section>
         <PricingStory />
-        <PricingImpact />
         <section className={s.faq} aria-labelledby="pricing-faq-title"><MarketingSectionHeader id="pricing-faq-title" lines={PRICING.faqLines} align="center" /><FaqSection items={PRICING_PAGE_FAQ} title="" sectionLabel={null} /></section>
       </div>
     </Container>

@@ -16,9 +16,10 @@ import { enforceRateLimit, recordRateLimit, requestClientId } from '@/lib/securi
 import { resolveVisitorKey } from '@/lib/sites/visitor-identity'
 import { computeEnqueueDelay, getWorkerQueueEstimate } from '@/lib/queue/estimate'
 import { buildAttribution, parseClientAuditSource } from '@/lib/leads/attribution'
-import { ANALYTICS_JOURNEY_PARAM, isAnalyticsJourneyId } from '@/lib/analytics/journey-id'
+import { normalizeCampaignTag, normalizeCampaignClickId } from '@/lib/analytics/campaign-attribution'
+import { isAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import { ANALYTICS_CONSENT_COOKIE } from '@/lib/analytics/consent'
-import { GUIDE_ENTRY_PARAM, readGuideEntry } from '@/lib/analytics/guide-entry'
+import { readGuideEntry } from '@/lib/analytics/guide-entry'
 import { SITE_URL } from '@/lib/marketing/copy/brand'
 
 const createSchema = z.object({
@@ -115,18 +116,14 @@ export async function POST(req: NextRequest) {
     const refererUrl = referer ? (() => { try { return new URL(referer) } catch { return null } })() : null
     const refererPath = refererUrl?.pathname ?? null
     const clientSource = parseClientAuditSource(parsed.data.source)
-    const journeyId = req.cookies?.get(ANALYTICS_CONSENT_COOKIE)?.value === 'granted' ? parsed.data.journeyId : undefined
+    const consented = req.cookies?.get(ANALYTICS_CONSENT_COOKIE)?.value === 'granted'
+    const journeyId = consented ? parsed.data.journeyId : undefined
     const guideParams = refererPath === '/new' ? refererUrl?.searchParams : undefined
     const guideOrigin = refererUrl?.origin
     const publicGuideOrigin = guideOrigin === req.nextUrl.origin || guideOrigin === SITE_URL.replace(/\/$/, '')
     const guideEntry = guideParams && publicGuideOrigin && !session?.user && !parsed.data.parentId &&
       clientSource === 'HOMEPAGE' && journeyId
       ? readGuideEntry(guideParams) : undefined
-    // Measurement identifiers belong only in consented telemetry.
-    const referrerParams = refererUrl?.searchParams
-    const hadMeasurementMarker = referrerParams?.has(GUIDE_ENTRY_PARAM) || referrerParams?.has(ANALYTICS_JOURNEY_PARAM)
-    referrerParams?.delete(GUIDE_ENTRY_PARAM)
-    referrerParams?.delete(ANALYTICS_JOURNEY_PARAM)
     if (parsed.data.scanAccess) {
       if (!session?.user) {
         return apiError('Sign in required for preview scan access', 401, { code: 'UNAUTHORIZED', action: 'sign_in' })
@@ -152,14 +149,13 @@ export async function POST(req: NextRequest) {
     const attribution = buildAttribution({
       url,
       source: clientSource,
-      referer: hadMeasurementMarker ? refererUrl?.href : referer,
+      referer: refererUrl && ['http:', 'https:'].includes(refererUrl.protocol) ? refererUrl.origin + refererUrl.pathname : null,
       pathname: refererPath ?? req.nextUrl.pathname,
-      searchParams: req.nextUrl.searchParams,
-      utmSource: parsed.data.utmSource,
-      utmMedium: parsed.data.utmMedium,
-      utmCampaign: parsed.data.utmCampaign,
-      gclid: parsed.data.gclid,
-      fbclid: parsed.data.fbclid,
+      utmSource: consented ? normalizeCampaignTag(parsed.data.utmSource) : undefined,
+      utmMedium: consented ? normalizeCampaignTag(parsed.data.utmMedium) : undefined,
+      utmCampaign: consented ? normalizeCampaignTag(parsed.data.utmCampaign) : undefined,
+      gclid: consented ? normalizeCampaignClickId(parsed.data.gclid) : undefined,
+      fbclid: consented ? normalizeCampaignClickId(parsed.data.fbclid) : undefined,
       journeyId,
       guideEntry,
     })

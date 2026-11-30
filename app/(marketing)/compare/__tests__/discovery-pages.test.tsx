@@ -7,16 +7,18 @@ import { COMPARE_PAGE } from '@/lib/marketing/copy/compare'
 import { FREE_TOOLS_PAGE } from '@/lib/marketing/copy/free-tools'
 import { AGENCIES_PAGE } from '@/lib/marketing/copy/agencies'
 import { INDEXABLE_ROUTES } from '@/lib/marketing/seo-routes'
+import { SOLUTIONS, RESOURCES_INDEX } from '@/lib/marketing/copy/acquisition'
 import { FOOTER_COLUMNS } from '@/lib/site/nav'
+import { MeProvider } from '@/hooks/useMe'
 
 vi.mock('@/components/marketing/MarketingPageViewTracker', () => ({ MarketingPageViewTracker: () => null }))
 
 describe('discovery pages', () => {
-  it('registers each page once for search, llms and the footer', () => {
+  it('registers each page once for search and public navigation', () => {
     for (const [path, metadata] of [['/compare', compareMetadata], ['/tools', toolsMetadata], ['/for-agencies', agenciesMetadata]] as const) {
       expect(INDEXABLE_ROUTES.filter(route => route.path === path)).toHaveLength(1)
       expect(metadata.alternates?.canonical).toMatch(new RegExp(`${path}$`))
-      expect(Object.values(FOOTER_COLUMNS).flat().filter(link => link.href === path)).toHaveLength(1)
+      expect([...RESOURCES_INDEX.links, ...SOLUTIONS, ...Object.values(FOOTER_COLUMNS).flat()].filter(link => link.href === path)).toHaveLength(1)
     }
   })
 
@@ -35,13 +37,13 @@ describe('discovery pages', () => {
   })
 
   it('links every free tool and leads to the full check', () => {
-    render(<FreeToolsPage />)
+    render(<MeProvider initialUser={null}><FreeToolsPage /></MeProvider>)
     for (const tool of FREE_TOOLS_PAGE.tools) expect(screen.getByRole('link', { name: FREE_TOOLS_PAGE.open(tool.name) })).toHaveAttribute('href', tool.href)
     expect(screen.getByRole('heading', { name: FREE_TOOLS_PAGE.fullCheck.title })).toBeVisible()
   })
 
   it('sells only what agencies can use today and names the limit once', () => {
-    render(<ForAgenciesPage />)
+    render(<MeProvider initialUser={null}><ForAgenciesPage /></MeProvider>)
     for (const step of AGENCIES_PAGE.steps) expect(screen.getByText(step.body)).toBeVisible()
     expect(screen.getByText(AGENCIES_PAGE.limits.body)).toBeVisible()
     expect(JSON.stringify(AGENCIES_PAGE).match(/coming soon/gi)).toHaveLength(1)

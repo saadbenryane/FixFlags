@@ -1,15 +1,15 @@
 ---
 status: canonical
 authority: architecture
-reviewed_at: 2026-10-09
+reviewed_at: 2026-11-30
 supersedes: []
 ---
 
 # FixFlags product architecture
 
-**Status: TARGET. Reconciled 2026-09-21.** Public claims still follow [PRODUCT.md](../PRODUCT.md). Sequence and launch scope live in [product-masterplan.md](product-masterplan.md).
+This document describes the target architecture. [PRODUCT.md](../PRODUCT.md) describes current implementation, and the [completion plan](product-masterplan.md) governs delivery order and acceptance.
 
-FixFlags is the independent monitor for software that acts. **Your software runs. FixFlags watches.**
+FixFlags is the intelligent website optimization and protection platform for businesses. **Get more out of your website.** The Site is the durable workspace for discovering opportunities, understanding what needs attention, independently verifying fixes and keeping important customer actions under observation. [Owner-approved vision](../knowledge/vision.md)
 
 ## Authority and boundaries
 
@@ -197,7 +197,19 @@ Settings
 
 Pages and category cards remain inspectable depth. Outcome detail shows expected behavior, state/freshness, related surfaces, evidence, recent runs, Flags, and diagnostics. Raw checks and steps are disclosed progressively.
 
-Websites (`/dashboard`) shows all Sites as full-width resource rows below one persistent Analyze control. A selected Site retains its URL and uses Overview, Timeline, Integrations, and Settings on desktop and mobile, with All websites as the return action. Timeline and Integrations switch the contents of the persistent Site shell. They are not separate report products. Outcome is the underlying responsibility model; visible cards use concrete visitor-action names. Essential progress and recovery stay visible, while completed execution detail is progressive depth. One floating chat launcher lives in the selected Site shell. Site questions is scoped to the selected Site or Flag and available only to owners; Support is a separate view with its own conversation. Desktop chat keeps the dashboard interactive, while mobile chat uses a full-screen panel.
+Websites (`/dashboard`) helps the owner choose a Site or check another one. The selected Site retains its URL and uses one shell across desktop and mobile, with All websites as the return action. Overview owns the current answer and the next useful action. Flag details own evidence, handoff and the independent verification result. Timeline owns material changes and dated evidence. Settings owns schedule, recipients and authorization. Integrations owns connected sources and revocation. Outcome is the underlying responsibility model. Use concrete visitor actions in visible cards, such as “Add a product to the cart” or “Send an enquiry.” Make current scope and recovery visible and keep technical steps available on request. One floating chat launcher lives in the selected Site shell. Site questions is scoped to the selected Site or Flag and available only to owners. Support has its own conversation. Desktop chat keeps the dashboard interactive, while mobile chat uses a full-screen panel.
+
+### Website-care journey
+
+| Moment | Question the interface answers | Fact the interface uses |
+| --- | --- | --- |
+| Check a public page | What did you find on the page I entered? | Show committed observations for the submitted page, any recorded destination and coverage limits. Keep the preview private and claim the same Site on signup. |
+| Decide what to do | What should I deal with first? | Prioritize current Flags by observed impact and the owner's important customer action. Place supported opportunities below work that needs immediate attention. |
+| Share a fix and verify it | What should change, and did it work? | Keep the Flag and exact observation linked through the handoff and independent comparison. Represent a repair attempt, inconclusive evidence, recovery and recurrence as distinct events. |
+| Rely on Watch | What is still being looked after? | Show the configured action, observation freshness and schedule separately. An incident, its recovery and notification delivery each have their own evidence. Report overdue commitments even when the Site view has been left open. |
+| Manage client Sites | Which website needs me, and can I show what happened? | Draw the portfolio and shareable history from the same Site and incident records. Preserve ownership and revocation when opening a client-facing handoff. |
+
+Use this walk from public landing page to signed-out return to review mobile, keyboard and screen-reader behavior. Observe owners and agency operators carrying out the tasks without naming controls for them. Use the [delivery order and completion criteria](product-masterplan.md#required-delivery-order) for acceptance. [GOV.UK moderated usability testing](https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing) · [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 
 ## Trigger model
 
@@ -215,7 +227,7 @@ All produce the same RunRequest and assessment semantics. Scheduled monitoring r
 
 ## MCP architecture
 
-MCP is launch scope and a first-class interaction channel, not the product hierarchy.
+MCP is an authorized developer channel into the same website-care workflow. Public discovery follows the separate acceptance decision in the [completion plan](product-masterplan.md#separate-release-gates-and-broader-direction).
 
 - Reuse the official SDK, Streamable HTTP transport, stdio bridge, device auth, API-key storage, interaction ledger, editor catalog, and installer.
 - Replace the report/Fix-List public tool contract with Site/Outcome/Run/Flag tools defined in the masterplan.
@@ -226,7 +238,7 @@ MCP is launch scope and a first-class interaction channel, not the product hiera
 
 ## Connections and machine-facing expansion
 
-Shopify is the launch connection and commerce binding. Deployment context is a trigger. Existing public tracking and other deterministic signals remain diagnostics. Search Console, analytics, Meta, GitHub, and other providers stay parked until each improves a named Outcome or Product-health decision.
+Shopify is the first commerce connection. Its active capabilities follow the installed permissions and independently verified scope. Deployment context is a trigger. Public tracking and other deterministic signals provide diagnostics. Extend Search Console, analytics, Meta, GitHub and other connections when their authorized data improves a named Outcome or website-health decision.
 
 The first post-launch machine-facing binding should be deterministic HTTP/API verification. It exercises the same Outcome/Run/Flag/Verify contract without requiring generalized autonomous-agent evaluation. Later MCP/agent evaluators may check tool discovery, permissions, intended action, affected object, and final state, but they are not a launch prerequisite.
 

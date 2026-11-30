@@ -461,6 +461,7 @@ run('URL-first analysis through claim and monitored repair', () => {
       const incompletePrescriptions = condition === 'incomplete-prescriptions'
       const failedPrescriptions = primaryMissing || captureMissing || incompletePrescriptions
       const interrupted = condition === 'interrupted-after-guidance'
+      let originalAuditLimit: number | undefined
       const completion = interrupted ? vi.spyOn(prescriptionSettlement, 'settlePrescriptionAudit').mockRejectedValueOnce(new Error('Controlled interruption after guidance commit')) : null
       const linkedUrl = origin + '/linked', reviewUrl = primaryMissing ? linkedUrl : pageUrl
       const metadata = parseMetadataFromHtml('<title>Plan releases together. Coordinate your team.</title><h1>Release planning for teams</h1>', reviewUrl)
@@ -528,6 +529,9 @@ run('URL-first analysis through claim and monitored repair', () => {
           expect(await prisma.audit.findUniqueOrThrow({ where: { id: audit.id } })).toMatchObject({ status: 'COMPLETED',
             aiReviewAt: null, completedAt: committed.completedAt, reportCompleteness: 'PARTIAL', evidenceCoverage: committed.evidenceCoverage })
           expect((await prisma.flag.findFirstOrThrow({ where: { auditId: audit.id } })).fix.length).toBeGreaterThan(0)
+          const quota = await prisma.user.findUniqueOrThrow({ where: { id: owner }, select: { auditsLimit: true, auditsUsed: true } })
+          originalAuditLimit = quota.auditsLimit
+          await prisma.user.update({ where: { id: owner }, data: { auditsLimit: quota.auditsUsed } })
           completion!.mockRestore()
           await prisma.auditExecutionTask.updateMany({ where: { auditId: audit.id, workKind: 'prescription' }, data: { workRetryAt: new Date(0) } })
           await prisma.audit.update({ where: { id: audit.id }, data: { dispatchNextAt: new Date(0) } })
@@ -584,6 +588,8 @@ run('URL-first analysis through claim and monitored repair', () => {
       } finally {
         completion?.mockRestore()
         provider.mockRestore()
+        if (originalAuditLimit !== undefined)
+          await prisma.user.update({ where: { id: owner }, data: { auditsLimit: originalAuditLimit } })
         await prisma.audit.delete({ where: { id: audit.id } })
       }
     }, 30_000)

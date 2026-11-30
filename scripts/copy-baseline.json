@@ -85,9 +85,6 @@
   "components/analytics/CookiePreferencesButton.tsx": [
     "Cookie settings"
   ],
-  "components/audit/ActiveAuditBanner.tsx": [
-    "Return to Site"
-  ],
   "components/audit/AuditInput.tsx": [
     "Website URL"
   ],

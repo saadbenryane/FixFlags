@@ -6,7 +6,7 @@ import PricingRoute from '@/app/(marketing)/pricing/page'
 import { PricingPage } from '@/components/pricing/PricingPage'
 import { MeProvider } from '@/hooks/useMe'
 import { PRICING } from '@/lib/marketing/copy/plans'
-import { PRICING_ADD_ONS, PRICING_IMPACT, PRICING_PAGE_FAQ, PRICING_PLAN_TABLE, PRICING_STORY } from '@/lib/marketing/copy/pricing-page'
+import { PRICING_ADD_ONS, PRICING_PAGE_FAQ, PRICING_PLAN_TABLE, PRICING_STORY } from '@/lib/marketing/copy/pricing-page'
 
 vi.mock('next/image', () => ({
   default: ({ alt, src }: { alt?: string; src: string }) => (
@@ -44,22 +44,24 @@ describe('/pricing', () => {
     expect(route).toMatch(/PricingPage/)
   })
 
-  it('shows Free, Pro and Team as cards and Agency on its own row', () => {
+  it('leads with Free, then offers Pro and Agency before the full comparison', () => {
     renderPricing()
     const plannedPricing = screen.getByText(PRICING.plannedPricingTitle, { selector: 'summary' })
     expect(plannedPricing.closest('details')).not.toHaveAttribute('open')
+    expect(screen.getByRole('article', { name: 'Pro' })).toBeVisible()
+    expect(screen.getByRole('article', { name: 'Agency' })).toBeVisible()
     fireEvent.click(plannedPricing)
     expect(screen.getByRole('heading', { level: 1, name: PRICING.headline })).toBeInTheDocument()
     expect(screen.getByText(PRICING.headlineAccent)).toBeVisible()
     const articles = screen.getAllByRole('article')
-    expect(articles.map(card => within(card).getByRole('heading', { level: 3 }).textContent)).toEqual(['Free', 'Pro', 'Team', 'Agency'])
+    expect(articles.map(card => within(card).getByRole('heading', { level: 3 }).textContent)).toEqual(['Free', 'Pro', 'Agency', 'Team'])
     const free = within(screen.getByRole('article', { name: 'Free' }))
     const pro = within(screen.getByRole('article', { name: 'Pro' }))
     const team = within(screen.getByRole('article', { name: 'Team' }))
     const agency = within(screen.getByRole('article', { name: 'Agency' }))
     expect(free.getByText('$0')).toBeVisible()
     expect(free.queryByText('Coming soon')).not.toBeInTheDocument()
-    expect(free.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', '/sign-up')
+    expect(free.getByRole('link', { name: 'Check for free' })).toHaveAttribute('href', '#pricing-website-check')
     expect(pro.getByText('$49')).toBeVisible()
     expect(pro.getByText('Daily checks')).toBeVisible()
     expect(pro.getByRole('link', { name: 'Join Pro waitlist' })).toHaveAttribute('href', '/waitlist/pro')
@@ -116,16 +118,10 @@ describe('/pricing', () => {
     expect(document.body.textContent).not.toMatch(/AI fix prompt|npm CLI|UptimeRobot|Lovable Security Checker/)
   })
 
-  it('cites every impact number at its source', () => {
+  it('offers a website check directly on pricing', () => {
     renderPricing()
-    const impact = within(screen.getByRole('region', { name: PRICING_IMPACT.lines.join(' ') }))
-    for (const stat of PRICING_IMPACT.stats) {
-      expect(impact.getByText(stat.value)).toBeVisible()
-      expect(impact.getByText(`“${stat.quote}”`)).toBeVisible()
-      expect(impact.getByRole('link', { name: stat.source })).toHaveAttribute('href', stat.href)
-    }
-    expect(JSON.stringify(PRICING_IMPACT)).not.toMatch(/estimate|assum|illustrative/i)
-    expect(PRICING_IMPACT).not.toHaveProperty('tieIn')
+    expect(screen.getByRole('textbox', { name: 'Website URL' })).toHaveAttribute('placeholder', 'Enter your website')
+    expect(screen.getByRole('button', { name: 'Check for free' })).toHaveAttribute('type', 'submit')
   })
 
   it('answers pricing questions with the new plans', () => {

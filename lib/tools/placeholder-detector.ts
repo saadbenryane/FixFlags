@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db'
 import { createHash } from 'node:crypto'
+import { load } from 'cheerio'
 import { AuditUrlError, safeFetchHtml } from '@/lib/audit/url'
 
 export interface PlaceholderMatch {
@@ -13,12 +14,16 @@ export interface PlaceholderDetectorResult {
   url: string
   matches: PlaceholderMatch[]
   totalFound: number
+  truncated?: boolean
   error: string | null
 }
 
 function hashInput(url: string): string {
   return createHash('sha256').update(url.toLowerCase()).digest('hex').slice(0, 16)
 }
+
+const MAX_MATCHES = 100
+const MAX_MATCH_LENGTH = 160
 
 const PATTERNS: Array<{ type: PlaceholderMatch['type']; label: string; pattern: RegExp }> = [
   { type: 'placeholder', label: 'Lorem ipsum text', pattern: /lorem ipsum/i },
@@ -66,22 +71,27 @@ export async function detectPlaceholders(url: string): Promise<PlaceholderDetect
       maxBytes: 2_000_000,
       headers: { 'User-Agent': 'FixFlags-PlaceholderDetector/1.0' },
     })
-    const textLower = html.toLowerCase()
+    const $ = load(html)
+    $('script, style, template, noscript, pre, code, kbd, samp, [hidden]').remove()
+    const body = $('body')
+    body.find('article, section, div, p, h1, h2, h3, h4, h5, h6, li, td, th, br').prepend(' ')
+    const text = body.text().replace(/\s+/g, ' ').trim()
     const matches: PlaceholderMatch[] = []
     const seen = new Set<string>()
 
-    for (const { type, label, pattern } of PATTERNS) {
-      const allMatches = textLower.matchAll(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'))
+    let truncated = false
+    findMatches: for (const { type, label, pattern } of PATTERNS) {
+      const allMatches = text.matchAll(new RegExp(pattern.source, pattern.flags + 'g'))
       for (const m of allMatches) {
-        const key = `${type}:${m[0]}`
+        const key = `${type}:${m[0].toLowerCase()}`
         if (seen.has(key)) continue
+        if (matches.length === MAX_MATCHES) {
+          truncated = true
+          break findMatches
+        }
         seen.add(key)
-        matches.push({
-          type,
-          label,
-          match: m[0],
-          context: matchContext(html, m.index ?? 0, m[0].length),
-        })
+        const match = m[0].slice(0, MAX_MATCH_LENGTH)
+        matches.push({ type, label, match, context: matchContext(text, m.index ?? 0, match.length) })
       }
     }
 
@@ -95,7 +105,7 @@ export async function detectPlaceholders(url: string): Promise<PlaceholderDetect
       },
     }).catch(() => {})
 
-    return { url: normalized, matches, totalFound: matches.length, error: null }
+    return { url: normalized, matches, totalFound: matches.length, truncated, error: null }
   } catch (err) {
     return {
       url: input,

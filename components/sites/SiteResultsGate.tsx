@@ -134,10 +134,19 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const destination = `/sites/${encodeURIComponent(view.siteId)}`
   const next = encodeURIComponent(destination)
   const primaryHref = (view.continuation === 'claim' ? `/post-login?next=${next}` : `/sign-up?next=${next}`) as Route
-  const title = unavailable ? C.noAccess.title : view.state === 'ready' ? C.ready.title(view.host) : view.state === 'failed' ? C.failed.title : queued ? C.queued.title(view.host) : C.running.title(view.host)
-  const body = unavailable ? C.noAccess.body : view.state === 'ready' ? C.ready.body : view.state === 'failed' ? C.failed.body(view.host) : queued ? C.queued.body : C.running.body
   const observations = unavailable ? [] : [...view.observations].sort((a, b) => Number(b.result === 'attention') - Number(a.result === 'attention'))
+  const hasObservations = observations.length > 0
   const retryAuditId = view.retryAuditId
+  const emptyCompleted = view.state === 'ready' && !hasObservations
+  const showSave = hasObservations || !running || view.continuation === 'claim'
+  const offerNewCheck = !running && !hasObservations && !retryAuditId
+  const [title, body] = unavailable ? [C.noAccess.title, C.noAccess.body]
+    : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
+      : view.state === 'ready' ? [C.ready.title(view.host), C.ready.body]
+        : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
+          : queued ? [C.queued.title(view.host), C.queued.body] : [C.running.title(view.host), C.running.body]
+  const saveNote = view.state === 'failed' ? C.saveFailedNote
+    : hasObservations ? C.saveNote : running ? C.savePendingNote : C.saveEmptyNote
 
   async function retryFailedCheck(auditId: string) {
     await checkRetry.submit(async signal => {
@@ -164,24 +173,26 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
     <section className={styles.card}>
       <h1 ref={heading} id="results-gate-title" tabIndex={-1} aria-live="polite">{title}</h1>
       <p className={styles.body}>{body}</p>
-      {observations.length > 0 && <section className={styles.observations} aria-labelledby="preview-observations-title">
-        <h2 id="preview-observations-title">{C.observations}</h2>
-        <ul aria-live="polite">
-          {observations.map(observation => {
-            const { check, result } = observation
-            const { body, action } = observationCopy(observation)
-            const needsAttention = result === 'attention'
-            return <li key={check}>
-              <div className={styles.observationHeading}>
-                <h3>{C.checks[check].title}</h3>
-                <span data-attention={needsAttention}>{needsAttention ? C.attention : C.passed}</span>
-              </div>
-              <p>{body}</p>
-              {action && <p>{action}</p>}
-            </li>
-          })}
-        </ul>
-      </section>}
+      <div aria-live="polite" aria-relevant="additions text">
+        {hasObservations && <section className={styles.observations} aria-labelledby="preview-observations-title">
+          <h2 id="preview-observations-title">{C.observations}</h2>
+          <ul>
+            {observations.map(observation => {
+              const { check, result } = observation
+              const { body, action } = observationCopy(observation)
+              const needsAttention = result === 'attention'
+              return <li key={check}>
+                <div className={styles.observationHeading}>
+                  <h3>{C.checks[check].title}</h3>
+                  <span data-attention={needsAttention}>{needsAttention ? C.attention : C.passed}</span>
+                </div>
+                <p>{body}</p>
+                {action && <p>{action}</p>}
+              </li>
+            })}
+          </ul>
+        </section>}
+      </div>
       {running && <ol className={styles.stages} aria-label={title}>
         {C.stages.map((label, index) => {
           const state = index < view.stage ? 'done' : !queued && index === view.stage ? 'active' : 'pending'
@@ -200,7 +211,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         {!queued && elapsed !== null && elapsed >= 3 ? <p>{C.slow}</p> : null}
         {disconnected ? <div className="mt-3 space-y-2"><p role="status">{C.disconnected}</p><Button ref={retryControl} variant="outline" onClick={() => retryRead.current?.()}>{C.retry}</Button></div> : null}
       </div> : null}
-      {!unavailable && view.limitedCoverage && <p className={styles.body}>{observations.length ? C.limited : C.unavailable}</p>}
+      {!unavailable && !emptyCompleted && view.limitedCoverage && <p className={styles.body}>{hasObservations ? C.limited : C.unavailable}</p>}
       {unavailable ? <div className={styles.actions}>
         <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>
         <p className={styles.signIn}><Link href={view.continuation === 'claim' ? '/dashboard' : '/sign-in?next=%2Fdashboard'}>{C.noAccess.saved}</Link></p>
@@ -210,14 +221,16 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
             onClick={() => void retryFailedCheck(retryAuditId)}>{checkRetry.busy ? C.retryingCheck : C.retryCheck}</Button>
           {checkRetry.error ? <p role="status" className={styles.note}>{checkRetry.error.message}</p> : null}
         </> : null}
-        <p className={styles.body}>{view.state === 'failed' ? C.saveFailedNote : C.saveNote}</p>
-        <Button asChild size="lg" variant={retryAuditId ? 'outline' : 'default'}>
-          <Link href={primaryHref} onClick={() => trackEvent('report_signup_cta_clicked', { from: 'results_gate' })}>
-            {view.continuation === 'claim' ? C.claim : C.signUp}
-          </Link>
-        </Button>
-        <p className={styles.note}>{C.note}</p>
-        {running ? <Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link> : null}
+        {offerNewCheck && <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>}
+        {showSave && <>
+          <p className={styles.body}>{saveNote}</p>
+          <Button asChild size="lg" variant={retryAuditId || offerNewCheck ? 'outline' : 'default'}>
+            {view.continuation === 'claim' ? <Link href={primaryHref}>{C.claim}</Link>
+              : <Link href={primaryHref} onClick={() => trackEvent('report_signup_cta_clicked', { from: 'results_gate' })}>{C.signUp}</Link>}
+          </Button>
+          {view.continuation === 'sign_in' && hasObservations && <p className={styles.note}>{C.note}</p>}
+        </>}
+        <p className={styles.note}><Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link></p>
         {view.continuation === 'sign_in' ? <p className={styles.signIn}>{C.signInLead}{' '}
           <Link href={`/sign-in?next=${next}` as Route}>{C.signIn}</Link></p> : null}
       </div>}

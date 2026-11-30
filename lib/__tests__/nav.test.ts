@@ -11,10 +11,10 @@ describe('marketing nav labels', () => {
       MARKETING_LINKS.map((link) => [link.label, link.href]),
       [
         ['Product', '/how-it-works'],
-        ['For AI builders', '/ai-builders'],
+        ['Solutions', '/solutions'],
+        ['Free tools', '/tools'],
+        ['Resources', '/resources'],
         ['Pricing', '/pricing'],
-        ['Docs', '/docs'],
-        ['Changelog', '/changelog'],
       ]
     )
   })

@@ -12,10 +12,10 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Site results gate', () => {
-  it('shows the check running and offers signup that returns to the same Site', () => {
+  it('lets a signed-out visitor wait for evidence without a signup prompt', () => {
     render(<SiteResultsGate initial={running} />)
     expect(screen.getByRole('heading', { name: C.running.title('example.com') })).toBeVisible()
-    expect(screen.getByRole('link', { name: C.signUp })).toHaveAttribute('href', '/sign-up?next=%2Fsites%2Fp_visitor')
+    expect(screen.queryByRole('link', { name: C.signUp })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: C.signIn })).toHaveAttribute('href', '/sign-in?next=%2Fsites%2Fp_visitor')
     const stages = screen.getAllByRole('listitem')
     expect(stages.map(stage => stage.dataset.state)).toEqual(['done', 'active', 'pending', 'pending'])
@@ -25,9 +25,16 @@ describe('Site results gate', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...running, state: 'ready', stage: 3, limitedCoverage: true,
       observations: [{ check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'attention' }] })))
     render(<SiteResultsGate initial={running} />)
+    const sample = screen.getByRole('link', { name: C.sample })
+    const live = document.querySelector('[aria-live="polite"][aria-relevant="additions text"]')
+    expect(live).toBeInTheDocument()
+    sample.focus()
     await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
     expect(screen.getByRole('heading', { name: C.ready.title(running.host) })).toBeVisible()
     expect(screen.getByText(C.ready.body)).toBeVisible()
+    expect(screen.getByRole('link', { name: C.signUp })).toHaveAttribute('href', '/sign-up?next=%2Fsites%2Fp_visitor')
+    expect(sample).toHaveFocus()
+    expect(live).toContainElement(screen.getByText(C.checks['title-presence'].action))
     expect(screen.getByText(C.checks['title-presence'].action)).toBeVisible()
     expect(screen.getByText(C.checks['page-response'].passed)).toBeVisible()
     expect(screen.getByText(C.limited)).toBeVisible()
@@ -62,8 +69,8 @@ describe('Site results gate', () => {
     expect(parse({ ...response, pageResponse: { ...response.pageResponse, url: 'https://example.com/?private=1' } })).toBeNull()
   })
 
-  it('sends a signed-in visitor through the claim', () => {
-    render(<SiteResultsGate initial={{ ...running, state: 'ready', continuation: 'claim' }} />)
+  it('lets a signed-in visitor save an in-progress check on the same Site', () => {
+    render(<SiteResultsGate initial={{ ...running, continuation: 'claim' }} />)
     expect(screen.getByRole('link', { name: C.claim })).toHaveAttribute('href', '/post-login?next=%2Fsites%2Fp_visitor')
     expect(screen.queryByRole('link', { name: C.signIn })).not.toBeInTheDocument()
   })
@@ -80,7 +87,7 @@ describe('Site results gate', () => {
   })
 
   it('preserves the last stage through a failed read and retries without starting another check', async () => {
-    const fetcher = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(Response.json({ ...running, state: 'ready', stage: 3 }))
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(Response.json({ ...running, state: 'ready', stage: 3, observations: [{ check: 'page-response', result: 'passed' }] }))
     vi.stubGlobal('fetch', fetcher)
     render(<SiteResultsGate initial={running} />)
     await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
@@ -127,8 +134,20 @@ describe('Site results gate', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
     expect(screen.getByText(C.unavailable)).toBeVisible()
     expect(screen.getByText(C.saveFailedNote)).toBeVisible()
+    expect(screen.getByRole('link', { name: C.noAccess.start })).toHaveAttribute('href', '/#analyze')
     expect(screen.queryByRole('heading', { name: C.observations })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: C.retryCheck })).not.toBeInTheDocument()
+  })
+
+  it('offers a new check first when a finished preview has no confirmed observations', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, limitedCoverage: true }} />)
+    expect(screen.getByRole('heading', { name: 'No results to show for example.com' })).toBeVisible()
+    expect(screen.queryByText(C.ready.body)).not.toBeInTheDocument()
+    expect(screen.queryByText(C.saveNote)).not.toBeInTheDocument()
+    const start = screen.getByRole('link', { name: C.noAccess.start })
+    expect(start).toHaveAttribute('href', '/#analyze')
+    expect(start.compareDocumentPosition(screen.getByRole('link', { name: C.signUp })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
   it.each([false, true])('confirms a retry on the same Site when the POST response was lost = %s', async lost => {
@@ -146,8 +165,8 @@ describe('Site results gate', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
     expect(fetcher).toHaveBeenNthCalledWith(1, '/api/reports/initial-audit/retry', expect.objectContaining({ method: 'POST' }))
     expect(fetcher).toHaveBeenNthCalledWith(2, '/api/sites/p_visitor?scope=preview', expect.not.objectContaining({ method: 'POST' }))
-    expect(screen.getByRole('heading', { name: C.queued.title(running.host) })).toBeVisible()
-    expect(screen.getByRole('link', { name: C.signUp })).toHaveAttribute('href', '/sign-up?next=%2Fsites%2Fp_visitor')
+    expect(screen.getByRole('heading', { name: C.queued.title(running.host) })).toHaveFocus()
+    expect(screen.queryByRole('link', { name: C.signUp })).not.toBeInTheDocument()
   })
 
   it('offers an immediate route to start a check when the server reports missing evidence', async () => {
@@ -187,7 +206,7 @@ describe('Site results gate', () => {
 
   it('suspends status reads in hidden tabs and checks the same Site when visible again', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ ...running, state: 'ready', stage: 3 }))
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ ...running, state: 'ready', stage: 3, observations: [{ check: 'page-response', result: 'passed' }] }))
     vi.stubGlobal('fetch', fetcher)
     try {
       render(<SiteResultsGate initial={running} />)

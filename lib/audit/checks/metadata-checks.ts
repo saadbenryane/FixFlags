@@ -173,7 +173,9 @@ export function runMetadataChecks(meta: RuntimeHeadMetadata, record?: (assertion
     })
   }
 
-  if (meta.robots?.toLowerCase().includes('noindex')) {
+  if (meta.robots?.toLowerCase().split(/[\s,]+/).some(directive => directive === 'noindex' || directive === 'none')) {
+    record?.({ key: 'indexing-directive', name: 'Search indexing directive', expected: 'Review the page’s intended search visibility',
+      observed: 'The captured robots tag requests exclusion from search indexing.', passed: false, complete: true })
     findings.push({
       checkId: 'robots-blocks-indexing',
       rubric: 'REACH',

@@ -1372,11 +1372,18 @@ run('scheduled completion after cadence advancement', () => {
     await prisma.$executeRaw`ANALYZE run_requests`
     let selected: Prisma.Sql | undefined
     const read = prisma.$queryRaw.bind(prisma)
-    const capture = vi.spyOn(prisma, '$queryRaw').mockImplementation(async query => {
+    const capture = vi.spyOn(prisma, '$queryRaw').mockImplementation(async (query, ...values) => {
       if (typeof query === 'object' && 'text' in query && query.text.includes('watchNotificationAttemptCeiling')) selected = query as Prisma.Sql
-      return read(query)
+      return read(query, ...values)
     })
-    try { expect(await retryPendingWatchNotifications(1)).toBe(1) } finally { capture.mockRestore() }
+    try {
+      expect(await retryPendingWatchNotifications(1)).toBe(1)
+      expect(await retryPendingWatchNotifications(1)).toBe(0)
+    } finally { capture.mockRestore() }
+    expect(provider.send).toHaveBeenCalledOnce()
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: manual.auditId! } })).toMatchObject({
+      watchNotificationStatus: 'SENT', watchNotificationAttempts: 1, watchNotificationLastError: null,
+    })
     expect(selected).toBeDefined()
     const plan = await prisma.$queryRawUnsafe<Array<{ 'QUERY PLAN': Array<{ Plan: Record<string, unknown> }> }>>(
       'EXPLAIN (ANALYZE, FORMAT JSON) ' + selected!.text, ...selected!.values)

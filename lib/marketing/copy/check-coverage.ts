@@ -17,6 +17,12 @@ const AREAS = [
   { id: 'accessibility', name: CARD_CATALOG.accessibility.name, benefit: 'Find barriers to reading, navigating, and taking action.', examples: [example('accessibility.contrast', 'Color contrast'), example('accessibility.labels', 'Form labels and embedded-frame titles'), example('accessibility.targets', 'Mobile tap-target sizes')] },
 ] as const satisfies readonly { id: SiteCardArea; name: string; benefit: string; examples: readonly { id: string; label: string }[] }[]
 
+export const COVERAGE_OUTCOMES = [
+  { title: 'Get found.', href: '/product/search-readiness', areas: ['search', 'accessibility'] },
+  { title: 'Sell more.', href: '/product/conversion', areas: ['conversion', 'performance', 'tracking'] },
+  { title: 'Stay protected.', href: '/product/website-monitoring', areas: ['uptime', 'site', 'security'] },
+] as const satisfies readonly { title: string; href: string; areas: readonly SiteCardArea[] }[]
+
 export const HOMEPAGE_CHECK_COVERAGE = {
   label: 'What we check',
   titleLines: [`${AREAS.length} areas.`, 'Checked like a visitor.'] as const,

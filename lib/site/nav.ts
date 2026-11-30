@@ -2,10 +2,10 @@ import { BRAND } from '@/lib/marketing/copy/brand'
 
 export const MARKETING_LINKS = [
   { href: '/how-it-works', label: 'Product' },
-  { href: '/ai-builders', label: 'For AI builders' },
+  { href: '/solutions', label: 'Solutions' },
+  { href: '/tools', label: 'Free tools' },
+  { href: '/resources', label: 'Resources' },
   { href: '/pricing', label: 'Pricing' },
-  { href: '/docs', label: 'Docs' },
-  { href: '/changelog', label: 'Changelog' },
 ] as const
 
 export const MARKETING_NAV = [...MARKETING_LINKS] as const
@@ -14,10 +14,10 @@ export const MARKETING_NAV = [...MARKETING_LINKS] as const
 export const FOOTER_COLUMNS = {
   product: [
     { href: '/how-it-works', label: 'Product' },
-    { href: '/ai-builders', label: 'For AI builders' },
-    { href: '/for-agencies', label: 'For agencies' },
+    { href: '/solutions', label: 'Solutions' },
+    { href: '/product/website-monitoring', label: 'Website monitoring' },
     { href: '/coverage', label: 'What it checks' },
-    { href: '/compare', label: 'Compare' },
+    { href: '/new', label: 'Free website checker' },
     { href: '/pricing', label: 'Pricing' },
   ],
   resources: [

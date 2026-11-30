@@ -22,6 +22,8 @@ import {
 import { ReportClaimDialog } from '@/components/auth/ReportClaimDialog'
 import { PlanLimitNotice } from '@/components/audit/PlanLimitNotice'
 import { readOrCreateAnalyticsJourneyId } from '@/lib/analytics/journey-id'
+import { isControlledGooglePath } from '@/lib/analytics/controlled-pageview'
+import { consentedCampaignAttribution } from '@/lib/analytics/campaign-attribution'
 import { readPublicEntrySurface } from '@/lib/analytics/entry-surface'
 
 const AUTOSTART_DONE_PREFIX = 'ff:autostart-url'
@@ -160,8 +162,10 @@ export function AuditInput({
     setUrl(normalized)
     setLoading(true)
     const params = new URLSearchParams(window.location.search)
+    const entryPage = isControlledGooglePath(window.location.pathname) ? window.location.pathname : undefined
     const auditSource = source ?? (isLanding ? readPublicEntrySurface(params) ?? 'homepage' : 'dashboard')
     const isPublicEntry = auditSource === 'homepage' || auditSource === 'tool_page' || auditSource === 'issue_page' || auditSource === 'benchmark_page'
+    const campaign = isPublicEntry ? consentedCampaignAttribution(params) : undefined
     let journeyId: string | null = null
     try { if (isPublicEntry) journeyId = readOrCreateAnalyticsJourneyId() } catch { /* Attribution is optional. */ }
     const result: CreateCheckResult = await startScanWithHandoff({
@@ -170,11 +174,7 @@ export function AuditInput({
       body: {
         url: normalized,
         source: auditSource,
-        utmSource: params.get('utm_source') ?? undefined,
-        utmMedium: params.get('utm_medium') ?? undefined,
-        utmCampaign: params.get('utm_campaign') ?? undefined,
-        gclid: params.get('gclid') ?? undefined,
-        fbclid: params.get('fbclid') ?? undefined,
+        ...campaign,
         journeyId: journeyId ?? undefined,
       },
       navigate: (href) => { if (current()) router.replace(href as Route) },
@@ -186,9 +186,10 @@ export function AuditInput({
           source: auditSource,
           isLoggedIn,
           ctaPlacement: resolvedPlacement ?? (isLanding ? 'hero' : 'dashboard'),
-          utmSource: params.get('utm_source'),
-          utmCampaign: params.get('utm_campaign'),
+          utmSource: campaign?.utmSource,
+          utmCampaign: campaign?.utmCampaign,
           journeyId,
+          entryPage,
           reused: typeof data.reused === 'boolean' ? data.reused : undefined,
         })
       },

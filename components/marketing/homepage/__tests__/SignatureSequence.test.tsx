@@ -46,8 +46,6 @@ describe('homepage story', () => {
       expect(caption).toBeVisible()
       for (const point of step.points) expect(within(caption.closest('li')!).getByText(point)).toBeVisible()
     }
-    const tools = within(story).getByRole('list', { name: C.toolsLabel })
-    expect(within(tools).getAllByRole('listitem').map(item => item.textContent)).toEqual([...C.tools])
     expect(within(stage()).getByRole('img', { name: C.phone.beforeAlt })).toHaveAttribute('data-src', C.phone.before)
     expect(within(stage()).getByRole('img', { name: C.phone.afterAlt })).toHaveAttribute('data-src', C.phone.after)
     expect(within(stage()).getByText(C.check.title)).toBeInTheDocument()

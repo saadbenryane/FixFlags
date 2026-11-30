@@ -6,7 +6,7 @@ import { PublicPageIntro, PublicPageActions, PublicPageNextStep } from '@/compon
 import { CheckPreview } from '@/components/marketing/homepage/HomepageCheckCoverage'
 import { AREA_ICONS } from '@/components/marketing/homepage/check-area-icons'
 import { PUBLIC_SITE_COPY } from '@/lib/marketing/copy/public-site'
-import { HOMEPAGE_CHECK_COVERAGE } from '@/lib/marketing/copy/check-coverage'
+import { COVERAGE_OUTCOMES, HOMEPAGE_CHECK_COVERAGE } from '@/lib/marketing/copy/check-coverage'
 import { CARD_CATALOG } from '@/lib/sites/card-areas'
 import { ADVERTISED_COVERAGE_REGISTRY } from '@/lib/audit/advertised-coverage'
 import { buildPageMetadata } from '@/lib/marketing/metadata'
@@ -26,19 +26,21 @@ export default function CoveragePage() {
   return <>
     <PublicPageIntro page="/coverage" label={C.label} title={C.title} body={C.body}><PublicPageActions /></PublicPageIntro>
     <Section spacing="overview"><Container variant="marketing">
-      <div className={s.areas}>
-        {HOMEPAGE_CHECK_COVERAGE.areas.map(area => {
+      <div className={s.outcomes}>
+        {COVERAGE_OUTCOMES.map(outcome => <section key={outcome.href}>
+          <h2 className={s.outcomeTitle}><Link prefetch={false} href={outcome.href}>{outcome.title}<ArrowRight size={18} aria-hidden /></Link></h2>
+          <div className={s.areas}>{HOMEPAGE_CHECK_COVERAGE.areas.filter(area => outcome.areas.some(id => id === area.id)).map(area => {
           const Icon = AREA_ICONS[area.id]
           return <section id={area.id} key={area.id} className={s.area} data-area={area.id} aria-labelledby={`${area.id}-title`}>
             <div className={s.head}>
               <span className={s.icon} aria-hidden="true"><Icon size={20} strokeWidth={1.8} /></span>
-              <h2 id={`${area.id}-title`}>{area.name}</h2>
+              <h3 id={`${area.id}-title`}>{area.name}</h3>
             </div>
             <p className={s.question}>{CARD_CATALOG[area.id].question}</p>
             <p className={s.benefit}>{area.benefit}</p>
             <figure className={s.preview} aria-label={`${area.name}: ${C.previewLabel}`}><CheckPreview area={area.id} /></figure>
             <div className={s.examples}>
-              <h3>{HOMEPAGE_CHECK_COVERAGE.examplesLabel}</h3>
+              <h4>{HOMEPAGE_CHECK_COVERAGE.examplesLabel}</h4>
               <ul>{area.examples.map(example => {
                 const evidence = evidenceFor(example.id)
                 const tags = [C.setupTags[evidence.configuration], C.extentTags[evidence.extent]].filter(Boolean)
@@ -49,8 +51,12 @@ export default function CoveragePage() {
                 </li>
               })}</ul>
             </div>
+            <details className={s.scope}>
+              <summary>{C.scopeLabel}</summary>
+              <ul>{area.examples.map(example => <li key={example.id}><strong>{example.label}</strong><p>{evidenceFor(example.id).limitation}</p></li>)}</ul>
+            </details>
           </section>
-        })}
+        })}</div></section>)}
       </div>
     </Container></Section>
     <Section spacing="tight"><Container variant="marketing">

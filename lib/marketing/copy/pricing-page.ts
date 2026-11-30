@@ -35,9 +35,9 @@ export type PricingTier = {
 export const PRICING_TIERS = [
   {
     id: 'free', name: 'Free', price: '$0', period: '', websites: 1, priceLabel: 'During open beta', status: 'Available now', available: true,
-    summary: 'Every supported feature and schedule on one website while the beta runs.',
+    summary: 'Check your website, keep the evidence and set up ongoing care for one saved website during open beta.',
     features: [{ label: websitesLabel(1) }, { label: 'Any check schedule' }, { label: 'A check after every deploy' }, { label: 'Uptime monitoring' }, { label: 'Fix instructions and rechecks' }],
-    cta: { label: 'Start free', href: '/sign-up' },
+    cta: { label: PRODUCT_STORY.action, href: '#pricing-website-check' },
   },
   {
     id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: 'Planned pricing', status: 'Coming soon', available: false,
@@ -93,46 +93,20 @@ export const PRICING_PLAN_TABLE = {
 
 export const PRICING_STORY = {
   title: `${PRODUCT_STORY.loop.join('. ')}.`,
-  body: 'Every plan checks your live website in eight areas, shows each problem with evidence, and gives you fix instructions to paste into the tool you build with. A new check confirms the fix.',
-  areasLabel: 'Eight areas on every check',
+  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings, independent rechecks and scheduled care. The result explains what was checked and what remains unknown.',
+  areasLabel: 'Areas FixFlags can look after',
   link: { label: 'See what gets checked', href: '/coverage' },
   compareLink: { label: 'How FixFlags compares', href: '/compare' },
 } as const
 
-/** Published findings only, quoted exactly. Sources checked 2026-11-11 (see the investor deck SOURCES.md, v6.3). */
-export const PRICING_IMPACT = {
-  id: 'why-it-pays',
-  label: 'Why it pays',
-  lines: ['Slow sites lose people.', 'Faster ones sell more.'] as const,
-  stats: [
-    {
-      value: '+123%', label: 'chance a mobile visitor bounces as load time goes from 1 to 10 seconds',
-      quote: 'As page load time goes from one second to 10 seconds, the probability of a mobile site visitor bouncing increases 123%.',
-      source: 'Google/SOASTA Research, 2017 (archived copy)',
-      href: 'https://web.archive.org/web/20231231141644/https://www.thinkwithgoogle.com/marketing-strategies/app-and-mobile/mobile-page-speed-new-industry-benchmarks/',
-    },
-    {
-      value: '+53.37%', label: 'revenue per visitor on the faster page, tested against the original',
-      quote: '53.37% increase in revenue per visitor.',
-      source: 'Rakuten 24 on web.dev, 2022',
-      href: 'https://web.dev/case-studies/rakuten',
-    },
-    {
-      value: '+13%', label: 'conversions when the main content shows 1 second sooner',
-      quote: '1 second LCP improvement can lead to … 13% increase in conversions.',
-      source: 'Renault on web.dev, 2021',
-      href: 'https://web.dev/case-studies/renault',
-    },
-  ],
-} as const
-
 export const PRICING_PAGE_FAQ: readonly FaqEntry[] = [
-  { question: 'What do I get during open beta?', answer: 'All supported features on one website, with no usage limits and any supported monitoring schedule. Checks after every deploy are included.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
+  { question: 'What do I get during open beta?', answer: 'All supported features on one website, with no monthly check quota and any supported monitoring schedule. Checks after every deploy are included.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
   { question: 'Are Pro, Team and Agency available now?', answer: `Not yet. All three are coming soon. Planned pricing is ${PAID.BUILDER.price} a month for Pro, ${PAID.TEAM.price} for Team and ${PAID.AGENCY.price} for Agency. Final terms will be confirmed before paid launch. Joining a waitlist does not start a subscription or charge you.`, learnMore: { href: '/waitlist', label: 'Paid plan waitlist' } },
   { question: 'Is pricing per website?', answer: `No. Paid plans are priced per account and include a number of websites: ${PAID.BUILDER.websites} on Pro, ${PAID.TEAM.websites} on Team and ${PAID.AGENCY.websites} on Agency. Extra websites are ${ADD_ON.extraWebsite.price} ${ADD_ON.extraWebsite.unit} on any plan.`, learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
   { question: 'What counts as a check, and what is a recheck?', answer: `One check runs the pages and actions available for your website and setup. It can find several problems and tells you what it couldn’t check. A recheck is a new check after you publish a fix, so you can see whether it worked. Extra checks and rechecks beyond your plan are ${ADD_ON.extraChecks.price} ${ADD_ON.extraChecks.unit}.`, learnMore: { href: '/coverage', label: 'What FixFlags checks' } },
   { question: 'Does uptime count as a check?', answer: 'No. Uptime monitoring is included separately on every plan, including Free.', learnMore: { href: '/coverage#uptime', label: 'Uptime coverage' } },
   { question: 'Can FixFlags check my site after every deploy?', answer: 'Yes. Add one request to your deploy pipeline, from GitHub Actions, Vercel, Netlify or a shell script, and FixFlags checks your live Site after each production deploy, including its open Flags. It is included on Free during open beta and planned for Team and Agency.', learnMore: { href: '/docs/site-care#check-after-every-deploy', label: 'Check after every deploy' } },
   { question: 'What counts as one website?', answer: 'Pages on the same domain count as one website. For example, yourwebsite.com and yourwebsite.com/pricing belong together. A separate subdomain, such as app.yourwebsite.com, counts as another website. Adding www does not make a separate website.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
+  { question: 'Can I stop monitoring or cancel?', answer: 'Pause checks any time in Site settings. Joining a waitlist starts no subscription. Existing subscribers can manage or cancel through Billing.', learnMore: { href: '/help/account-and-billing/manage-an-existing-subscription', label: 'Manage billing' } },
   { question: 'What happens when beta ends?', answer: 'The full-access beta promotion is temporary. We plan to keep a useful Free plan with uptime monitoring. Paid plans add more websites and checks. We’ll tell you before the beta offer changes. Paid plans require you to opt in; there is no automatic charge.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'Free and future paid plans' } },
 ] as const

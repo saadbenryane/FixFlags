@@ -34,10 +34,13 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     })
     expect(configured.ok()).toBe(true)
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/')
-    const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
+    await page.goto('/campaign/ai-discovery?utm_source=fixture&utm_medium=cpc&utm_campaign=search-campaign')
+    const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.allow, exact: true })
     if (await consent.isVisible()) await consent.click()
-    await page.getByLabel('Website URL').first().fill(`https://example.com${runtime.prefix}`)
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('dialog').getByRole('link', { name: 'Check for free' }).click()
+    await page.waitForURL(url => url.pathname === '/new' && !url.search)
+    await page.getByLabel('Website URL').first().fill(`https://example.com${runtime.prefix}/search-excluded`)
     await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first().click()
     await page.waitForURL(/\/sites\//)
     const siteId = new URL(page.url()).pathname.split('/').filter(Boolean).at(-1)!
@@ -47,6 +50,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
       return { status: response.status, cache: response.headers.get('cache-control'), body: await response.json() as SiteHomeView | SiteResultsGateView }
     }, siteId)
     await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 90_000 })
+    await expect(page.getByText(PREVIEW.checks['indexing-directive'].action)).toBeVisible({ timeout: 90_000 })
     await expect(page.getByText(PREVIEW.checks['title-presence'].action)).toBeVisible({ timeout: 90_000 })
     await expect(page.getByRole('heading', { name: PREVIEW.ready.title('example.com') })).toBeVisible({ timeout: 150_000 })
     const preview = await home()
@@ -54,6 +58,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     expect(preview.body).toMatchObject({ kind: 'results_gate', state: 'ready', observations: expect.arrayContaining([
       { check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } },
       { check: 'title-presence', result: 'attention' },
+      { check: 'indexing-directive', result: 'attention' },
     ]) })
     for (const field of ['audit', 'flags', 'captures', 'site', 'execution', 'pageUrl']) expect(preview.body).not.toHaveProperty(field)
     expect(await page.locator('meta[name="robots"]').getAttribute('content')).toMatch(/noindex/)
@@ -61,7 +66,8 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     const provisional = await db.provisionalSite.findUniqueOrThrow({ where: { id: siteId.slice(2) } })
     const originalAuditId = provisional.primaryAuditId!
     const original = await db.audit.findUniqueOrThrow({ where: { id: originalAuditId },
-      select: { url: true, userId: true, projectId: true, flags: { select: { id: true, checkId: true } } } })
+      select: { url: true, userId: true, projectId: true, utmSource: true, utmMedium: true, utmCampaign: true, flags: { select: { id: true, checkId: true } } } })
+    expect(original).toMatchObject({ utmSource: 'fixture', utmMedium: 'cpc', utmCampaign: 'search-campaign' })
     expect(original.userId).toBeNull()
     expect(original.projectId).toBeNull()
     expect(original.flags.length).toBeGreaterThan(0)
@@ -88,7 +94,8 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     expect(await db.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerified: true } })).toEqual({ emailVerified: true })
     expect(claimed.site.userId).toBe(userId)
     expect(claimed.site.url).toBe(original.url)
-    const retained = await db.audit.findUniqueOrThrow({ where: { id: originalAuditId }, select: { userId: true, projectId: true } })
+    const retained = await db.audit.findUniqueOrThrow({ where: { id: originalAuditId }, select: { userId: true, projectId: true, utmCampaign: true } })
+    expect(retained.utmCampaign).toBe('search-campaign')
     expect(retained.userId).toBe(userId)
     expect(retained.projectId).toBe(claimed.site.projectId)
     expect(claimed.flags.some(flag => original.flags.some(source => source.id === (flag.sourceFlagId ?? flag.id)))).toBe(true)
@@ -135,6 +142,20 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(repair.problem)
     await expect.poll(copiedCount).toBe(beforeCopy + 1)
     expect(await db.improvementAttempt.count({ where: { improvement: { projectId } } })).toBe(beforeAttempts)
+    const returning = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    try {
+      const login = await returning.newPage()
+      await login.goto(`${baseURL}/sign-in?next=${encodeURIComponent(`/sites/${projectId}`)}`)
+      await login.getByRole('textbox', { name: 'Email' }).fill(email)
+      await login.getByLabel('Password', { exact: true }).fill(password)
+      await login.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await login.waitForURL(url => url.pathname === `/sites/${projectId}`)
+      const opened = await login.evaluate(async id => {
+        const response = await fetch(`/api/sites/${id}`)
+        return await response.json() as SiteHomeView
+      }, projectId)
+      expect(opened.site.url).toBe(original.url)
+    } finally { await returning.close() }
     await test.info().attach('ordinary-signup-claim', { contentType: 'application/json', body: Buffer.from(JSON.stringify({
       scope: 'Disposable local database, standalone web app, queue, worker and Chromium with controlled website, storage and email transports.',
       signupVerified: true, noSessionBeforeVerification: true, verificationEmailRetried: true,

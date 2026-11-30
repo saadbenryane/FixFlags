@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { nextCheckCompactLabel, nextCheckLabel, scheduleFromWatch, scheduleInterval } from '../monitoring-schedule'
+import { nextCheckLabel, scheduleFromWatch, scheduleInterval } from '../monitoring-schedule'
 import { watchScheduleSchema } from '../watch-schedule'
 import { calcWatchNextRun } from '@/lib/audit/watch-interval'
 
 describe('monitoring schedule presentation', () => {
   it('shows the remaining daily interval after a check 15 minutes ago', () => {
     expect(nextCheckLabel('2026-10-12T09:00:00.000Z', Date.parse('2026-10-11T09:15:00.000Z'))).toBe('Next check in 23 hours and 45 minutes')
-    expect(nextCheckCompactLabel('2026-10-12T09:00:00.000Z', Date.parse('2026-10-11T09:15:00.000Z'))).toBe('Next in 23h 45m')
-    expect(nextCheckCompactLabel('2026-10-14T09:00:00.000Z', Date.parse('2026-10-11T09:15:00.000Z'))).toBe('Next in 2d 23h 45m')
+    expect(nextCheckLabel('2026-10-14T09:00:00.000Z', Date.parse('2026-10-11T09:15:00.000Z'))).toBe('Next check in 2 days, 23 hours, and 45 minutes')
   })
 
-  it('distinguishes overdue, absent and invalid schedules', () => {
-    expect(nextCheckLabel('2026-10-11T09:00:00.000Z', Date.parse('2026-10-11T09:15:00.000Z'))).toBe('Next check due now')
+  it('distinguishes due, overdue, absent and invalid schedules', () => {
+    const scheduled = '2026-10-11T09:00:00.000Z'
+    expect(nextCheckLabel(scheduled, Date.parse(scheduled))).toBe('Next check due now')
+    expect(nextCheckLabel(scheduled, Date.parse('2026-10-11T09:05:00.000Z'))).toBe('Next check due now')
+    expect(nextCheckLabel(scheduled, Date.parse('2026-10-11T09:05:00.001Z'))).toBe('Scheduled check overdue')
     expect(nextCheckLabel(null, 0)).toBe('No next check scheduled')
     expect(nextCheckLabel('invalid', 0)).toBe('No next check scheduled')
-    expect(nextCheckCompactLabel('invalid', 0)).toBe('Not scheduled')
-    expect(nextCheckCompactLabel(new Date(0).toISOString(), 0)).toBe('Due now')
   })
 
   it('maps preset and custom schedules to live intervals', () => {

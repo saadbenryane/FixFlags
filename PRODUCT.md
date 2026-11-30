@@ -57,7 +57,7 @@ The following apply to old routes until deliberately migrated. They are not futu
 
 The workspace now applies the explicit open-beta policy in `lib/billing/beta-policy.ts`: resolved accounts receive all supported capabilities, full analysis depth, all supported monitoring schedules, and no commercial usage quotas. Free accounts can own one active website. Existing subscriber Site allowances, stored plans, Stripe prices, and purchased credits are preserved. Usage and cost records continue without consuming purchased credit packs during beta. Anonymous visitors retain the sign-in and claim boundaries.
 
-Pricing displays Free, Pro, and Studio. Free is available during open beta. Planned paid prices are $49 and $99 per website per month, with waitlist actions and checkout closed throughout beta. Planned Studio hourly availability is distinct from daily browser verification. The beta promotion is temporary, and a useful Free plan is intended to remain after beta. These changes describe workspace behavior, not production release evidence.
+Pricing displays Free and planned Pro, Team and Agency offers. Free is available during open beta. Paid plans are waitlist-only, with checkout closed to new enrollment. The [public pricing policy](lib/billing/beta-policy.ts) owns the amounts, included websites and add-on pricing. Offered availability schedules and deeper browser checks have distinct execution and cost profiles. The [completion plan](docs/product-masterplan.md) records what needs proof before opening paid enrollment.
 
 ## Existing evidence and recovery
 

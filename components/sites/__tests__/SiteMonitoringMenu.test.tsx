@@ -128,6 +128,8 @@ it('keeps an open countdown current without reading the Site or keeping a closed
     expect(screen.getByText('Next check in 1 minute')).toBeVisible()
     act(() => vi.advanceTimersByTime(60_000))
     expect(screen.getByText('Next check due now')).toBeVisible()
+    act(() => vi.advanceTimersByTime(6 * 60_000))
+    expect(screen.getByText('Scheduled check overdue')).toBeVisible()
     expect(vi.getTimerCount()).toBe(1)
     expect(fetch).not.toHaveBeenCalled()
     fireEvent.click(trigger)

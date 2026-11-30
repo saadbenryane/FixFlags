@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { readPublicPreviewObservations } from '@/lib/audit/checks/public-site-preview'
-import { PUBLIC_PREVIEW_CHECK_COUNT, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
+import { PUBLIC_PREVIEW_REQUIRED_CHECKS, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
 import { canRetryPreview } from '@/lib/audit/public-preview-scope'
 
 const STAGE_BY_STATUS: Record<string, SiteResultsGateStage> = {
@@ -37,7 +37,7 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
     lastActivityAt: (audit?.pipelineEvents?.[0]?.occurredAt ?? audit?.startedAt ?? audit?.createdAt)?.toISOString() ?? null,
     queued: status === 'QUEUED',
     observations,
-    limitedCoverage: state === 'failed' || (state === 'ready' && (audit?.reportCompleteness !== 'FULL' || observations.length < PUBLIC_PREVIEW_CHECK_COUNT)),
+    limitedCoverage: state === 'failed' || (state === 'ready' && (audit?.reportCompleteness !== 'FULL' || PUBLIC_PREVIEW_REQUIRED_CHECKS.some(check => !observations.some(observation => observation.check === check)))),
     continuation: authenticated ? 'claim' : 'sign_in',
     ...(site.kind === 'provisional' && site.primaryAuditId && audit && canRetryPreview(audit) ? { retryAuditId: site.primaryAuditId } : {}),
   }

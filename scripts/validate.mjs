@@ -253,7 +253,7 @@ export function fullCommands({ websiteOnly = false } = {}) {
     command('db:validate', 'npm', ['run', 'db:validate']),
     command('db:check', 'npm', ['run', 'db:check']),
     command('db:drift', 'npm', ['run', 'db:drift']),
-    command('typecheck', 'npx', ['tsc', '--noEmit', '--incremental', 'false']),
+    command('typecheck', 'npm', ['run', 'typecheck']),
     command('lint', 'npm', ['run', 'lint']),
     command('brand:hex-guard', 'npm', ['run', 'brand:hex-guard']),
     command('ui:drift-guard', 'npm', ['run', 'ui:drift-guard']),
@@ -316,7 +316,7 @@ export function buildPlan(requestedMode, providedFiles) {
   if (requestedMode === 'typecheck') {
     return {
       files,
-      commands: [command('typecheck', 'npx', ['tsc', '--noEmit', '--incremental', 'false'])],
+      commands: [command('typecheck', 'npm', ['run', 'typecheck'])],
       reason: 'typecheck requested',
     }
   }
@@ -346,9 +346,9 @@ export function buildPlan(requestedMode, providedFiles) {
 
   if (quick) {
     commands.push(...changedLintCommand(files))
-    commands.push(command('typecheck', 'npx', ['tsc', '--noEmit', '--incremental', 'false']))
+    commands.push(command('typecheck', 'npm', ['run', 'typecheck']))
   } else {
-    commands.push(command('typecheck', 'npx', ['tsc', '--noEmit', '--incremental', 'false']))
+    commands.push(command('typecheck', 'npm', ['run', 'typecheck']))
     commands.push(command('lint', 'npm', ['run', 'lint']))
 
     const testScopes = new Set()

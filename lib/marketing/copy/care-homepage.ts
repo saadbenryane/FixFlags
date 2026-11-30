@@ -24,18 +24,28 @@ export const CARE_HOME = {
     placeholder: 'Enter your website',
   },
   outcomes: [
-    { title: 'Get found.', body: 'See what could make your pages easier to discover on Google and through AI-powered search.' },
-    { title: 'Sell more.', body: 'Find broken pages and obstacles that can get in the way when visitors try to take the next step.' },
-    { title: 'Stay protected.', body: 'Use scheduled checks to find out when something goes wrong, before more customers are affected.' },
+    { title: 'Get found.', body: 'See what could make your pages easier to discover on Google and through AI-powered search.', example: 'A services page is hidden from search', href: '/product/search-readiness' },
+    { title: 'Sell more.', body: "Find what's stopping visitors from becoming customers.", example: 'A product never reaches the cart', href: '/product/conversion' },
+    { title: 'Stay protected.', body: 'Know when something goes wrong, before more customers are affected.', example: 'A scheduled check finds a page down', href: '/product/website-monitoring' },
   ],
+  business: {
+    title: 'Check what your customers came to do.',
+    body: 'A shop needs a working cart. A service business needs enquiries. When you save your website, FixFlags looks for the public paths that fit and lets you prioritize supported journeys.',
+    action: 'Find your solution',
+  },
   questions: {
     title: 'Before you check',
     items: [
-      { question: 'What happens when I enter my website?', answer: 'FixFlags opens the public page you enter and shows what it can confirm, with steps you can take. Create a free account to save the check and open the detailed report.' },
-      { question: 'Is this a one-time check?', answer: 'Your first check shows what we observed at that moment. Save your website to set up scheduled checks and choose which available email alerts you get.' },
-      { question: 'What does it cost?', answer: 'One website is free during open beta. You can join the waitlist for planned paid plans.' },
+      { question: 'What happens when I enter my website?', answer: 'FixFlags opens the public page you enter and shows what it can confirm, with steps you can take. Create a free account to save the check and open the detailed results.' },
+      { question: 'Will FixFlags change my website?', answer: 'You decide what to change and when to publish it. Public checks stop before sensitive actions such as payments or reservations. Active tests require a supported, authorized setup.' },
+      { question: 'Do I need to install anything or write code?', answer: 'Enter a public URL to start. FixFlags explains what it finds in plain language. You can share the evidence and instructions with whoever looks after your website.' },
+      { question: 'Can FixFlags help people find my business?', answer: 'It can show technical issues that may make your pages harder to find, such as an indexing exclusion. Search rankings and appearances in AI answers depend on factors outside the check.' },
+      { question: 'Is this a one-time check?', answer: 'The first check shows what we observed at that moment. Save your website for scheduled checks, history and supported email alerts.' },
+      { question: 'What does it cost?', answer: 'Your first check is free. Open beta includes ongoing care on one saved website. Paid plans are on a waitlist.' },
+      { question: 'Who can see my check?', answer: 'New checks are private to the browser that started them until saved to an account. Read how FixFlags handles evidence and your data.' },
     ],
-    pricing: 'See pricing and beta access',
+    help: 'More answers in the Help Center',
+    privacy: 'Privacy and security',
   },
   boardLabel: 'www.examplesites.com',
   boardAria: `${EXAMPLE_HOST} board`,
@@ -79,6 +89,8 @@ export const CARE_HOME = {
     label: 'Website care',
     titleLines: ['You run your business.', 'We look after your website.'] as const,
     body: 'Always watching. Always finding ways to make it better.',
+    cadence: 'Saved websites are checked on a schedule. Follow a fix, spot problems that return and see when checks find nothing new.',
+    actionLabel: 'See how monitoring works',
     alertsLabel: 'Email when',
     alerts: ['Something breaks', 'A fix is confirmed', 'A fixed problem comes back'],
     /** A sample fortnight of daily checks on the example site, oldest first. */
@@ -100,7 +112,7 @@ export const CARE_HOME = {
     flag: 'Pricing page is not loading',
     action: 'Explore the sample Flag',
   },
-  close: { titleLines: ['Check your website', 'before your visitors do.'] as const, title: 'Check your website before your visitors do.', body: 'Start free. Nothing to install.', pricing: 'What’s included for free' },
+  close: { titleLines: ['See what your website', 'could be doing better.'] as const, title: 'See what your website could be doing better.', body: 'Get a free check today. Save your website to keep it checked over time.', pricing: 'See what’s included in open beta' },
 } as const
 
 /** Illustrative analysis snapshot, not a customer assessment or live schedule. */
@@ -132,6 +144,7 @@ const NOT_CHECKED = 'Not checked'
 
 export const HOMEPAGE_SAMPLE = {
   sampleLabel: 'Interactive dashboard · Sample data',
+  loadingEvidence: 'Opening the sample…',
   identityAlt: 'Everyday Goods sample homepage, shown for website identity',
   title: 'See what needs attention.',
   subtitle: 'Try the sample. Open a problem and copy the fix instructions.',

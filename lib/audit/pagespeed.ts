@@ -1,5 +1,5 @@
 import { auditCache } from './cache'
-import { readBoundedJson } from '@/lib/http/read-json'
+import { JsonResponseError, readBoundedJson } from '@/lib/http/read-json'
 import { z } from 'zod'
 import { pageSpeedReachedSignIn, pageSpeedScopeMatches, performanceMeasurement } from './performance-measurement'
 import { readResourceAudits, projectResourceOpportunities, type ResourceAudit } from './pagespeed-opportunities'
@@ -60,6 +60,7 @@ type PageSpeedData = {
 }
 
 const RETRYABLE_STATUS_PATTERNS = ['429', '500', '502', '503', '504'] as const
+const INVALID_MEASUREMENT_PAYLOAD = 'PageSpeed returned an invalid measurement payload'
 
 const ACCESSIBILITY_AUDIT_IDS = [
   'color-contrast',
@@ -144,8 +145,14 @@ async function runPageSpeed(
         ...(retryAfterMs !== undefined && Number.isFinite(retryAfterMs) ? { retryAfterMs } : {}),
       })
     }
-    const parsed = providerPayloadSchema.safeParse(await readBoundedJson(res, 8_000_000))
-    if (!parsed.success) throw new PageSpeedError('PageSpeed returned an invalid measurement payload', { code: 'PROVIDER_RESPONSE_INVALID', retryable: false })
+    const payload = await readBoundedJson(res, 8_000_000).catch((error: unknown) => {
+      if (error instanceof JsonResponseError) {
+        throw new PageSpeedError(INVALID_MEASUREMENT_PAYLOAD, { code: 'PROVIDER_RESPONSE_INVALID', retryable: false })
+      }
+      throw error
+    })
+    const parsed = providerPayloadSchema.safeParse(payload)
+    if (!parsed.success) throw new PageSpeedError(INVALID_MEASUREMENT_PAYLOAD, { code: 'PROVIDER_RESPONSE_INVALID', retryable: false })
     const data = parsed.data
     const lighthouse = lighthouseRecord(data.lighthouseResult) ?? {}
     const lab = lighthousePayloadSchema.safeParse(lighthouse)
@@ -164,7 +171,7 @@ async function runPageSpeed(
       } : { code: 'PROVIDER_RESPONSE_INVALID', retryable: false }
       throw new PageSpeedError(foreignScope ? 'PageSpeed returned a different requested scope'
         : authenticationRedirect ? 'PageSpeed reached an authentication route. Performance of the requested page is unknown.'
-        : failedRuntime ? 'PageSpeed did not complete its measurement' : 'PageSpeed returned an invalid measurement payload', failure,
+        : failedRuntime ? 'PageSpeed did not complete its measurement' : INVALID_MEASUREMENT_PAYLOAD, failure,
       crux ? { strategy, score: null, lcp: null, cls: null, fcp: null, tbt: null,
         inp: readCruxMetric(crux, 'inp')?.value ?? null, opportunities: [], resourceAudits: [], tapTargetAudits: [],
         failedAccessibilityAudits: [], diagnostics: { measurement: authenticationRedirect ? { ...measurement, scope: null } : measurement }, raw: data, crux } : undefined)

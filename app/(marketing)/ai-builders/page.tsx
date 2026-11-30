@@ -4,8 +4,9 @@ import { ArrowRight, Sparkles } from 'lucide-react'
 import { Container } from '@/components/ui/container'
 import { Section } from '@/components/ui/section'
 import { EditorMark } from '@/components/brand/EditorMarks'
-import { MarketingPageViewTracker } from '@/components/marketing/MarketingPageViewTracker'
-import { PublicPageIntro, PublicPageActions } from '@/components/marketing/public-site/PublicPage'
+import { PublicPageIntro } from '@/components/marketing/public-site/PublicPage'
+import { WebsiteCheckEntry } from '@/components/marketing/public-site/WebsiteCheckEntry'
+import { PublicLink } from '@/components/marketing/public-site/PublicInteraction'
 import { MarketingSectionHeader } from '@/components/marketing/MarketingSectionHeader'
 import { AI_BUILDERS_PAGE as C, AI_BUILDER_TOOLS, type AiBuilderTool } from '@/lib/marketing/copy/ai-builders'
 import { buildIndexableMetadata } from '@/lib/marketing/metadata'
@@ -24,8 +25,7 @@ function ToolCard({ tool }: { tool: AiBuilderTool }) {
 
 export default function AiBuildersPage() {
   return <>
-    <MarketingPageViewTracker page="/ai-builders" />
-    <PublicPageIntro page="/ai-builders" label={C.label} title={C.title} lines={C.titleLines} body={C.body}><PublicPageActions /></PublicPageIntro>
+    <PublicPageIntro page="/ai-builders" label={C.label} title={C.title} lines={C.titleLines} body={C.body}><WebsiteCheckEntry id="builder-website-check" /><PublicLink href="/how-it-works#sample" target="sample" className="inline-flex min-h-11 items-center underline underline-offset-4">{C.sample}</PublicLink></PublicPageIntro>
     <Section spacing="overview"><Container variant="marketing" className={s.stack}>
       <section aria-labelledby="ai-tools-title">
         <MarketingSectionHeader id="ai-tools-title" label={C.tools.label} lines={C.tools.lines} />
@@ -33,7 +33,7 @@ export default function AiBuildersPage() {
       </section>
       <section aria-labelledby="ai-loop-title">
         <MarketingSectionHeader id="ai-loop-title" label={C.loopHeader.label} lines={C.loopHeader.lines} />
-        <ol className={s.loop}>{C.loop.map((step, index) => <li key={step.label}><p className={s.loopHead}><span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>{step.label}</p><h3>{step.title}</h3><p>{step.body}</p></li>)}</ol>
+        <ol className={s.loop}>{C.loop.map((step) => <li key={step.label}><p className={s.loopHead}>{step.label}</p><h3>{step.title}</h3><p>{step.body}</p></li>)}</ol>
       </section>
       <section aria-labelledby="ai-why-title">
         <MarketingSectionHeader id="ai-why-title" label={C.why.label} lines={C.why.lines} lede={C.why.body} align="split" />

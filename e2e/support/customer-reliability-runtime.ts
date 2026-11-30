@@ -100,11 +100,21 @@ const server = createServer(async (req, res) => {
   const status = url.pathname.endsWith('/checkout') && broken ? 503 : 200
   requests.push({ method: req.method!, path: url.pathname, status })
   res.writeHead(status, { 'Content-Type': 'text/html', 'X-Content-Type-Options': 'nosniff' })
+  const pathName = url.pathname.split('/').at(-1)
+  const offer = pathName === 'service' ? { name: 'Home heating services', action: 'Contact us', link: `${prefix}/contact` }
+    : pathName === 'saas' ? { name: 'Team planning software', action: 'Start trial', link: `${prefix}/signup` }
+    : pathName === 'booking' ? { name: 'Book a tennis lesson', action: 'See availability', link: `${prefix}/appointments` }
+    : null
+  if (offer) {
+    res.end(`<!doctype html><html lang="en"><head><title>${offer.name}</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main><h1>${offer.name}</h1><a href="${offer.link}">${offer.action}</a></main></body></html>`)
+    return
+  }
   const title = missingTitle ? '' : '<title>Trail Supply — outdoor equipment for your next trip</title>'
+  const indexing = url.pathname.endsWith('/search-excluded') ? '<meta name="robots" content="noindex, follow">' : ''
   const checkout = url.pathname.endsWith('/checkout')
   const checkoutFields = checkoutForm && !broken
     ? '<form onsubmit="return false"><label for="checkout-email">Email</label><input id="checkout-email" name="email" type="email" autocomplete="email"><label for="checkout-address">Shipping address</label><input id="checkout-address" name="address" autocomplete="shipping street-address"><p>This controlled entry form never submits an order or payment.</p></form>' : ''
-  res.end(`<!doctype html><html lang="en"><head>${title}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Find thoughtfully selected outdoor equipment for hiking and camping. Review your cart and continue to checkout safely."><style>body{margin:0;font:18px system-ui;color:#18232c;background:#fafaf8}main{max-width:760px;margin:70px auto;padding:24px}a,button{display:inline-block;padding:16px;background:#163b2f;color:white;border-radius:8px}h1{font-size:40px}</style></head><body><main>${checkout ? `<h1>${broken ? 'Checkout is temporarily unavailable' : 'Checkout'}</h1><p>${broken ? 'Please try again later.' : 'Review your order. This controlled fixture never places an order.'}</p>${checkoutFields}` : `<h1>Equipment for your next outdoor adventure</h1><p>Choose your hiking pack and continue to checkout. Free shipping on orders over $50.</p><p>Trail Pack — $75</p><a href="${prefix}/checkout">Buy now</a><p>Contact: help@example.invalid</p>`}</main></body></html>`)
+  res.end(`<!doctype html><html lang="en"><head>${title}${indexing}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Find thoughtfully selected outdoor equipment for hiking and camping. Review your cart and continue to checkout safely."><style>body{margin:0;font:18px system-ui;color:#18232c;background:#fafaf8}main{max-width:760px;margin:70px auto;padding:24px}a,button{display:inline-block;padding:16px;background:#163b2f;color:white;border-radius:8px}h1{font-size:40px}</style></head><body><main>${checkout ? `<h1>${broken ? 'Checkout is temporarily unavailable' : 'Checkout'}</h1><p>${broken ? 'Please try again later.' : 'Review your order. This controlled fixture never places an order.'}</p>${checkoutFields}` : `<h1>Equipment for your next outdoor adventure</h1><p>Choose your hiking pack and continue to checkout. Free shipping on orders over $50.</p><p>Trail Pack — $75</p><a href="${prefix}/checkout">Buy now</a><p>Contact: help@example.invalid</p>`}</main></body></html>`)
 })
 const appPort = Number(process.env.FIXFLAGS_LOCAL_APP_PORT ?? 3145)
 const fixturePort = Number(process.env.FIXFLAGS_LOCAL_FIXTURE_PORT ?? 3146)

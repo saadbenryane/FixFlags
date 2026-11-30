@@ -1,3 +1,4 @@
+import { CAMPAIGNS } from '@/lib/marketing/copy/acquisition'
 import { BLOG_POSTS } from '@/lib/marketing/copy/blog'
 import { INDEXABLE_ROUTES, LLMS_SECTIONS } from '@/lib/marketing/seo-routes'
 
@@ -6,7 +7,9 @@ const paths = new Set([
   ...INDEXABLE_ROUTES.map(route => route.path),
   ...LLMS_SECTIONS.flatMap(section => section.links.map(link => link.path)),
   ...BLOG_POSTS.map(post => `/blog/${post.slug}`),
-  '/new', '/sign-in', '/sign-up', '/post-login', '/two-factor',
+  ...Object.keys(CAMPAIGNS).map(angle => `/campaign/${angle}`),
+  '/waitlist/pro', '/waitlist/team', '/waitlist/agency',
+  '/sign-in', '/sign-up', '/post-login', '/two-factor',
 ])
 
 export const FIXFLAGS_PUBLIC_GA_PAGES = [...paths]

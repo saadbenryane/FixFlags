@@ -87,7 +87,7 @@ describe('comprehensive homepage experience', () => {
     await waitFor(() => expect(trigger).toHaveFocus())
     fireEvent.click(within(card).getByRole('button', { name: 'Open Pages' }))
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByRole('heading', { name: '2 pages need attention' })).toBeVisible()
+    expect(await within(dialog).findByRole('heading', { name: '2 pages need attention' })).toBeVisible()
     expect(within(dialog).queryByText('Results in this area')).not.toBeInTheDocument()
     expect(within(dialog).getByText('/about')).not.toBeVisible()
     fireEvent.click(within(dialog).getByText('10 other pages', { selector: 'summary' }))
@@ -604,7 +604,7 @@ describe('comprehensive homepage experience', () => {
     expect(within(story).getByRole('img', { name: STORY.phone.afterAlt })).toHaveAttribute('data-src', '/marketing/evidence/purchase-verified.png')
     expect(within(story).getByText(STORY.label)).toBeVisible()
     for (const outcome of C.outcomes) expect(screen.getByRole('heading', { name: outcome.title })).toBeVisible()
-    expect(screen.getByRole('link', { name: C.questions.pricing })).toHaveAttribute('href', '/pricing')
+    expect(screen.getByRole('link', { name: C.close.pricing })).toHaveAttribute('href', '/pricing')
     const order = [STORY.title, ...[C.checks, C.fixHandoff, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
       .map(name => screen.getByRole('region', { name }))
     for (let index = 1; index < order.length; index++) expect(order[index - 1].compareDocumentPosition(order[index])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)

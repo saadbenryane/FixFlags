@@ -1,7 +1,9 @@
 import { MONITORING_SCHEDULE_COPY as C } from '@/lib/marketing/copy/monitoring'
+import { monitoringIsOverdue } from './monitoring-freshness'
 import { watchIntervalMinutes, type WatchInterval } from './watch-schedule'
 
 export type MonitoringSchedule = { every: number; unit: 'hours' | 'days' | 'weeks' } | null
+const durationList = new Intl.ListFormat('en', { type: 'conjunction' })
 
 export function scheduleLabel(schedule: MonitoringSchedule): string {
   if (!schedule) return C.off
@@ -31,23 +33,14 @@ export function scheduleMilliseconds(schedule: Exclude<MonitoringSchedule, null>
 
 export function nextCheckLabel(nextRunAt: string | null, now: number): string {
   if (!nextRunAt) return C.notScheduled
-  const remaining = new Date(nextRunAt).getTime() - now
+  const dueAt = new Date(nextRunAt)
+  const remaining = dueAt.getTime() - now
   if (!Number.isFinite(remaining)) return C.notScheduled
+  if (monitoringIsOverdue(dueAt, new Date(now))) return C.overdue
   if (remaining <= 0) return C.due
   const minutes = Math.ceil(remaining / 60_000)
   const days = Math.floor(minutes / 1440)
   const hours = Math.floor((minutes % 1440) / 60)
   const parts = [days ? `${days} ${days === 1 ? 'day' : 'days'}` : '', hours ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : '', minutes % 60 ? `${minutes % 60} ${minutes % 60 === 1 ? 'minute' : 'minutes'}` : ''].filter(Boolean)
-  return C.nextIn(parts.join(' and '))
-}
-
-export function nextCheckCompactLabel(nextRunAt: string | null, now: number): string {
-  if (!nextRunAt || !Number.isFinite(new Date(nextRunAt).getTime())) return C.noNext
-  const remaining = new Date(nextRunAt).getTime() - now
-  if (remaining <= 0) return C.nextDue
-  const total = Math.ceil(remaining / 60_000)
-  const days = Math.floor(total / 1440)
-  const hours = Math.floor((total % 1440) / 60)
-  const minutes = total % 60
-  return C.nextCompact([days ? `${days}d` : '', hours ? `${hours}h` : '', minutes ? `${minutes}m` : ''].filter(Boolean).join(' '))
+  return C.nextIn(durationList.format(parts))
 }

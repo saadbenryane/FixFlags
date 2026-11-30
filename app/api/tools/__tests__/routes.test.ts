@@ -77,6 +77,7 @@ describe('public tool routes', () => {
       identifier: '203.0.113.10',
       limit: 20,
       windowSeconds: 60,
+      onRedisDown: 'reject',
     })
     await expect(response.json()).resolves.toEqual({ title: 'Example' })
   })
@@ -94,6 +95,7 @@ describe('public tool routes', () => {
       identifier: '203.0.113.10',
       limit: 20,
       windowSeconds: 60,
+      onRedisDown: 'reject',
     })
     await expect(response.json()).resolves.toEqual({ findings: [] })
   })

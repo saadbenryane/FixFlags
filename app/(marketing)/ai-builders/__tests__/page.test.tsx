@@ -4,7 +4,8 @@ import AiBuildersPage, { metadata } from '../page'
 import AiBuilderToolPage, { generateMetadata, generateStaticParams } from '../[tool]/page'
 import { AI_BUILDERS_PAGE as C, AI_BUILDER_TOOLS, aiBuilderExamplePrompt } from '@/lib/marketing/copy/ai-builders'
 import { INDEXABLE_ROUTES } from '@/lib/marketing/seo-routes'
-import { MARKETING_LINKS } from '@/lib/site/nav'
+import { MeProvider } from '@/hooks/useMe'
+import { SOLUTIONS } from '@/lib/marketing/copy/acquisition'
 
 vi.mock('@/components/marketing/MarketingPageViewTracker', () => ({ MarketingPageViewTracker: () => null }))
 vi.mock('@/components/audit/AuditInput', () => ({ AuditInput: () => <div data-testid="url-entry" /> }))
@@ -14,10 +15,10 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 describe('For AI builders', () => {
   it('is in the main navigation and lists every tool page', () => {
-    expect(MARKETING_LINKS).toContainEqual({ href: '/ai-builders', label: 'For AI builders' })
+    expect(SOLUTIONS).toContainEqual(expect.objectContaining({ href: '/ai-builders' }))
     expect(INDEXABLE_ROUTES.some(route => route.path === '/ai-builders')).toBe(true)
     expect(metadata.alternates?.canonical).toMatch(/\/ai-builders$/)
-    render(<AiBuildersPage />)
+    render(<MeProvider initialUser={null}><AiBuildersPage /></MeProvider>)
     expect(screen.getByRole('heading', { level: 1, name: C.title })).toBeVisible()
     for (const tool of AI_BUILDER_TOOLS) expect(screen.getByRole('link', { name: new RegExp(C.open(tool.name)) })).toHaveAttribute('href', `/ai-builders/${tool.slug}`)
     for (const step of C.loop) expect(screen.getByRole('heading', { name: step.title })).toBeVisible()

@@ -130,11 +130,12 @@ describe('one pricing model across every surface', () => {
 
 describe('open beta on one website', () => {
   it('makes temporary full access and one website consistent across entry surfaces', () => {
-    for (const surface of [JSON.stringify(PLANS[0]), PRICING.subhead, AUTH.signUp.subtitle, SEO.pricing.description, TERMS_SECTIONS.accountsAndBilling.body]) {
+    for (const surface of [JSON.stringify(PLANS[0]), AUTH.signUp.subtitle, SEO.pricing.description, TERMS_SECTIONS.accountsAndBilling.body]) {
       expect(surface).toMatch(/beta/i)
       expect(surface).toMatch(/one website|1 website/i)
-      expect(surface).toMatch(/no usage limits|without usage limits/i)
+      expect(surface).toMatch(/no monthly check quota|without a monthly check quota/i)
     }
+    expect(PRICING.subhead).toMatch(/free check.+one website.+open beta/i)
     expect(PRICING_PAGE_FAQ.find(faq => faq.question === 'What happens when beta ends?')?.answer).toMatch(/useful Free plan/)
   })
 

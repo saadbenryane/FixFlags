@@ -21,8 +21,8 @@ export const PLANS = [
   {
     name: 'Free', plan: 'FREE' as const, price: '$0', period: '',
     persona: 'Explore the full product on one website',
-    audits: 'No usage limits during beta', products: '1 website',
-    features: ['1 website', 'All supported features', 'Any supported monitoring schedule', 'No usage limits during beta'],
+    audits: 'No monthly check quota during beta', products: '1 website',
+    features: ['1 website', 'All supported features', 'Any supported monitoring schedule', 'No monthly check quota during beta'],
     cta: 'Start free', href: '/sign-up', highlight: true, priceLabel: 'During open beta',
   },
   paidPlan('pro', 'BUILDER', 'One website, checked daily'),
@@ -33,11 +33,12 @@ export const PLANS = [
 export const PRICING = {
   // The homepage owns the promise; pricing leads with the offer.
   plansTitle: 'Plans', label: 'Open beta', headline: 'Free during open beta.',
-  plannedPricingTitle: 'Explore planned pricing',
-  plannedPricingBody: 'Paid plans and add-ons are coming soon. Explore the details or join a waitlist. No subscription or charge.',
+  paidOptionsTitle: 'Planned options for ongoing care',
+  plannedPricingTitle: 'Compare all planned options and add-ons',
+  plannedPricingBody: 'Join the waitlist for one important website or for the client sites you manage. Paid access opens separately.',
   headlineLead: 'Free during', headlineAccent: 'open beta.',
-  subhead: 'One website. All supported features and schedules. No usage limits during beta.',
-  signupCta: 'Start free', signupHref: '/sign-up', signupNote: 'No credit card. No automatic charge.',
+  subhead: 'Start with a free check. Save one website during open beta to take care of it over time.',
+  signupNote: 'No credit card. No automatic charge.',
   trustBadge: 'Full access on one website',
   assurances: ['No credit card.', 'No automatic charge.', 'We’ll tell you before the beta offer changes.'] as const,
   sharedTitle: 'Included in every check',
@@ -45,15 +46,15 @@ export const PRICING = {
   sharedNote: 'See what needs attention, how to fix it, and whether the fix worked.',
   compareTitle: 'Compare plans', compareLabel: 'Available now and coming soon',
   compareBody: 'Start free on one website. Paid plans for more websites are coming soon.',
-  compareNote: 'During open beta, all supported features and schedules are free on one website, with no usage limits. Pro, Team and Agency show planned pricing.',
+  compareNote: 'During open beta, all supported features and schedules are free on one website, with no monthly check quota. Pro, Team and Agency show planned pricing.',
   coverageLink: 'See what gets checked', connectionsLink: 'See optional connections', faqTitle: 'Pricing questions', faqLines: ['Pricing questions.', 'Straight answers.'] as const,
   upgradeSteps: 'Join the waitlist. No subscription or charge.', upgradeStepsLoggedIn: 'Join the waitlist. No subscription or charge.', checkoutRedirecting: 'Opening waitlist…',
   allPlansInclude: 'All supported features are included during open beta.',
   pickerEyebrow: 'Open beta', pickerTitle: 'Start free on one website',
-  pickerSubtitle: 'Explore all supported features without usage limits during beta. Paid plans are coming soon.',
+  pickerSubtitle: 'Explore all supported features without a monthly check quota during beta. Paid plans are coming soon.',
   pickerBody: 'Start free. Join the waitlist if you need another website.',
   pickerBodyWithReport: 'Create a free account and your first check starts right away.',
-  pickerCreditNote: 'One website. All features. No usage limits during open beta.',
+  pickerCreditNote: 'One website. All features. No monthly check quota during open beta.',
   pickerReportNote: 'Choosing Free returns you to your Site.', pickerFootnote: 'Need more detail?', pickerCompareLink: 'See pricing.',
   // Keys named Studio follow internal plan TEAM, which displays as Team.
   pickerCurrentPlan: 'Current plan', pickerFreeCta: 'Start free', pickerProCta: 'Join Pro waitlist', pickerStudioCta: 'Join Team waitlist', pickerRecommended: 'Available now', pickerBusy: 'Working…',
@@ -70,8 +71,8 @@ function waitlistPlan(id: 'pro' | 'team' | 'agency') {
 
 export const WAITLIST_PAGE = {
   eyebrow: 'Paid plan waitlist',
-  headline: 'We will email you when checkout opens',
-  subhead: `Open beta is free on one website. ${PUBLIC_OFFER.model} Join the list for updates; no subscription or charge.`,
+  headline: 'Get an update when paid plans open.',
+  subhead: 'Choose a planned option and leave your email. Joining the waitlist is free. Paid access requires a separate purchase.',
   /** One entry per waitlist address: /waitlist/pro, /waitlist/team, /waitlist/agency. */
   plans: {
     pro: waitlistPlan('pro'),
@@ -79,11 +80,8 @@ export const WAITLIST_PAGE = {
     agency: waitlistPlan('agency'),
   },
   emailPlaceholder: 'you@example.com',
-  joinCta: 'Join the waitlist',
-  signUpRequired: 'Sign up required',
-  success: "You're on the list. We'll email you when checkout opens.",
-  authDialogTitle: 'Sign in to join the waitlist',
-  authDialogBody: 'Continue with the email you entered, or use another method.',
+  tryFree: 'Check your website for free',
+  success: 'You’re on the list. We’ll email you when paid access is available.',
 } as const
 
 export const BILLING_ACTION_COPY = {
@@ -101,7 +99,7 @@ export const BILLING_ACTION_COPY = {
     submitStudio: 'Join waitlist',
     submitting: 'Opening waitlist…',
     failed: 'Could not open the waitlist. Try again.',
-    success: "You're on the list. We'll email you when checkout opens.",
+    success: 'You’re on the list. We’ll email you when paid access is available.',
     description:
       'Open beta includes all supported features on one website. Paid plans are coming soon.',
     gatedProCta: 'Join waitlist',
@@ -114,7 +112,7 @@ export const BILLING_ACTION_COPY = {
     submitStudio: tier('team').cta.label,
     submitting: 'Joining waitlist…',
     failed: 'Could not join the waitlist. Try again.',
-    success: "You're on the list. We'll email you when checkout opens.",
+    success: 'You’re on the list. We’ll email you when paid access is available.',
     description: `${PUBLIC_OFFER.paid} Joining does not start a subscription or charge you.`,
   },
   tierOffers: {
@@ -128,7 +126,7 @@ export const BILLING_ACTION_COPY = {
 export const BILLING_PAGE_COPY = {
   title: 'Billing',
   description: 'Manage your plan and subscription',
-  betaOffer: 'Full access during open beta. No usage limits on one website.',
+  betaOffer: 'Full access during open beta. No monthly check quota on one website.',
   betaCadence: 'Any supported schedule during beta',
   cadenceLabel: 'Monitoring',
 websitesLabel: 'Websites',
