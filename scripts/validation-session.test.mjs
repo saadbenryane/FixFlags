@@ -65,6 +65,26 @@ test('starts the private dependencies behind literal URLs and resolved shared va
     references: {}, rendered: variables }), /saved reference that cannot be resolved/)
 })
 
+test('starts the browser worker before waiting for hosted Web readiness', async () => {
+  const { events, options } = fixture()
+  const inspect = options.inspect
+  options.inspect = async () => ({ ...(await inspect()),
+    'Validation-Worker': { busy: false, latest: { id: 'worker-old' }, parked: 'worker-old' },
+    'Postgres-wXo2': { busy: false, latest: { id: 'db-old' }, parked: 'db-old' },
+    'Redis-peQ7': { busy: false, latest: { id: 'jobs-old' }, parked: 'jobs-old' },
+  })
+  const saved = {
+    DATABASE_URL: 'postgresql://retained-validation-db.railway.internal/fixflags_release_test',
+    REDIS_URL: 'redis://validation-jobs.railway.internal:6379',
+  }
+  options.dependencies = async name => ['Validation-Web', 'Validation-Worker'].includes(name)
+    ? resolveValidationDependencies({ name, privateDomains, saved }) : []
+  assert.equal(await runValidationSession(options), 0)
+  assert.deepEqual(events, ['start:db-old', 'wait:Postgres-wXo2-owned', 'start:jobs-old', 'wait:Redis-peQ7-owned',
+    'start:worker-old', 'wait:Validation-Worker-owned', 'start:web-old', 'wait:Validation-Web-owned',
+    'stop:Validation-Web-owned', 'stop:Validation-Worker-owned', 'stop:Redis-peQ7-owned', 'stop:Postgres-wXo2-owned'])
+})
+
 test('refuses foreign stores and application databases assigned to the controlled target', () => {
   const resolve = DATABASE_URL => resolveValidationDependencies({ name: 'Validation-Target', privateDomains,
     saved: { DATABASE_URL } })

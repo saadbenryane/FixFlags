@@ -45,6 +45,8 @@ export function resolveValidationDependencies({ name, saved, references = {}, re
         throw new Error(`${name} requires isolated validation Redis`)
     }
   }
+  // The hosted Web health check waits for an accepting worker and a browser probe.
+  if (name === 'Validation-Web') names.add('Validation-Worker')
   return [...names].filter(dependency => !['shared', 'self', name].includes(dependency))
 }
 
