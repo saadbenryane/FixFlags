@@ -1039,9 +1039,32 @@ describe('SiteBoard chrome', () => {
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} viewMode="timeline" /></MeProvider>)
     expect(screen.getByRole('heading', { name: 'Timeline', level: 2 })).toBeVisible()
     expect(screen.getByText('Flags over time')).toBeVisible()
-    expect(screen.getByRole('list', { name: 'Check history' })).toBeVisible()
+    const history = screen.getByRole('list', { name: 'Check history' })
+    expect(history).toBeVisible()
+    expect(history.compareDocumentPosition(screen.getByRole('img')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Pricing page is unavailable' })).toHaveAttribute('href', '/sites/p_example/flags/flag-1?view=timeline')
     expect(screen.queryByRole('button', { name: 'Edit schedule' })).not.toBeInTheDocument()
+  })
+
+  it('shows incomplete Watch coverage alongside the Flag it found', async () => {
+    const view = boardView({
+      monitoringHistory: [
+        { id: 'previous', checkedAt: '2026-10-10T09:00:00.000Z', flagCount: 0, executionState: 'COMPLETED',
+          status: 'COMPLETED', completionState: 'COMPLETED', scope: 'SITE', trigger: 'SCHEDULED', result: 'CLEAR' },
+        { id: 'partial', checkedAt: '2026-10-11T09:00:00.000Z', flagCount: 1, executionState: 'COMPLETED',
+          status: 'COMPLETED', completionState: 'PARTIAL', scope: 'SITE', trigger: 'SCHEDULED', result: 'FLAG',
+          flags: [{ id: 'flag-1', title: 'Pricing page is unavailable' }] },
+      ],
+      flags: [openFlag()],
+    })
+    view.monitoringTrend = view.monitoringHistory.map(entry => ({ ...entry, evidenceAt: entry.checkedAt }))
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} viewMode="timeline" /></MeProvider>)
+    const event = screen.getByText('Check incomplete').closest('li')!
+    expect(within(event).getByText('Scheduled check, Website check')).toBeVisible()
+    expect(within(event).getByRole('link', { name: 'Pricing page is unavailable' })).toHaveAttribute('href', '/sites/p_example/flags/flag-1?view=timeline')
+    expect(within(event).queryByText('Check completed')).not.toBeInTheDocument()
+    expect(within(event).queryByText('0 Flags')).not.toBeInTheDocument()
+    expect(screen.queryByText('Flags over time')).not.toBeInTheDocument()
   })
 
   it('shows a manual recovery check by scope without including it in the Site-wide trend', async () => {

@@ -6,6 +6,7 @@ import type { Route } from 'next'
 import { ArrowUpRight } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { BOARD_PREVIEW_COPY as C } from '@/lib/marketing/copy/board-preview'
+import { hasFlagTrend } from '@/lib/sites/monitoring-history'
 import styles from './SiteMonitoringHistory.module.css'
 import type { ReactNode } from 'react'
 
@@ -63,11 +64,8 @@ export function SiteMonitoringHistory({ points, events, emptyMessage, variant = 
   const chartId = useId()
   const plot = useRef<HTMLDivElement>(null)
   const [plotWidth, setPlotWidth] = useState(640)
-  const geometry = chartGeometry(points, plotWidth, compact ? 112 : 144)
-  const latest = points.at(-1)
   const hasGaps = points.some(point => point.flagCount === null)
-  const hasCompleteCheck = points.some(point => point.flagCount !== null)
-  const showPlot = points.length > 1 && hasCompleteCheck
+  const showPlot = hasFlagTrend(points)
   useLayoutEffect(() => {
     const element = plot.current
     if (!element) return
@@ -77,30 +75,9 @@ export function SiteMonitoringHistory({ points, events, emptyMessage, variant = 
     observer.observe(element)
     return () => observer.disconnect()
   }, [showPlot, compact])
+  if (compact && !showPlot) return null
+  const geometry = showPlot ? chartGeometry(points, plotWidth, compact ? 112 : 144) : null
   return <section className={`${styles.panel} ${compact ? styles.overview : styles.history}`} aria-label={compact ? C.flagTrend : C.checkHistory}>
-    {points.length > 0 ? <div className={styles.chart}>
-      <div className={styles.chartIntro}><div className={styles.header}><div><h2>{C.flagTrend}</h2><p>{C.checksCount(points.length)}</p></div></div>
-      {!compact ? <div className={styles.summary}>
-        <strong className={styles.latest} data-attention={latest?.flagCount != null && latest.flagCount > 0}>{latest?.flagCount == null ? C.incomplete : C.flags(latest.flagCount)}</strong>
-        <span>{C.latestCheck}: {latest?.label}</span>
-      </div> : null}
-      {!compact || !showPlot ? <p className={styles.explanation}>{!hasCompleteCheck ? C.awaitingCompleteCheck : points.length === 1 ? C.firstCheck : C.trendHelp}</p> : null}
-      {!compact && latest?.flagCount === 0 ? <p className={styles.explanation}>{C.zeroFlagsScope}</p> : null}
-      </div>
-      <div className={styles.chartData}>{showPlot ? <><div ref={plot} className={styles.chartPlot}>
-      <svg viewBox={`0 0 ${geometry.width} ${geometry.height}`} role="img" aria-labelledby={`${chartId}-title`} aria-describedby={`${chartId}-description`}>
-        <title id={`${chartId}-title`}>{C.trendDescription(points.length)}</title>
-        <desc id={`${chartId}-description`}>{points.map(point => `${point.label}: ${point.flagCount === null ? C.incomplete : C.flags(point.flagCount)}`).join('; ')}</desc>
-        {geometry.ticks.map(tick => <text key={`axis-${tick.value}`} className={styles.axisLabel} x="0" y={tick.y} dominantBaseline="middle" aria-hidden="true">{tick.value}</text>)}
-        {geometry.ticks.map(tick => <line key={tick.value} className={styles.gridLine} x1={geometry.left} x2={geometry.right} y1={tick.y} y2={tick.y} aria-hidden="true" />)}
-        {geometry.segments.filter(segment => segment.length > 1).map((segment, index) => <polygon key={index} className={styles.area} points={`${segment[0].x},${geometry.bottom} ${segment.map(point => `${point.x},${point.y}`).join(' ')} ${segment.at(-1)!.x},${geometry.bottom}`} />)}
-        {geometry.segments.map((segment, index) => <polyline key={index} className={styles.trend} points={segment.map(point => `${point.x},${point.y}`).join(' ')} />)}
-        {geometry.positions.map((point, index) => point ? <g key={index}><circle className={styles.point} data-latest={index === points.length - 1} cx={point.x} cy={point.y} r={index === points.length - 1 ? 6 : 4}><title>{`${points[index].label}: ${C.flags(points[index].flagCount!)}`}</title></circle>{(points.length <= 8 || index === 0 || index === points.length - 1) ? <text data-count-label className={styles.pointLabel} x={point.x} y={point.y < 36 ? point.y + 24 : point.y - 12} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} aria-hidden="true">{points[index].flagCount}</text> : null}</g> : <circle key={index} className={styles.gap} cx={geometry.xFor(index)} cy={geometry.bottom} r="4"><title>{`${points[index].label}: ${C.incomplete}`}</title></circle>)}
-      </svg></div>
-      <div className={styles.chartLabels}><span>{points[0].label}</span><span>{points.at(-1)?.label}</span></div></> : null}
-      {showPlot && hasGaps ? <p className={styles.gapNote}><i aria-hidden />{C.incompleteTrend}</p> : null}
-      </div>
-    </div> : events.length === 0 ? <div className={styles.chart}><div className={styles.header}><h2>{C.flagTrend}</h2></div><p className={styles.explanation}>{emptyMessage}</p></div> : <div className={styles.chart}><div className={styles.header}><h2>{C.flagTrend}</h2></div><p className={styles.explanation}>{C.scopedHistoryTrend}</p></div>}
     {!compact && events.length > 0 ? <><h2 className={styles.timelineHeading}>{C.checkHistory}</h2><ol className={styles.timeline} aria-label={C.checkHistory}>
       {events.map(event => <li key={event.id} className={styles.event}><i data-state={event.state} aria-hidden="true" /><div>
         <div className={styles.eventHeader}><strong>{event.title}</strong><time dateTime={event.dateTime}>{event.time}</time></div>
@@ -118,5 +95,26 @@ export function SiteMonitoringHistory({ points, events, emptyMessage, variant = 
         </li>)}</ul> : null}
       </div></li>)}
     </ol></> : null}
+    {geometry ? <div className={styles.chart}>
+      <div className={styles.chartIntro}>
+        <div className={styles.header}><div><h2>{C.flagTrend}</h2><p>{C.checksCount(points.length)}</p></div></div>
+        {!compact ? <p className={styles.explanation}>{C.trendHelp}</p> : null}
+      </div>
+      <div className={styles.chartData}>
+        <div ref={plot} className={styles.chartPlot}>
+          <svg viewBox={`0 0 ${geometry.width} ${geometry.height}`} role="img" aria-labelledby={`${chartId}-title`} aria-describedby={`${chartId}-description`}>
+            <title id={`${chartId}-title`}>{C.trendDescription(points.length)}</title>
+            <desc id={`${chartId}-description`}>{points.map(point => `${point.label}: ${point.flagCount === null ? C.incomplete : C.flags(point.flagCount)}`).join('; ')}</desc>
+            {geometry.ticks.map(tick => <text key={`axis-${tick.value}`} className={styles.axisLabel} x="0" y={tick.y} dominantBaseline="middle" aria-hidden="true">{tick.value}</text>)}
+            {geometry.ticks.map(tick => <line key={tick.value} className={styles.gridLine} x1={geometry.left} x2={geometry.right} y1={tick.y} y2={tick.y} aria-hidden="true" />)}
+            {geometry.segments.filter(segment => segment.length > 1).map((segment, index) => <polygon key={index} className={styles.area} points={`${segment[0].x},${geometry.bottom} ${segment.map(point => `${point.x},${point.y}`).join(' ')} ${segment.at(-1)!.x},${geometry.bottom}`} />)}
+            {geometry.segments.map((segment, index) => <polyline key={index} className={styles.trend} points={segment.map(point => `${point.x},${point.y}`).join(' ')} />)}
+            {geometry.positions.map((point, index) => point ? <g key={index}><circle className={styles.point} data-latest={index === points.length - 1} cx={point.x} cy={point.y} r={index === points.length - 1 ? 6 : 4}><title>{`${points[index].label}: ${C.flags(points[index].flagCount!)}`}</title></circle>{(points.length <= 8 || index === 0 || index === points.length - 1) ? <text data-count-label className={styles.pointLabel} x={point.x} y={point.y < 36 ? point.y + 24 : point.y - 12} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} aria-hidden="true">{points[index].flagCount}</text> : null}</g> : <circle key={index} className={styles.gap} cx={geometry.xFor(index)} cy={geometry.bottom} r="4"><title>{`${points[index].label}: ${C.incomplete}`}</title></circle>)}
+          </svg>
+        </div>
+        <div className={styles.chartLabels}><span>{points[0].label}</span><span>{points.at(-1)?.label}</span></div>
+        {hasGaps ? <p className={styles.gapNote}><i aria-hidden />{C.incompleteTrend}</p> : null}
+      </div>
+    </div> : events.length === 0 ? <p className={styles.explanation}>{emptyMessage}</p> : null}
   </section>
 }

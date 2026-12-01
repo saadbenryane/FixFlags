@@ -1,6 +1,6 @@
 import type { SiteHomeView } from './site-home'
 import { type SiteCardArea } from './card-areas'
-import { siteTrendChecks } from './monitoring-history'
+import { siteTrendChecks, type MonitoringHistoryEntry } from './monitoring-history'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
 import { outcomeFreshnessDisclosure } from './outcome-state'
 import { BOARD_PREVIEW_COPY as B } from '@/lib/marketing/copy/board-preview'
@@ -17,6 +17,27 @@ export function outcomeCardFreshness(outcome: SiteHomeView['outcomes'][number]):
     return `${SITE_ACTION_COPY.outcome.lastVerified(when)}. ${outcomeFreshnessDisclosure(outcome.state, outcome.staleAfterMinutes)}`
   }
   return SITE_ACTION_COPY.outcome.lastVerified(when)
+}
+
+function historyCoverage(item: MonitoringHistoryEntry) {
+  if (item.status === 'FAILED' || item.executionState === 'FAILED' || item.completionState === 'FAILED') return 'failed'
+  return item.executionState === 'COMPLETED' && item.completionState !== 'PARTIAL' ? 'complete' : 'incomplete'
+}
+
+function timelineCheckStatus(item: MonitoringHistoryEntry) {
+  const state = historyCoverage(item)
+  const complete = state === 'complete'
+  const coverage = state === 'failed' ? B.history.failed : complete ? B.complete : B.incomplete
+  const result = !complete && item.result === 'CLEAR' ? 'COULD_NOT_VERIFY' : item.result
+  const foundFlag = result === 'FLAG' || !item.afterFix && item.flagCount > 0
+  return {
+    title: item.afterFix ? B.history.afterFix : coverage,
+    coverageDetail: item.afterFix && !complete ? coverage : null,
+    resultLabel: foundFlag ? B.history.flagged : result === 'COULD_NOT_VERIFY' ? B.history.uncertain
+      : result === 'CLEAR' ? item.afterFix ? B.history.recovered : B.history.clear : undefined,
+    state: foundFlag ? 'attention' as const : !complete || result !== 'CLEAR' ? 'unknown' as const : 'healthy' as const,
+    flagCount: item.scope === 'SITE' && item.flagCount > (item.flags?.length ?? 0) ? item.flagCount : undefined,
+  }
 }
 
 export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: boolean, checking: boolean, selectedCard: SiteCardArea | null) {
@@ -56,21 +77,21 @@ export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: 
   const sameDay = new Set(days).size < days.length
   const monitoringPoints = trend.map(item => ({
     label: trendLabel(item.checkedAt, sameDay),
-    flagCount: item.status === 'FAILED' || item.executionState !== 'COMPLETED' || item.completionState === 'PARTIAL' || !item.evidenceAt ? null : item.flagCount,
+    flagCount: historyCoverage(item) === 'complete' && item.evidenceAt ? item.flagCount : null,
   }))
-  const monitoringEvents = (view.monitoringHistory ?? []).toReversed().map(item => ({
-    id: item.id ?? item.checkedAt,
-    title: item.afterFix ? B.history.afterFix : item.executionState === 'COMPLETED' ? B.complete : B.incomplete,
-    detail: item.scope ? [item.trigger === 'SCHEDULED' ? B.history.scheduled : item.trigger === 'MANUAL' ? B.history.manual : item.trigger === 'OTHER' ? B.history.other : null,
-      item.scope === 'SITE' ? B.history.site : item.scope === 'CATEGORY' ? item.targetLabel ?? B.history.unknown : item.scope === 'OUTCOMES' ? B.history.outcomes : item.scope === 'DIAGNOSTIC' ? B.history.diagnostic : B.history.unknown,
-      item.scope === 'CATEGORY' ? null : item.targetLabel].filter(Boolean).join(', ') : undefined,
-    resultLabel: item.result === 'COULD_NOT_VERIFY' ? B.history.uncertain : item.result === 'FLAG' ? B.history.flagged : item.result === 'CLEAR' ? item.afterFix ? B.history.recovered : B.history.clear : undefined,
-    time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
-    dateTime: item.checkedAt,
-    state: item.status === 'FAILED' || item.executionState !== 'COMPLETED' || item.completionState === 'PARTIAL' || item.result === 'COULD_NOT_VERIFY' || item.scope !== 'SITE' && item.result == null ? 'unknown' as const : item.result === 'FLAG' || !item.afterFix && item.flagCount > 0 ? 'attention' as const : 'healthy' as const,
-    flagCount: item.scope && item.scope !== 'SITE' ? undefined : item.flagCount,
-    flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${siteId}/flags/${flag.id}` })),
-  }))
+  const monitoringEvents = (view.monitoringHistory ?? []).map(item => {
+    const { coverageDetail, ...check } = timelineCheckStatus(item)
+    return {
+      ...check,
+      id: item.id ?? item.checkedAt,
+      detail: [item.trigger === 'SCHEDULED' ? B.history.scheduled : item.trigger === 'MANUAL' ? B.history.manual : item.trigger === 'OTHER' ? B.history.other : null,
+        item.scope === 'SITE' ? B.history.site : item.scope === 'CATEGORY' ? item.targetLabel ?? B.history.unknown : item.scope === 'OUTCOMES' ? B.history.outcomes : item.scope === 'DIAGNOSTIC' ? B.history.diagnostic : item.scope === 'UNKNOWN' ? B.history.unknown : null,
+        item.scope === 'CATEGORY' ? null : item.targetLabel, coverageDetail].filter(Boolean).join(', '),
+      time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
+      dateTime: item.checkedAt,
+      flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${siteId}/flags/${flag.id}` })),
+    }
+  })
   const uptimeEvents = (view.uptimeEvents ?? []).flatMap(incident => [
     { id: `uptime-down-${incident.id}`, title: U.eventDown, detail: incident.targetUrl, time: formatEvidenceTimestamp(incident.confirmedAt) ?? incident.confirmedAt,
       dateTime: incident.confirmedAt, state: 'attention' as const, resultLabel: uptimeFailureDetail(incident),
