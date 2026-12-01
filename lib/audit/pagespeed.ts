@@ -6,6 +6,7 @@ import { readResourceAudits, projectResourceOpportunities, type ResourceAudit } 
 import { readTapTargetAudits, type TapTargetAudit } from './pagespeed-tap-targets'
 import { collectCruxEvidence, readCruxMetric, type CruxEvidence } from './crux'
 import { lighthouseMetric, lighthouseRecord, lighthouseScore } from './lighthouse-audit'
+import { googleResponseFailure, providerRetryDelay } from '@/lib/integrations/google-response'
 export type { CruxMetrics } from './crux'
 
 export const pageSpeedFailureSchema = z.object({
@@ -13,8 +14,13 @@ export const pageSpeedFailureSchema = z.object({
   retryable: z.boolean(), retryAfterMs: z.number().finite().nonnegative().optional(),
 }).strict()
 type PageSpeedFailure = z.infer<typeof pageSpeedFailureSchema>
+type PageSpeedDiagnostic =
+  | { kind: 'http_response'; status: number }
+  | { kind: 'request_deadline' | 'caller_cancelled' | 'connection_failed' | 'response_stream_failed' }
+
 class PageSpeedError extends Error {
-  constructor(message: string, readonly failure: PageSpeedFailure, readonly observation?: PageSpeedResult) { super(message); this.name = 'PageSpeedError' }
+  constructor(message: string, readonly failure: PageSpeedFailure, readonly observation?: PageSpeedResult,
+    readonly diagnostic?: PageSpeedDiagnostic) { super(message); this.name = 'PageSpeedError' }
 }
 const providerPayloadSchema = z.object({ lighthouseResult: z.unknown().optional() }).passthrough()
 const lighthousePayloadSchema = z.object({
@@ -52,14 +58,17 @@ export interface PageSpeedResult {
 export const PAGESPEED_REQUEST_TIMEOUT_MS = 130_000
 export const PAGESPEED_TASK_TIMEOUT_MS = PAGESPEED_REQUEST_TIMEOUT_MS + 15_000
 const FAILURE_CACHE_TTL_MS = 5 * 60 * 1000
-type PageSpeedObservation = { result: PageSpeedResult | null; error?: string; failure?: PageSpeedFailure }
+const INLINE_RETRY_DELAY_MS = 2_000
+const REQUEST_DEADLINE = Symbol('PageSpeed request deadline')
+type Strategy = PageSpeedResult['strategy']
+type PageSpeedObservation = { result: PageSpeedResult | null; error?: string; failure?: PageSpeedFailure; diagnostic?: PageSpeedDiagnostic }
 type PageSpeedData = {
   desktop: PageSpeedResult | null; mobile: PageSpeedResult | null;
   desktopError?: string; mobileError?: string;
   desktopFailure?: PageSpeedFailure; mobileFailure?: PageSpeedFailure;
+  diagnostics?: Partial<Record<Strategy, PageSpeedDiagnostic>>;
 }
 
-const RETRYABLE_STATUS_PATTERNS = ['429', '500', '502', '503', '504'] as const
 const INVALID_MEASUREMENT_PAYLOAD = 'PageSpeed returned an invalid measurement payload'
 
 const ACCESSIBILITY_AUDIT_IDS = [
@@ -75,11 +84,29 @@ export function toStoredPageSpeedResult(result: PageSpeedResult): Omit<PageSpeed
   return stored
 }
 
-function isRetryableError(err: unknown): boolean {
-  if (err instanceof PageSpeedError) return err.failure.retryable
-  if (err instanceof Error && err.name === 'AbortError') return true
-  const message = err instanceof Error ? err.message : String(err)
-  return RETRYABLE_STATUS_PATTERNS.some((code) => message.includes(code))
+function transportFailure(signal: AbortSignal, receiving = false): PageSpeedError {
+  const cancelled = signal.aborted && signal.reason !== REQUEST_DEADLINE
+  const kind = cancelled ? 'caller_cancelled' : signal.aborted ? 'request_deadline' : receiving ? 'response_stream_failed' : 'connection_failed'
+  const message = {
+    caller_cancelled: 'PageSpeed check was interrupted',
+    request_deadline: 'PageSpeed request timed out',
+    connection_failed: 'Could not connect to PageSpeed',
+    response_stream_failed: 'The PageSpeed response was interrupted',
+  }[kind]
+  return new PageSpeedError(message, { code: 'PROVIDER_UNAVAILABLE', retryable: !cancelled }, undefined, { kind })
+}
+
+function waitForInlineRetry(signal?: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, INLINE_RETRY_DELAY_MS)
+    if (signal?.aborted) finish()
+    else signal?.addEventListener('abort', finish, { once: true })
+  })
 }
 
 async function runPageSpeedWithRetry(
@@ -87,24 +114,22 @@ async function runPageSpeedWithRetry(
   strategy: 'desktop' | 'mobile',
   signal?: AbortSignal
 ): Promise<PageSpeedResult> {
-  const maxAttempts = 2
-  let lastError: unknown
-  let observation: PageSpeedResult | undefined
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (signal?.aborted) throw new Error('Audit deadline approaching')
-
+  try {
+    return await runPageSpeed(url, strategy, signal)
+  } catch (error) {
+    if (!(error instanceof PageSpeedError) || !error.failure.retryable || signal?.aborted) throw error
+    // Long provider waits belong to the durable queue, not the inline caller.
+    const hint = error.failure.retryAfterMs
+    if ((hint ?? 0) > INLINE_RETRY_DELAY_MS || (error.failure.code === 'PROVIDER_QUOTA' && hint === undefined)) throw error
+    await waitForInlineRetry(signal)
     try {
       return await runPageSpeed(url, strategy, signal)
-    } catch (err) {
-      lastError = err
-      if (err instanceof PageSpeedError && err.observation) observation = err.observation
-      if (!isRetryableError(err) || attempt === maxAttempts) break
-      const delayMs = Math.min(2000 * 2 ** (attempt - 1), 15_000)
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    } catch (retry) {
+      if (retry instanceof PageSpeedError && !retry.observation && error.observation)
+        throw new PageSpeedError(retry.message, retry.failure, error.observation, retry.diagnostic)
+      throw retry
     }
   }
-  if (observation) throw new PageSpeedError(formatPageSpeedError(lastError), failureFor(lastError), observation)
-  throw lastError
 }
 
 async function runPageSpeed(
@@ -121,7 +146,7 @@ async function runPageSpeed(
   if (apiKey) apiUrl.searchParams.set('key', apiKey)
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), PAGESPEED_REQUEST_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(REQUEST_DEADLINE), PAGESPEED_REQUEST_TIMEOUT_MS)
   const onAbort = () => controller.abort()
 
   if (externalSignal) {
@@ -134,22 +159,25 @@ async function runPageSpeed(
 
   try {
     const requestedAt = new Date()
-    const res = await fetch(apiUrl.toString(), { signal: controller.signal })
+    if (controller.signal.aborted) throw transportFailure(controller.signal)
+    const res = await fetch(apiUrl.toString(), { signal: controller.signal }).catch(() => {
+      throw transportFailure(controller.signal)
+    })
     if (!res.ok) {
-      const retry = res.headers.get('retry-after'), numeric = retry ? Number(retry) : NaN
-      const retryAfterMs = retry ? Number.isFinite(numeric) ? Math.max(0, numeric * 1000) : Math.max(0, Date.parse(retry) - Date.now()) : undefined
-      await res.body?.cancel()
+      const retryAfterMs = providerRetryDelay(res.headers.get('retry-after'))
+      const quota = res.status === 429 || (res.status === 403 && (await googleResponseFailure(res)).code === 'PROVIDER_QUOTA')
+      if (res.status !== 403) await res.body?.cancel().catch(() => undefined)
       throw new PageSpeedError(`PageSpeed API error: ${res.status}`, {
-        code: res.status === 429 ? 'PROVIDER_QUOTA' : res.status >= 500 ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_REFUSED',
-        retryable: res.status === 429 || res.status >= 500,
-        ...(retryAfterMs !== undefined && Number.isFinite(retryAfterMs) ? { retryAfterMs } : {}),
-      })
+        code: quota ? 'PROVIDER_QUOTA' : res.status >= 500 ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_REFUSED',
+        retryable: quota || res.status >= 500,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      }, undefined, { kind: 'http_response', status: res.status })
     }
     const payload = await readBoundedJson(res, 8_000_000).catch((error: unknown) => {
       if (error instanceof JsonResponseError) {
         throw new PageSpeedError(INVALID_MEASUREMENT_PAYLOAD, { code: 'PROVIDER_RESPONSE_INVALID', retryable: false })
       }
-      throw error
+      throw transportFailure(controller.signal, true)
     })
     const parsed = providerPayloadSchema.safeParse(payload)
     if (!parsed.success) throw new PageSpeedError(INVALID_MEASUREMENT_PAYLOAD, { code: 'PROVIDER_RESPONSE_INVALID', retryable: false })
@@ -250,14 +278,16 @@ export async function fetchPageSpeedData(url: string, signal?: AbortSignal, opti
         const result = await (options.singleAttempt ? runPageSpeed(url, strategy, signal) : runPageSpeedWithRetry(url, strategy, signal))
         observation = { result }
       } catch (error) {
-        observation = { result: error instanceof PageSpeedError ? error.observation ?? null : null,
-          error: formatPageSpeedError(error), failure: failureFor(error) }
+        observation = error instanceof PageSpeedError
+          ? { result: error.observation ?? null, error: error.message, failure: error.failure, diagnostic: error.diagnostic }
+          : { result: null, error: formatPageSpeedError(error), failure: failureFor(error) }
       }
       if (!signal?.aborted) auditCache.set(key, observation, observation.failure ? FAILURE_CACHE_TTL_MS : 60 * 60 * 1000)
     }
     output[strategy] = observation.result
     if (observation.error) output[`${strategy}Error`] = observation.error
     if (observation.failure) output[`${strategy}Failure`] = observation.failure
+    if (observation.diagnostic) (output.diagnostics ??= {})[strategy] = observation.diagnostic
   }))
 
   return output

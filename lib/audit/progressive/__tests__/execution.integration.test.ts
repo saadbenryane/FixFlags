@@ -6911,6 +6911,13 @@ run('migrated progressive execution', () => {
         const task = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: run.auditId!, workKind: 'pagespeed' } })
         expect(task).toMatchObject({ workState: ending === 'retried' ? 'COMPLETED' : ending === 'exhausted' ? 'EXHAUSTED' : 'BLOCKED',
           workAttempts: ending === 'terminal' ? 1 : 2 })
+        if (ending === 'refused' || ending === 'exhausted') {
+          const attempt = await prisma.auditPipelineEvent.findFirstOrThrow({ where: { auditId: run.auditId!,
+            executionId: task.id, event: 'provider_attempt_observed', attempt: 2 } })
+          expect(attempt.detail).toMatchObject({ device: 'mobile',
+            diagnostic: { kind: 'http_response', status: ending === 'refused' ? 403 : 503 } })
+          expect(JSON.stringify(attempt.detail)).not.toContain('Fixture provider unavailable')
+        }
         expect(task.workResult).toMatchObject({ data: { mobile: { inp: ending === 'retried' ? 100 : 900,
           score: ending === 'retried' ? 95 : null, raw: {} } } })
         expect((await recordedPageEvidence(run.auditId!, pageUrl))[0]).toMatchObject({

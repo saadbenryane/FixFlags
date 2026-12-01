@@ -100,4 +100,21 @@ GROUP BY 1, 2
 ORDER BY 3 DESC, 1, 2
 LIMIT 12;
 
+-- Attribute provider failure from the original attempt receipt. Historical
+-- events without a recorded boundary remain unknown.
+WITH watch_audits AS (
+  SELECT DISTINCT a.id
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+)
+SELECT e.detail->>'device' AS device, e.detail#>>'{failure,code}' AS failure,
+       e.detail#>>'{diagnostic,kind}' AS observed_boundary,
+       e.detail#>>'{diagnostic,status}' AS provider_http_status, count(*) AS attempts
+FROM watch_audits a
+JOIN audit_pipeline_events e ON e."auditId" = a.id AND e.event = 'provider_attempt_observed'
+JOIN audit_execution_tasks t ON t.id = e."executionId" AND t."auditId" = a.id AND t."workKind" = 'pagespeed'
+GROUP BY 1, 2, 3, 4
+ORDER BY 5 DESC, 1, 2, 3, 4;
+
 COMMIT;

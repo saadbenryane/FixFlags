@@ -99,7 +99,8 @@ describe('fetchPageSpeedData', () => {
     await vi.advanceTimersByTimeAsync(PAGESPEED_REQUEST_TIMEOUT_MS - 1)
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
-    expect(await result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_UNAVAILABLE', retryable: true } })
+    expect(await result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_UNAVAILABLE', retryable: true },
+      diagnostics: { mobile: { kind: 'request_deadline' } } })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     auditCache.clear()
     expect(vi.getTimerCount()).toBe(0)
@@ -112,7 +113,8 @@ describe('fetchPageSpeedData', () => {
     const result = fetchPageSpeedData('https://cancel.example/', controller.signal, { fresh: true, strategies: ['desktop'], singleAttempt: true })
     await vi.advanceTimersByTimeAsync(1_000)
     controller.abort()
-    expect((await result).desktop).toBeNull()
+    expect(await result).toMatchObject({ desktop: null, desktopFailure: { retryable: false },
+      diagnostics: { desktop: { kind: 'caller_cancelled' } } })
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
@@ -133,7 +135,50 @@ describe('fetchPageSpeedData', () => {
     const body = new ReadableStream({ start(controller) { controller.error(new TypeError('Connection closed')) } })
     fetchMock.mockResolvedValueOnce(new Response(body))
     const result = await fetchPageSpeedData('https://example.com/', undefined, { fresh: true, strategies: ['mobile'], singleAttempt: true })
-    expect(result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_UNAVAILABLE', retryable: true } })
+    expect(result).toMatchObject({ mobile: null, mobileFailure: { code: 'PROVIDER_UNAVAILABLE', retryable: true },
+      diagnostics: { mobile: { kind: 'response_stream_failed' } } })
+  })
+
+  it('retries a dropped connection without matching arbitrary error text', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(okApiResponse())
+    const result = fetchPageSpeedData('https://example.com/', undefined, { fresh: true, strategies: ['desktop'] })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect((await result).desktop).toMatchObject({ score: 85, lcp: 2500 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    auditCache.clear()
+  })
+
+  it('drops transport exception details and stops a scheduled inline retry immediately on cancellation', async () => {
+    vi.useFakeTimers()
+    const hiddenDetail = 'opaque credential or private request details'
+    fetchMock.mockRejectedValue(new TypeError(hiddenDetail))
+    const options = { fresh: true, strategies: ['desktop'] as const }
+    const failed = await fetchPageSpeedData('https://example.com/', undefined, { ...options, singleAttempt: true })
+    expect(failed.diagnostics?.desktop).toEqual({ kind: 'connection_failed' })
+    expect(JSON.stringify(failed)).not.toContain(hiddenDetail)
+    fetchMock.mockClear()
+    const controller = new AbortController()
+    const result = fetchPageSpeedData('https://example.com/', controller.signal, options)
+    await vi.advanceTimersByTimeAsync(1)
+    controller.abort()
+    expect((await result).diagnostics?.desktop).toEqual({ kind: 'caller_cancelled' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    auditCache.clear()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([
+    [403, { error: { status: 'RESOURCE_EXHAUSTED', message: 'private provider text' } }, 'PROVIDER_QUOTA', true],
+    [403, { error: { status: 'PERMISSION_DENIED' } }, 'PROVIDER_REFUSED', false],
+    [503, {}, 'PROVIDER_UNAVAILABLE', true],
+  ] as const)('keeps the provider HTTP status %i and leaves long retry waits to the queue', async (status, body, code, retryable) => {
+    fetchMock.mockResolvedValueOnce(Response.json(body, { status, headers: { 'retry-after': '120' } }))
+    const result = await fetchPageSpeedData('https://example.com/', undefined, { fresh: true, strategies: ['desktop'] })
+    expect(result).toMatchObject({ desktop: null, desktopFailure: { code, retryable, retryAfterMs: 120_000 },
+      diagnostics: { desktop: { kind: 'http_response', status } } })
+    expect(JSON.stringify(result)).not.toContain('private provider text')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('returns parsed desktop and mobile results from the API', async () => {

@@ -307,9 +307,11 @@ export const collectionHandlers: TaskHandler[] = [
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), Math.max(1, context.deadline - Date.now()))
       const signal = context.signal ? AbortSignal.any([controller.signal, context.signal]) : controller.signal
       try {
-        const result = await fetchPageSpeedData(context.input.pageUrl, signal,
-          { fresh: true, strategies: [context.input.device ?? 'desktop'], singleAttempt: true })
-        const failure = context.input.device === 'mobile' ? result.mobileFailure : result.desktopFailure
+        const device = context.input.device ?? 'desktop'
+        const { diagnostics, ...result } = await fetchPageSpeedData(context.input.pageUrl, signal,
+          { fresh: true, strategies: [device], singleAttempt: true })
+        signal.throwIfAborted()
+        const failure = result[`${device}Failure`]
         // Keep only normalized facts, not the provider's multi-megabyte trace.
         if (result.desktop) result.desktop = { ...result.desktop, raw: {} }
         if (result.mobile) result.mobile = { ...result.mobile, raw: {} }
@@ -318,7 +320,7 @@ export const collectionHandlers: TaskHandler[] = [
           await executionTransaction(tx => tx.auditPipelineEvent.create({ data: { auditId: context.audit.id,
             executionId: context.task.id, traceId: context.audit.id, attempt: context.task.workAttempts,
             stage: 'checking', event: 'provider_attempt_observed', status: 'partial',
-            detail: { version: 1, device: context.input.device ?? 'desktop', failure } } }))
+            detail: { version: 1, device, failure, ...(diagnostics?.[device] ? { diagnostic: diagnostics[device] } : {}) } } }))
           throw new TaskFailure(failure.code, failure.retryable, failure.retryAfterMs ?? (failure.code === 'PROVIDER_QUOTA' ? 60_000 : undefined), false,
             result.desktop || result.mobile ? artifact : undefined)
         }
