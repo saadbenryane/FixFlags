@@ -3126,11 +3126,15 @@ run('migrated progressive execution', () => {
       expect(requests.slice(requestStart).filter(url => url.startsWith('/discovery-unrelated/'))).toHaveLength(67)
       const task = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: audit.id, workKind: 'discovery' } })
       expect(readArtifact(task.workResult, 'discovery').data).toMatchObject({ openCheckCount: 80, truncated: true })
+      expect(readArtifact(task.workResult, 'discovery').data).not.toHaveProperty('plannedScope')
+      const discovery = { limitReached: true, sourceIncomplete: false, unfinished: false }
       expect(await prisma.audit.findUniqueOrThrow({ where: { id: audit.id } })).toMatchObject({
-        reviewCoverage: { openCheckCount: 80, partial: true }, failedModules: expect.arrayContaining(['discovery']),
+        reviewCoverage: { openCheckCount: 80, partial: true, discovery }, failedModules: expect.arrayContaining(['discovery']),
       })
       expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: audit.id } })).toMatchObject({ openCheckRequests: 80 })
-      expect((await loadSiteHome(projectId))?.presentation.coverage).toMatchObject({ pagesReached: 1, pagesExpected: 1, complete: false })
+      const home = await loadSiteHome(projectId)
+      expect(home?.presentation.coverage).toMatchObject({ pagesReached: 1, pagesExpected: 1, complete: false, discovery })
+      expect(home?.monitoringHistory.find(entry => entry.id === audit.id)).toMatchObject({ completionState: 'PARTIAL', result: 'FLAG', discovery })
       expect(await prisma.auditVerificationReceipt.findFirstOrThrow({ where: { auditId: audit.id, targetKey: FLAG_COMPARISON_TARGET } }))
         .toMatchObject({ detail: { siteAssessment: { assessment: { result: 'FLAG', completeness: 'PARTIAL',
           gaps: expect.arrayContaining([{ area: 'site', reason: 'pages' }]) } } } })
@@ -3195,7 +3199,8 @@ run('migrated progressive execution', () => {
         expect(requests.slice(requestStart).filter(path => /^\/discovery-probe\//.test(path))).toHaveLength(5)
         const settled = await prisma.audit.findUniqueOrThrow({ where: { id: source.id } })
         expect(settled.failedModules).not.toContain('security')
-        expect(settled.reviewCoverage).toMatchObject({ openCheckCount: 5, partial: true })
+        expect(settled.reviewCoverage).toMatchObject({ openCheckCount: 5, partial: true,
+          discovery: { limitReached: false, sourceIncomplete: false, unfinished: true } })
         expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: source.id } })).toMatchObject({ openCheckRequests: 5 })
         return
       }
@@ -3260,7 +3265,8 @@ run('migrated progressive execution', () => {
         const tasks = await prisma.auditExecutionTask.findMany({ where: { auditId: audit.id, workKind: { not: null } } })
         expect(tasks.filter(task => task.workKind === 'discovery')).toMatchObject([{ workState: 'COMPLETED' }])
         const count = readArtifact(tasks.find(task => task.workKind === 'discovery')!.workResult, 'discovery').data.openCheckCount
-        expect(audit.reviewCoverage).toMatchObject({ openCheckCount: count })
+        expect(audit.reviewCoverage).toMatchObject({ openCheckCount: count,
+          discovery: { limitReached: categoryLinkNoise, sourceIncomplete: false, unfinished: false } })
         expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: audit.id } })).toMatchObject({ openCheckRequests: count })
         expect(tasks.every(task => !task.pageUrl || [pageUrl, peer].includes(task.pageUrl))).toBe(true)
         expect((await prisma.auditPage.findMany({ where: { auditId: audit.id }, orderBy: { position: 'asc' } })).map(page => page.url)).toEqual([pageUrl, peer])

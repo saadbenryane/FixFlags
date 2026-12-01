@@ -91,6 +91,22 @@ FROM measured
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3;
 
+-- Null means the execution carries no proof of that discovery condition.
+WITH watch_executions AS (
+  SELECT DISTINCT a.id, a."reviewCoverage"->'discovery' AS discovery
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+    AND a.status = 'COMPLETED' AND a."executionSpec"->>'scope' = 'SITE'
+)
+SELECT discovery->>'limitReached' AS discovery_limit_reached,
+       discovery->>'sourceIncomplete' AS discovery_source_incomplete,
+       discovery->>'unfinished' AS discovery_unfinished,
+       count(*) AS executions
+FROM watch_executions
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;
+
 -- A blocked task may have a definitive scope limitation. Exhausted work lost
 -- its opportunity to finish. Preserve both recorded dispositions.
 SELECT t."workState", t."workKind", t."workErrorCode", count(DISTINCT t.id) AS tasks

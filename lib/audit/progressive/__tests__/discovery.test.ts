@@ -21,6 +21,7 @@ describe('bounded public-link discovery', () => {
       sources: [{ url: root, navigation: inventory([...added, important]) }] })
     expect(plan.members.filter(member => member.kind === 'destination')).toContainEqual({ kind: 'destination', url: important, sources: [root] })
     const checked = discoveryObservations(plan.members, [response(important, 404), response(added[0])], execution)[0]
+    expect(plan).toMatchObject({ limitReached: true, sourceIncomplete: false, truncated: true })
     expect(checked.flags[0].evidenceTargets).toMatchObject([{ context: publicLinkContext(root, important) }])
     expect(checked.complete).toBe(false)
   })
@@ -48,6 +49,7 @@ describe('bounded public-link discovery', () => {
     const outside = planDiscoveryObservations({ origin: root, ceiling: 1, urls: [fresh],
       sources: [{ url: root, navigation: inventory([original, fresh]) }], retainedContexts: new Set([publicLinkContext(root, original)]) })
     expect(outside.members.filter(member => member.kind === 'destination').map(member => member.url)).toEqual([fresh])
+    expect(outside).toMatchObject({ limitReached: false, sourceIncomplete: false, truncated: true })
   })
   it('can commit a bounded observation before the remaining destinations complete', () => {
     const discovery = lifecycleHandlers.find(handler => handler.kind === 'discovery')!
@@ -145,7 +147,7 @@ describe('bounded public-link discovery', () => {
     }
     expect(all.flatMap(item => item.assertions)).toHaveLength(13)
     expect(all.flatMap(item => item.flags)).toHaveLength(2)
-    expect(plan.truncated).toBe(false)
+    expect(plan).toMatchObject({ limitReached: false, sourceIncomplete: false, truncated: false })
   })
   it('keeps omitted destinations and incomplete inventories unknown while allowing exact independently observed repair', () => {
     const urls = [root + 'first', root + 'omitted']
@@ -154,7 +156,7 @@ describe('bounded public-link discovery', () => {
     expect(before).toMatchObject({ complete: false, assertions: [
       { complete: false, passed: false }, { complete: true, passed: false },
     ] })
-    expect(plan.truncated).toBe(true)
+    expect(plan).toMatchObject({ limitReached: true, sourceIncomplete: true, truncated: true })
     const repaired = discoveryObservations(plan.members, [response(urls[0])], execution)[0]
     expect(repaired.complete).toBe(false)
     expect(scopedAssertionForTarget({ receipt: repaired.receipt, checkId: 'broken-internal-links', flag: before.flags[0] })?.assertion)
@@ -165,6 +167,7 @@ describe('bounded public-link discovery', () => {
       { url: root, navigation: null }, { url: peer, navigation: inventory([]) },
     ] })
     const observed = discoveryObservations(plan.members, [], execution)
+    expect(plan).toMatchObject({ limitReached: false, sourceIncomplete: true, truncated: true })
     expect(observed[0]).toMatchObject({ complete: false, assertions: [{ passed: false, complete: false }] })
     expect(observed[1]).toMatchObject({ complete: true, assertions: [], flags: [] })
   })

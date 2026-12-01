@@ -24,6 +24,7 @@ export type MonitoringTimelineEvent = {
   flags?: readonly { id: string; title: string; href?: string; onOpen?: (trigger: HTMLElement) => void; copyAction?: ReactNode }[]
   dateTime?: string
   detail?: string
+  coverageNote?: string
   evidenceHref?: string
   evidenceLabel?: string
   onOpenEvidence?: (trigger: HTMLElement) => void
@@ -87,6 +88,7 @@ export function SiteMonitoringHistory({ points, events, emptyMessage, variant = 
           event.onOpenEvidence(click.currentTarget)
         }}>{event.evidenceLabel}</Link> : null}
         {event.detail ? <p className={styles.count}>{event.detail}</p> : null}
+        {event.coverageNote ? <p className={styles.count}>{event.coverageNote}</p> : null}
         {event.resultLabel ? <p className={styles.count}>{event.resultLabel}</p> : null}
         {event.flagCount !== undefined && (event.state !== 'unknown' || event.flagCount > 0) ? <span className={styles.count}>{C.flags(event.flagCount)}</span> : null}
         {event.flags?.length ? <ul className={styles.flags}>{event.flags.map(flag => <li key={flag.id}>

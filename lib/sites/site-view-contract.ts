@@ -8,6 +8,7 @@ import { watchIntervalSchema } from './watch-schedule'
 import type { BoardCardFlagChip } from './board-card'
 import { sitePresentationSchema, siteCardAreaSchema as area, cardHealthSchema as health } from './presentation-contract'
 import { observedJourneyFocusSchema, observedSiteNameSchema, siteJourneyFocusSchema } from './settings-contract'
+import { reviewDiscoveryCoverageSchema } from '@/lib/audit/review-coverage'
 
 const text = z.string(), nullableText = text.nullable(), count = z.number().int().nonnegative()
 const time = z.string().datetime({ offset: true }), nullableTime = time.nullable()
@@ -40,7 +41,7 @@ const historyEntry = z.object({ id: text, checkedAt: time, evidenceAt: nullableT
 
     scope: z.enum(['SITE', 'CATEGORY', 'OUTCOMES', 'DIAGNOSTIC', 'UNKNOWN']), targetLabel: nullableText,
     trigger: z.enum(['MANUAL', 'SCHEDULED', 'OTHER', 'UNKNOWN']), afterFix: z.boolean(),
-    result: z.enum(['CLEAR', 'FLAG', 'COULD_NOT_VERIFY']).nullable() })
+    result: z.enum(['CLEAR', 'FLAG', 'COULD_NOT_VERIFY']).nullable(), discovery: reviewDiscoveryCoverageSchema.optional() })
 
 
 /** Full client projection contract. A malformed refresh cannot replace recorded evidence. */

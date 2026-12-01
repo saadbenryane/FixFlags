@@ -964,10 +964,12 @@ describe('SiteBoard chrome', () => {
       { url: 'https://example.com/', title: 'Home', status: 'COMPLETED', checkedAt: '2026-10-12T12:00:00Z', capture: { url: '/api/screenshots/audit-1/desktop?page=home', viewport: '1280 × 720', recordedAt: '2026-10-12T12:00:00Z' } },
       { url: 'https://example.com/contact', title: 'Contact', status: 'PARTIAL', checkedAt: '2026-10-12T12:00:00Z' },
     ] })
+    initial.presentation.coverage.discovery = { limitReached: true, sourceIncomplete: null, unfinished: false }
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={initial} /></MeProvider>)
     const summary = screen.getByRole('group', { name: 'Website status summary' })
     fireEvent.click(within(summary).getByRole('button', { name: '2 Pages' }))
     const pages = screen.getByRole('region', { name: 'Pages' })
+    expect(within(pages).getByText('This check reached its page or link limit.')).toBeVisible()
     expect(within(pages).getByText('/contact')).toBeVisible()
     expect(within(pages).getByRole('heading', { name: 'Page checks incomplete' })).toBeVisible()
     expect(within(pages).getByText('Homepage')).not.toBeVisible()
@@ -1053,6 +1055,7 @@ describe('SiteBoard chrome', () => {
           status: 'COMPLETED', completionState: 'COMPLETED', scope: 'SITE', trigger: 'SCHEDULED', result: 'CLEAR' },
         { id: 'partial', checkedAt: '2026-10-11T09:00:00.000Z', flagCount: 1, executionState: 'COMPLETED',
           status: 'COMPLETED', completionState: 'PARTIAL', scope: 'SITE', trigger: 'SCHEDULED', result: 'FLAG',
+          discovery: { limitReached: false, sourceIncomplete: true, unfinished: true },
           flags: [{ id: 'flag-1', title: 'Pricing page is unavailable' }] },
       ],
       flags: [openFlag()],
@@ -1061,6 +1064,7 @@ describe('SiteBoard chrome', () => {
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} viewMode="timeline" /></MeProvider>)
     const event = screen.getByText('Check incomplete').closest('li')!
     expect(within(event).getByText('Scheduled check, Website check')).toBeVisible()
+    expect(within(event).getByText('We couldn’t read all the links on some pages. Link discovery didn’t finish.')).toBeVisible()
     expect(within(event).getByRole('link', { name: 'Pricing page is unavailable' })).toHaveAttribute('href', '/sites/p_example/flags/flag-1?view=timeline')
     expect(within(event).queryByText('Check completed')).not.toBeInTheDocument()
     expect(within(event).queryByText('0 Flags')).not.toBeInTheDocument()

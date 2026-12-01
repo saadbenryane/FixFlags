@@ -95,12 +95,19 @@ export function planDiscoveryObservations(input: {
   const candidates = planOpenCheckDestinations([...retained, ...input.urls], { origin: input.origin, ceiling: Infinity }).urls
   const destinations: DiscoveryMember[] = []
   let freshRequests = 0
+  let limitReached = false
   for (const url of candidates) {
-    const pages = declaringPages.get(url)?.filter(source => source.selected.size < MAX_DESTINATIONS_PER_SOURCE)
-    if (!pages?.length) continue
+    const declaring = declaringPages.get(url)
+    if (!declaring) continue
+    const pages = declaring.filter(source => source.selected.size < MAX_DESTINATIONS_PER_SOURCE)
+    if (pages.length < declaring.length) limitReached = true
+    if (!pages.length) continue
     const extendedBody = retained.has(url)
     const reused = input.previousResponses?.get(responseKey(url, extendedBody))
-    if (!reused && freshRequests >= input.ceiling) continue
+    if (!reused && freshRequests >= input.ceiling) {
+      limitReached = true
+      continue
+    }
     if (!reused) freshRequests++
     for (const page of pages) page.selected.add(url)
     destinations.push({ kind: 'destination', url, sources: pages.map(source => source.pageUrl),
@@ -109,8 +116,9 @@ export function planDiscoveryObservations(input: {
   const members: DiscoveryMember[] = [{ kind: 'inventory', sources: sources.map(({ pageUrl, urls, selected, complete, missing }) => ({
     pageUrl, complete, missing, urls: urls.filter(url => !selected.has(url)).slice(0, MAX_DESTINATIONS_PER_SOURCE - selected.size),
   })) }, ...destinations]
-  return { members, truncated: input.sources.some(source => source.navigation?.complete !== true) ||
-    sources.some(source => !source.complete || source.selected.size < source.urls.length) }
+  const sourceIncomplete = input.sources.some(source => source.navigation?.complete !== true)
+  const truncated = sourceIncomplete || sources.some(source => source.selected.size < source.urls.length)
+  return { members, limitReached, sourceIncomplete, truncated }
 }
 
 /** Reuse historical responsibility without transferring whole Flags or keeping

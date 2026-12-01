@@ -8,6 +8,7 @@ import type { resolveLatestAudit } from './application/site-execution'
 import type { CoverageFact } from './coverage'
 import type { SiteCapture } from './captures'
 import type { PageCoverage } from './page-coverage'
+import { parseReviewCoverage } from '@/lib/audit/review-coverage'
 
 type Audit = Awaited<ReturnType<typeof resolveLatestAudit>>
 export function projectHomePresentation(input: {
@@ -28,6 +29,7 @@ export function projectHomePresentation(input: {
   const watching = watchIsCovered(watchState)
   const completedAt = (isAuditFinished(audit?.status) ? audit : prior)?.completedAt?.toISOString() ?? null
   const { pagesReached, pagesExpected } = pageCoverage
+  const discovery = audit?.status === 'COMPLETED' ? parseReviewCoverage(audit.reviewCoverage)?.discovery : undefined
   const evidenceFacts = coverage.filter((fact) => fact.evidenced)
   const stale = health.assessment.gaps.some(gap => gap.reason === 'stale')
   const result = resultPresentation({
@@ -70,6 +72,7 @@ export function projectHomePresentation(input: {
       pagesExpected,
       label: pageCoverageLabel(pagesReached, pagesExpected),
       complete: pageCoverage.complete,
+      ...(discovery ? { discovery } : {}),
     },
     freshness: {
       checkedAt: completedAt,

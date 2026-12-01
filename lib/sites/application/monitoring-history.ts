@@ -15,9 +15,10 @@ import { analysisDidNotFinish } from '../analysis-completion'
 import { readSiteEvidence } from './site-evidence-read'
 import { recordedOutcomes } from './recorded-outcomes'
 import { customerFindingLabel } from '../finding-label'
+import { parseReviewCoverage } from '@/lib/audit/review-coverage'
 
 const historySelect = {
-  id: true, ...flagComparisonAuditScopeSelect, status: true, failureCode: true, failureStage: true, failedModules: true, reportCompleteness: true, evidenceCoverage: true, pages: { select: { url: true, status: true } }, completedAt: true, updatedAt: true, executionSpec: true, recheckTrigger: true,
+  id: true, ...flagComparisonAuditScopeSelect, status: true, failureCode: true, failureStage: true, failedModules: true, reportCompleteness: true, evidenceCoverage: true, reviewCoverage: true, pages: { select: { url: true, status: true } }, completedAt: true, updatedAt: true, executionSpec: true, recheckTrigger: true,
   runRequests: { orderBy: { requestedAt: 'desc' }, take: 1, select: {
     projectId: true, source: true, executionSpec: true, verificationTarget: true,
     selections: { select: { outcomeId: true, outcome: { select: { projectId: true, name: true } } } },
@@ -144,6 +145,7 @@ export function projectHistory(audit: HistoryAudit, legacyIds: string[], proofFl
   // A declaration of Clear cannot certify missing coverage in the recorded
   // scope. Confirmed Flags remain useful even when other checks are incomplete.
   if (metadata.result === 'CLEAR' && completionState !== 'COMPLETED') metadata.result = 'COULD_NOT_VERIFY'
+  const discovery = audit.status === 'COMPLETED' ? parseReviewCoverage(audit.reviewCoverage)?.discovery : undefined
   return {
     executionState: audit.status === 'FAILED' ? 'FAILED' : executionIncomplete ? 'PARTIAL' : 'COMPLETED',
     completionState,
@@ -151,6 +153,7 @@ export function projectHistory(audit: HistoryAudit, legacyIds: string[], proofFl
     evidenceAt: audit.status === 'COMPLETED' ? audit.completedAt?.toISOString() ?? null : null,
     status: audit.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED', flagCount,
     flags: linkedFlags,
+    ...(discovery ? { discovery } : {}),
     ...metadata,
   }
 }

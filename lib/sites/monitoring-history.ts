@@ -1,5 +1,6 @@
 import { CARD_CATALOG } from './card-areas'
 import { readExecutionSpec } from './domain/execution-spec'
+import type { ReviewDiscoveryCoverage } from '@/lib/audit/review-coverage'
 
 /** A trend needs at least two comparable observations. Missing checks stay gaps. */
 export function hasFlagTrend(points: ReadonlyArray<{ flagCount: number | null }>): boolean {
@@ -20,6 +21,7 @@ export type MonitoringHistoryEntry = {
   trigger?: 'MANUAL' | 'SCHEDULED' | 'OTHER' | 'UNKNOWN'
   afterFix?: boolean
   result?: 'CLEAR' | 'FLAG' | 'COULD_NOT_VERIFY' | null
+  discovery?: ReviewDiscoveryCoverage
 }
 
 type HistoryRun = {

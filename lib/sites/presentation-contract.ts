@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { reviewDiscoveryCoverageSchema } from '@/lib/audit/review-coverage'
 import { SITE_CARD_AREAS } from './card-areas'
 import type { SitePresentation } from './presentation'
 
@@ -13,7 +14,7 @@ export const sitePresentationSchema: z.ZodType<SitePresentation> = z.object({
     preview: z.object({ url: text, pageUrl: text, viewport: text, recordedAt: nullableTime }).nullable() }),
   result: z.object({ state: z.enum(['checking', 'flags', 'clear', 'could_not_verify', 'stale', 'failed']), label: text, source: z.literal('uptime').optional() }),
   monitoring: z.object({ state: z.enum(['not_monitored', 'weekly', 'daily', 'hourly', 'custom', 'paused', 'delayed', 'quota_blocked']), label: text }),
-  coverage: z.object({ pagesReached: count, pagesExpected: count, label: text, complete: z.boolean() }),
+  coverage: z.object({ pagesReached: count, pagesExpected: count, label: text, complete: z.boolean(), discovery: reviewDiscoveryCoverageSchema.optional() }),
   freshness: z.object({ checkedAt: nullableTime, stale: z.boolean(), label: text }),
   flags: z.object({ count, label: text, fixFirstCount: count }),
   run: z.object({ state: z.enum(['idle', 'queued', 'running', 'partial', 'failed', 'interrupted']), label: text,

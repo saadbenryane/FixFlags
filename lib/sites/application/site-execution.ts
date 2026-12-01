@@ -46,6 +46,7 @@ export const siteEvidenceAuditSelect = {
   failureCode: true,
   failureStage: true,
   evidenceCoverage: true,
+  reviewCoverage: true,
   verifierExecutions: siteCoverageExecutionSelect,
   url: true,
 } satisfies Prisma.AuditSelect

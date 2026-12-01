@@ -20,6 +20,7 @@ import { journeyRunSchema, selectJourneyRuns } from '../journey/review-scope'
 import { parseProductContract } from '../product-contract'
 import { detectPagePurpose } from '../page-purpose'
 import { asReviewDepth, planReviewTargets, openCheckCeilingForDepth, buildReviewCoverage, INTERNAL_REVIEW_PAGE_CEILING } from '../review-depth'
+import { discoveryScopeSchema } from '../review-coverage'
 import { openCheckDestinations } from '../open-check'
 import { navigationDestinationKey } from '../url-identity'
 import { capturedPageLinks, publicLinkUrls, resolvedPageLinks } from '../checks/public-links'
@@ -74,6 +75,8 @@ const discoverySchema = discoveryCoverageSchema.extend({ flags: z.array(flagSche
   pages: z.array(z.string().url()).max(24),
   responses: discoveryResponsesSchema.optional(), responseCollectedAt: z.string().datetime().optional(),
   receipts: z.array(checkReceiptSchema).max(24).optional(), observationProgress: observationProgressSchema.optional() }).strict()
+const discoveryCandidateSchema = discoverySchema.extend({ plannedScope: discoveryScopeSchema.optional() })
+const DISCOVERY_SCOPE_TARGET = 'intent:discovery-scope'
 const bindingSchema = z.object({ executed: z.boolean(), outcomeId: z.string(), bindingKey: z.string() }).strict()
 const journeySchema = z.object({ findingCount: z.number().int().nonnegative(), assessments: z.array(journeyAssessmentSchema).max(6).optional(), flags: z.array(flagSchema).max(500).optional(), overlayReceipts: z.array(checkReceiptSchema).max(100).optional(), pageReceipts: z.array(checkReceiptSchema).max(100).optional(), observationProgress: observationProgressSchema.optional() }).strict()
 const judgeSchema = z.object({ triage: z.object({ output: triageOutputSchema, usage: llmUsageSchema, assessment: triageAssessmentSchema.optional() }).strict().optional(),
@@ -154,21 +157,35 @@ async function recordedModuleGaps(auditId: string, db: Pick<Prisma.TransactionCl
 /** Each task's current artifact is cumulative, including a committed checkpoint
  * before exhaustion. Reading earlier batch receipts would count the work twice. */
 async function recordedDiscoveryCoverage(auditId: string, expected: number) {
-  if (!expected) return { openCheckCount: 0, partial: false }
-  const rows = await prisma.$queryRaw<Array<{ workState: string; coverage: unknown }>>`
-    SELECT "workState", CASE WHEN "workResult"->>'kind' = 'discovery' AND "workResult"->>'version' = '1' THEN
-      jsonb_build_object('openCheckCount', "workResult"#>'{data,openCheckCount}', 'truncated', "workResult"#>'{data,truncated}')
-      ELSE NULL END AS coverage
-    FROM "audit_execution_tasks"
-    WHERE "auditId" = ${auditId} AND "workKind" = 'discovery' AND status <> 'NOT_APPLICABLE'
+  if (!expected) return { openCheckCount: 0, partial: false, discovery: undefined }
+  const rows = await prisma.$queryRaw<Array<{ workState: string; coverage: unknown; plannedScope: unknown }>>`
+    SELECT t."workState", CASE WHEN t."workResult"->>'kind' = 'discovery' AND t."workResult"->>'version' = '1' THEN
+      jsonb_build_object('openCheckCount', t."workResult"#>'{data,openCheckCount}', 'truncated', t."workResult"#>'{data,truncated}')
+      ELSE NULL END AS coverage, scope.detail->'coverage' AS "plannedScope"
+    FROM "audit_execution_tasks" t LEFT JOIN "audit_verifier_executions" scope
+      ON scope."auditId" = t."auditId" AND scope."taskId" = t.id AND scope."scopeKey" = t.id
+      AND scope."targetKey" = ${DISCOVERY_SCOPE_TARGET} AND scope.status = 'COMPLETED' AND scope.detail->'version' = '1'::jsonb
+    WHERE t."auditId" = ${auditId} AND t."workKind" = 'discovery' AND t.status <> 'NOT_APPLICABLE'
     LIMIT ${expected + 1}`
-  let openCheckCount = 0, partial = rows.length !== expected
+  let openCheckCount = 0, unfinished = rows.length !== expected, truncated = false
+  const scopes = []
   for (const row of rows) {
     const parsed = discoveryCoverageSchema.safeParse(row.coverage)
     if (parsed.success) openCheckCount += parsed.data.openCheckCount
-    if (!parsed.success || parsed.data.truncated || row.workState !== 'COMPLETED') partial = true
+    if (parsed.success && parsed.data.truncated) truncated = true
+    if (!parsed.success || row.workState !== 'COMPLETED') unfinished = true
+    const plannedScope = discoveryScopeSchema.safeParse(row.plannedScope)
+    if (plannedScope.success) scopes.push(plannedScope.data)
   }
-  return { openCheckCount, partial }
+  const allScopesKnown = scopes.length === expected
+  return {
+    openCheckCount, partial: unfinished || truncated,
+    discovery: {
+      limitReached: scopes.some(scope => scope.limitReached) || (allScopesKnown ? false : null),
+      sourceIncomplete: scopes.some(scope => scope.sourceIncomplete) || (allScopesKnown ? false : null),
+      unfinished,
+    },
+  }
 }
 
 /** All scope is recovered from admitted tasks and their committed collectors, never
@@ -363,11 +380,20 @@ export const lifecycleHandlers: TaskHandler[] = [
     },
   },
   { kind: 'discovery', replay: 'read_only', timeoutMs: 45_000, continuation: true,
-    validateResult: artifact => { discoverySchema.parse(artifact.data) },
+    validateResult: artifact => { discoveryCandidateSchema.parse(artifact.data) },
     async commit(context, artifact, tx) {
-      const start = observationBatchStart(context, artifact, DISCOVERY_BATCH_SIZE)
-      const committed = start === null ? artifact : await commitObservation(context, artifact, tx, (context.input.module ?? 'first') + ':batch:' + start)
-      const result = discoverySchema.parse(artifact.data)
+      const result = discoveryCandidateSchema.parse(artifact.data)
+      // Keep the worker checkpoint readable by older deployments. The same
+      // fenced transaction records the plan's compact scope alongside it.
+      const data = { ...artifact.data }
+      delete data.plannedScope
+      const checkpoint = { ...artifact, data }
+      const start = observationBatchStart(context, checkpoint, DISCOVERY_BATCH_SIZE)
+      if (result.plannedScope) await tx.auditVerificationReceipt.create({ data: {
+        auditId: context.audit.id, taskId: context.task.id, targetKey: DISCOVERY_SCOPE_TARGET, scopeKey: context.task.id,
+        status: 'COMPLETED', source: 'EXECUTION', pageUrl: context.input.pageUrl, detail: { version: 1, coverage: result.plannedScope },
+      } })
+      const committed = start === null ? checkpoint : await commitObservation(context, checkpoint, tx, (context.input.module ?? 'first') + ':batch:' + start)
       for (const receipt of result.receipts ?? []) await commitCheckReceipt(context, receipt, tx,
         ':public-links:' + (context.input.module ?? 'first') + (start === null ? '' : ':batch:' + start))
       await commitFindings(context, committed, tx)
@@ -380,6 +406,7 @@ export const lifecycleHandlers: TaskHandler[] = [
       const depth = asReviewDepth(spec.reviewDepth ?? context.audit.reviewDepth)
       const firstPassCanBeReused = spec.scope === 'SITE' && depth === 3 && context.input.module !== 'second'
       let reviewPages = previous?.pages ?? [], truncated = previous?.truncated ?? false
+      let plannedScope: z.infer<typeof discoveryScopeSchema> | undefined
       const batch = await nextObservationBatch(context, 'discovery', discoveryMemberSchema, async () => {
         const pages = await recordedPageEvidence(context.audit.id), primary = pages.find(page => page.primary && page.url === spec.targetUrl)
         const history = context.audit.projectId ? { projectId: context.audit.projectId, environment: spec.environment, excludeAuditId: context.audit.id } : undefined
@@ -390,6 +417,7 @@ export const lifecycleHandlers: TaskHandler[] = [
           const cohort = await planRecordedDiscoveryObservations({ origin: spec.targetUrl, ceiling: openCheckCeilingForDepth(depth), sources,
             urls: sources.flatMap(source => source.navigation ? publicLinkUrls(source.url, source.navigation) : []) }, history)
           reviewPages = spec.category.pages
+          plannedScope = { limitReached: cohort.limitReached, sourceIncomplete: cohort.sourceIncomplete }
           truncated = cohort.truncated
           return cohort.members
         }
@@ -427,6 +455,7 @@ export const lifecycleHandlers: TaskHandler[] = [
         const cohort = await planRecordedDiscoveryObservations({ origin: spec.targetUrl, urls: plan.openCheckUrls,
           ceiling: openCheckCeilingForDepth(depth), sources, previousResponses }, history)
         reviewPages = plan.reviewUrls
+        plannedScope = { limitReached: plan.truncated || cohort.limitReached, sourceIncomplete: cohort.sourceIncomplete || !primary?.navigation }
         truncated = plan.truncated || cohort.truncated || !primary?.navigation
         return cohort.members
       }, DISCOVERY_BATCH_SIZE)
@@ -436,8 +465,8 @@ export const lifecycleHandlers: TaskHandler[] = [
         { origin: spec.targetUrl, ceiling: DISCOVERY_BATCH_SIZE, deadline: context.deadline, extendedBody })
       const execution = checkExecution(context, 'seo', 'http')
       const observations = discoveryObservations(batch.members, opened.results, execution)
-      return observationArtifact('discovery', discoverySchema.parse({ pages: reviewPages,
-        openCheckCount: (previous?.openCheckCount ?? 0) + opened.results.length, truncated,
+      return observationArtifact('discovery', discoveryCandidateSchema.parse({ pages: reviewPages,
+        openCheckCount: (previous?.openCheckCount ?? 0) + opened.results.length, truncated, plannedScope,
         ...(firstPassCanBeReused ? { responses: discoveryResponses(opened.results, extendedBody), responseCollectedAt: execution.collectedAt } : {}),
         flags: observations.flatMap(result => result.flags), receipts: observations.map(result => result.receipt) }), batch.progress)
     },
@@ -635,7 +664,7 @@ export const lifecycleHandlers: TaskHandler[] = [
             status: 'COMPLETED', progress: 100, verdict: null,
             reportCompleteness: failed.length ? 'PARTIAL' : 'FULL', failedModules: [...new Set(failed)],
             ...(discoveryTasks ? { reviewCoverage: buildReviewCoverage({ reviewedPageCount: pages.length,
-              openCheckCount: discovery.openCheckCount, partial: failed.length > 0 }) } : {}),
+              openCheckCount: discovery.openCheckCount, partial: failed.length > 0, discovery: discovery.discovery }) } : {}),
             evidenceCoverage: { version: 1, scope: 'CATEGORY', area: spec.category!.area,
               metadata: pages.length === spec.category!.pages.length && pages.every(page => Boolean(page.metadata)),
               desktopPageSpeed: pages.length > 0 && pages.every(page => currentPageSpeedLab(page, 'desktop') !== null),
@@ -654,7 +683,8 @@ export const lifecycleHandlers: TaskHandler[] = [
         ctx.usage.models.push(page.triage.usage.model)
       }
       await executionWrite(tx => tx.audit.update({ where: { id: latest.id }, data: { status: 'FINALIZING',
-        reviewCoverage: buildReviewCoverage({ reviewedPageCount: pages.length, openCheckCount: discovery.openCheckCount, partial: failed.length > 0 }),
+        reviewCoverage: buildReviewCoverage({ reviewedPageCount: pages.length, openCheckCount: discovery.openCheckCount,
+          partial: failed.length > 0, discovery: discovery.discovery }),
         failedModules: failed } }))
       const recordedFlags = await recordedTaskFindings(latest.id, prisma, latest.executionSpec)
       await persistDeterministicFlags(latest.id, recordedFlags, productScoresFromFlags(pages, recordedFlags),

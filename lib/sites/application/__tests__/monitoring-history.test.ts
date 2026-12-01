@@ -47,7 +47,7 @@ describe('scope completion in monitoring history', () => {
     const board = projectSiteBoard(parsed, view.site.siteId, true, false, null)
     expect(runPresentation({ ...audit, auditId: audit.id, auditStatus: audit.status, startedAt: audit.completedAt }).state).toBe('idle')
     expect(history).toMatchObject({ executionState: 'COMPLETED', completionState: 'PARTIAL', result: null })
-    expect(board.timelineEvents[0]).toMatchObject({ title: BOARD_PREVIEW_COPY.complete, state: 'unknown' })
+    expect(board.timelineEvents[0]).toMatchObject({ title: BOARD_PREVIEW_COPY.incomplete, state: 'unknown', coverageNote: '' })
     expect(board.monitoringPoints[0].flagCount).toBeNull()
   })
 
@@ -150,7 +150,7 @@ describe('scope completion in monitoring history', () => {
     const view = siteViewFixture(); view.monitoringHistory = [history]
     const parsed = readSiteHomeView(JSON.parse(JSON.stringify(view)), view.site.siteId)
     expect(projectSiteBoard(parsed, view.site.siteId, true, false, null).timelineEvents[0])
-      .toMatchObject({ title: BOARD_PREVIEW_COPY.complete, state: 'unknown', resultLabel: BOARD_PREVIEW_COPY.history.uncertain })
+      .toMatchObject({ title: BOARD_PREVIEW_COPY.incomplete, state: 'unknown', resultLabel: BOARD_PREVIEW_COPY.history.uncertain })
   })
 
   it('preserves a confirmed Flag when other selected evidence remains incomplete', () => {

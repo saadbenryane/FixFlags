@@ -8,7 +8,6 @@ import {
   isEligiblePublicDestination,
 } from '@/lib/audit/url-identity'
 import { DEFAULT_OPEN_CHECK_CEILING } from '@/lib/audit/open-check'
-import type { ReviewCoverage } from './review-coverage'
 
 export type ReviewDepth = 1 | 2 | 3
 
@@ -200,17 +199,4 @@ export function planReviewTargets(input: {
   }
 }
 
-export { parseReviewCoverage, type ReviewCoverage } from './review-coverage'
-
-export function buildReviewCoverage(input: {
-  reviewedPageCount: number
-  openCheckCount: number
-  partial: boolean
-}): ReviewCoverage {
-  return {
-    reviewedPageCount: input.reviewedPageCount,
-    linkedPageCount: Math.max(0, input.reviewedPageCount - 1),
-    openCheckCount: input.openCheckCount,
-    partial: input.partial,
-  }
-}
+export { buildReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage'

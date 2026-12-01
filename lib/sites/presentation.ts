@@ -6,6 +6,7 @@ import { UPTIME_COPY } from '@/lib/marketing/copy/uptime'
 import type { uptimeAssessment } from '@/lib/uptime/status'
 import type { WatchBoardState } from '@/lib/sites/watch-state'
 import { analysisDidNotFinish } from './analysis-completion'
+import type { ReviewDiscoveryCoverage } from '@/lib/audit/review-coverage'
 
 export type SiteResultState =
   | 'checking'
@@ -110,6 +111,7 @@ export type SitePresentation = {
     pagesExpected: number
     label: string
     complete: boolean
+    discovery?: ReviewDiscoveryCoverage
   }
   freshness: {
     checkedAt: string | null

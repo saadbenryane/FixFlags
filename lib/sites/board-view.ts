@@ -5,7 +5,7 @@ import { formatEvidenceTimestamp } from '@/lib/time/format'
 import { outcomeFreshnessDisclosure } from './outcome-state'
 import { BOARD_PREVIEW_COPY as B } from '@/lib/marketing/copy/board-preview'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
-import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
+import { discoveryCoverageNote, SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { UPTIME_COPY as U, uptimeFailureDetail } from '@/lib/marketing/copy/uptime'
 import type { ToolItem, BoardSummaryItem } from './board-types'
 
@@ -89,6 +89,7 @@ export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: 
         item.scope === 'CATEGORY' ? null : item.targetLabel, coverageDetail].filter(Boolean).join(', '),
       time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
       dateTime: item.checkedAt,
+      coverageNote: discoveryCoverageNote(item.discovery),
       flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${siteId}/flags/${flag.id}` })),
     }
   })

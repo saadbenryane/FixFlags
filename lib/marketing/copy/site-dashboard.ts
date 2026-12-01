@@ -1,3 +1,5 @@
+import type { ReviewDiscoveryCoverage } from '@/lib/audit/review-coverage'
+
 export const SITE_DASHBOARD_COPY = {
   openInCursor: 'Open in Cursor',
   openInCursorNote: 'Cursor shows the instructions and waits for you to send them.',
@@ -65,6 +67,9 @@ export const SITE_DASHBOARD_COPY = {
   pagesBody: 'See the problems on each page. Choose a page to explore its Flags.',
   noPages: 'Pages will appear here as the check runs.',
   noPagesRecorded: 'No page results are recorded yet. Select Check again to record this website’s pages.',
+  discoveryLimitReached: 'This check reached its page or link limit.',
+  discoverySourceIncomplete: 'We couldn’t read all the links on some pages.',
+  discoveryUnfinished: 'Link discovery didn’t finish.',
   allPages: 'All pages',
   noFlags: 'No Flags found in the checks that ran.',
   pageFlags: (count: number) => `${count} ${count === 1 ? 'Flag' : 'Flags'}`,
@@ -131,3 +136,12 @@ export const SITE_DASHBOARD_COPY = {
     'Reference links may require the owner’s authenticated session. The recorded tasks are included inline. Never put credentials in URLs or bypass access controls.',
   ],
 } as const
+
+export function discoveryCoverageNote(coverage?: ReviewDiscoveryCoverage): string {
+  const copy = SITE_DASHBOARD_COPY
+  const notes: string[] = []
+  if (coverage?.limitReached) notes.push(copy.discoveryLimitReached)
+  if (coverage?.sourceIncomplete) notes.push(copy.discoverySourceIncomplete)
+  if (coverage?.unfinished) notes.push(copy.discoveryUnfinished)
+  return notes.join(' ')
+}
