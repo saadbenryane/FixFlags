@@ -16,7 +16,7 @@ Keep both private files outside version control. They contain identifiers, not r
 
 Before applying, measure free storage in the actual database container, inspect WAL usage and `max_wal_size`, and reserve room for deletion and checkpoints. Root-report cascades can write substantial WAL even in small report batches. Checkpoint mode defaults to every five reports and refuses a WAL budget above 256 MB. Setting `--checkpoint-every 0` is an explicit operator override, not the production default. A completed checkpoint may need subsequent cycles to retire previously preallocated WAL segments. Never delete WAL files directly.
 
-`npm run validation:session -- --service Validation-Web -- <verification-command>` starts only the requested public-validation services and their referenced validation dependencies, waits for startup, runs the command, and stops the services in reverse order on success, failure, or ordinary interruption. It refuses production dependencies and services already owned by another session. This wrapper does not authorize browser tests; those still require an explicit request. Verify cleanup after an abrupt host or process failure.
+`npm run validation:session -- --service Validation-Web -- <verification-command>` starts the requested public-validation services and their dependencies from their parked deployments. It resolves both Railway variable references and literal private URLs against the validation environment, so the database and Redis start before their consumers. When the command exits or is interrupted, it checks that the deployments it started have stopped, in reverse order. Verify any reported deployment IDs after an abrupt host or process failure. Browser tests still require an explicit request.
 
 ## Runtime budgets
 
