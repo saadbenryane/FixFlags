@@ -81,7 +81,8 @@ export type SiteHomeView = {
       at: string | null
     }
   }
-  checkedPages?: Array<{ url: string; title: string | null; status: string; checkedAt: string; capture?: { url: string; viewport: string; recordedAt: string | null } | null }>
+  checkedPages?: Array<{ url: string; title: string | null; status: string; checkedAt: string; capture?: { url: string; viewport: string; recordedAt: string | null } | null;
+    watchEligible?: true; watch?: { id: string; enabled: boolean } }>
   settings: {
     scheduledOutcomeIds?: string[]
     journeyFocus?: SiteJourneyFocus | null

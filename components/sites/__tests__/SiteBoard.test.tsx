@@ -489,6 +489,38 @@ describe('SiteBoard chrome', () => {
     expect(panel.getByRole('link', { name: 'Edit schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
   })
 
+  it('adds an exact page check from Pages and offers the schedule separately', async () => {
+    const pageUrl = 'https://example.com/checkout?language=fr'
+    const page = { url: pageUrl, title: 'Checkout', status: 'PARTIAL', checkedAt: '2026-11-30T12:00:00Z', watchEligible: true as const }
+    const initial = boardView({ checkedPages: [page] })
+    const watch = { id: 'checkout-check', enabled: true }
+    let current = initial
+    const fetch = vi.fn(async (_url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        current = { ...initial, checkedPages: [{ ...page, watch }], watch: { ...initial.watch,
+          priorityChecks: [{ id: watch.id, name: '/checkout opens' }] } }
+        return Response.json({ ok: true, outcome: watch })
+      }
+      return Response.json(current)
+    })
+    vi.stubGlobal('fetch', fetch)
+    const rendered = render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={initial} viewMode="pages" /></MeProvider>)
+    try {
+      const button = screen.getByRole('button', { name: 'Watch this page (/checkout)' })
+      expect(button).toHaveAccessibleDescription('A page check tells you whether the page opens.')
+      button.focus()
+      fireEvent.click(button)
+      const link = await screen.findByRole('link', { name: 'View page check (/checkout)' })
+      expect(link).toHaveFocus()
+      expect(link).toHaveAttribute('href', '/sites/p_example/outcomes/checkout-check?view=pages')
+      expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
+      expect(fetch).toHaveBeenCalledWith('/api/sites/p_example/outcomes', expect.objectContaining({
+        method: 'POST', body: JSON.stringify({ action: 'watch-recorded-page', auditId: 'audit-1', pageUrl }),
+      }))
+      await waitFor(() => expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1))
+    } finally { rendered.unmount(); vi.unstubAllGlobals() }
+  })
+
   it('keeps incomplete Search visible for a visitor even without usable evidence', async () => {
     render(<MeProvider initialUser={null}><SiteBoard siteId="p_example" initial={boardView({
       actions: siteViewerActions(false),

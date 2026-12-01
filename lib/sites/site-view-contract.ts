@@ -120,6 +120,7 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
       status: z.enum(['NOT_APPLICABLE', 'PENDING', 'SENDING', 'SENT', 'FAILED']).nullable(), attempts: count, leaseUntil: nullableTime.optional(), at: nullableTime }),
   }),
   checkedPages: z.array(z.object({ url: text, title: nullableText, status: text, checkedAt: time,
+    watchEligible: z.literal(true).optional(), watch: z.object({ id: text.min(1), enabled: z.boolean() }).optional(),
     capture: z.object({ url: text.startsWith('/api/screenshots/'), viewport: text, recordedAt: nullableTime }).nullable().optional(),
   })).optional(),
   settings: z.object({ github: z.object({ configured: z.boolean(), status: z.enum(['connected', 'revoked', 'not_connected']), login: nullableText }).optional(), accountChecks: accountViewSchema.optional(), notificationLevel: z.enum(['FLAGS', 'CRITICAL_ONLY', 'OFF']).nullable(), notifyOnRecovery: z.boolean().nullable(),

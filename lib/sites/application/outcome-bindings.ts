@@ -1,5 +1,16 @@
-import { validateBindingForOutcome, type BrowserJourneyConfig } from './binding-config'
+import { availabilityBindingConfigSchema, validateBindingForOutcome, type BrowserJourneyConfig } from './binding-config'
 import type { ConfirmableOutcomeKind } from '@/lib/sites/outcome-kinds'
+
+/** A plain page check can be reused only when this is its sole required observation. */
+export function pageAvailabilityTarget(outcome: { kind: string; environment: string;
+  bindings: ReadonlyArray<{ required: boolean; mechanism: string; config?: unknown }> }): string | undefined {
+  if (outcome.kind !== 'AVAILABILITY' || outcome.environment !== 'production') return
+  const required = outcome.bindings.filter(binding => binding.required)
+  if (required.length !== 1 || required[0].mechanism !== 'HTTP_AVAILABILITY') return
+  const config = availabilityBindingConfigSchema.safeParse(required[0].config)
+  if (config.success && config.data.expectedSelector === 'body' && !config.data.expectedText)
+    return new URL(config.data.startUrl).href
+}
 
 export function buildCheckoutJourneyConfig(startUrl: string, allowLocalhost: boolean): BrowserJourneyConfig {
   return {

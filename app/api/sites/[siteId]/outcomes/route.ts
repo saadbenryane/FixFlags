@@ -5,8 +5,10 @@ import { CONFIRMABLE_OUTCOME_KINDS } from '@/lib/sites/outcome-kinds'
 import { requireSiteAccess } from '@/lib/sites/request-access'
 import { createSiteOutcome, OutcomeFixtureRequiredError } from '@/lib/sites/outcomes'
 import { handleRouteError, apiError } from '@/lib/api/errors'
+import { watchRecordedPage } from '@/lib/sites/application/outcome-commands'
 
 const schema = z.union([
+  z.object({ action: z.literal('watch-recorded-page'), auditId: z.string().min(1).max(128), pageUrl: z.string().url().max(2048) }),
   z.object({ action: z.literal('create'), kind: z.enum(['AVAILABILITY', 'SIGNUP']), targetUrl: z.string().url().max(2048), fixtureId: z.string().min(1).optional() }),
   z.object({ watchPage: z.literal(true) }),
   z.object({
@@ -49,6 +51,13 @@ export async function POST(
     if (access.decision.role !== 'owner') return apiError('Sign in and claim this Site first.', 403)
     const userId = access.decision.site.userId
     if (!userId) return apiError('Sign in and claim this Site first.', 403)
+
+    if ('action' in body.data && body.data.action === 'watch-recorded-page') {
+      const { auditId, pageUrl } = body.data
+      const outcome = await watchRecordedPage({ site: access.decision.site, auditId, pageUrl })
+      if (!outcome) return apiError('Site not found', 404)
+      return NextResponse.json({ ok: true, outcome }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }
 
     const result = await executeSiteCommand(
       'watchPage' in body.data

@@ -39,6 +39,7 @@ export const siteActionSchemas = {
   authorize: z.object({ authorizeUrl: z.string().url().refine(url => new URL(url).protocol === 'https:') }).strict(),
   settings: siteSettingsReceiptSchema,
   outcome: z.object({ ok: z.literal(true), outcome: z.object({ id: z.string().min(1), name: z.string(), kind: z.string().min(1), environment: z.string().min(1) }) }),
+  recordedPageWatch: z.object({ ok: z.literal(true), outcome: z.object({ id: z.string().min(1), enabled: z.boolean() }).strict() }).strict(),
   watch: watchWrite,
   watchOptions: z.object({ intervals: z.array(watchIntervalSchema) }),
   monitoringActivation: z.object({ ok: z.literal(true), interval: watchIntervalSchema,

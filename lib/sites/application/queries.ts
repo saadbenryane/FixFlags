@@ -51,6 +51,8 @@ import { normalizeAuditNavigationUrl } from '@/lib/audit/url'
 import { loadObservedSiteContext } from './observed-site-context'
 import { watchReviewRecovery } from '../watch-state'
 import { scheduledOutcomesWhere } from './scheduled-scope'
+import { analysisEnvironmentWhere } from './analysis-scope'
+import { exactSitePageUrl, WATCHABLE_RECORDED_PAGE_STATUSES } from '../domain/page-availability'
 
 export type { BoardCardView }
 
@@ -127,7 +129,7 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
 
   const [
     { flags, recommendations }, outcomes, pageCount, checkedPages,
-    projectSettings, resolvedFlags, prior, categoryRuns, monitoringHistoryView, publishedFix,
+    projectSettings, resolvedFlags, prior, categoryRuns, monitoringHistoryView, publishedFix, watchPageSource,
   ] = await Promise.all([
     loadSiteFindings(site),
     listSiteOutcomes(site, now),
@@ -149,6 +151,8 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     categoryEvidencePromise,
     monitoringHistoryPromise,
     options.ownerEvidence && site.projectId && !settingsEvidence ? loadPublishedRepairHighlight(site, recentFixWindow) : null,
+    options.ownerEvidence && site.projectId && audit && !settingsEvidence
+      ? prisma.audit.findFirst({ where: { id: audit.id, projectId: site.projectId, ...analysisEnvironmentWhere('production') }, select: { id: true } }) : null,
   ])
   const recentFix = publishedFix && !flags.some(flag => (flag.sourceFlagId ?? flag.id) === publishedFix.flagId ||
     publishedFix.improvementId && flag.improvementId === publishedFix.improvementId) ? publishedFix : null
@@ -187,6 +191,11 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
   const summaryResults = audit ? projectCheckResults(audit.id, audit.verifierExecutions) : []
   const pageCoverage = executionPageCoverage({ auditId: audit?.id, executionSpec: audit?.executionSpec, pages: checkedPages,
     executions: audit?.verifierExecutions, failedModules: audit?.failedModules })
+  const pageWatches = new Map<string, { id: string; enabled: boolean }>()
+  if (watchPageSource) for (const { availabilityPageUrl, id, enabled } of outcomes) {
+    if (availabilityPageUrl && (!pageWatches.has(availabilityPageUrl) || enabled && !pageWatches.get(availabilityPageUrl)?.enabled))
+      pageWatches.set(availabilityPageUrl, { id, enabled })
+  }
   const health = siteCardHealth({
     inFlight,
     finished,
@@ -267,7 +276,11 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
       failureStage: audit?.failureStage, reportCompleteness: audit?.reportCompleteness,
       failedModules: audit?.failedModules, evidenceCoverage: audit?.evidenceCoverage,
       pages: checkedPages, events: [...(audit?.pipelineEvents ?? [])].reverse() }),
-    checkedPages: checkedPages.map((page) => ({ ...page, checkedAt: page.updatedAt.toISOString() })),
+    checkedPages: checkedPages.map(page => {
+      const target = watchPageSource && WATCHABLE_RECORDED_PAGE_STATUSES.some(status => status === page.status)
+        ? exactSitePageUrl(site.url, page.url) : null
+      return { ...page, checkedAt: page.updatedAt.toISOString(), ...(target ? { watchEligible: true as const, watch: pageWatches.get(target) } : {}) }
+    }),
     presentation,
     audit: {
       id: audit?.id ?? null,

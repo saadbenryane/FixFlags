@@ -18,6 +18,7 @@ export function projectSiteHomeForViewer(view: SiteHomeView): SiteHomeView {
   return readSiteHomeView({ ...view,
     recentVerifiedFix: owner && view.readScope !== 'settings' ? view.recentVerifiedFix : undefined,
     watch: { ...view.watch, priorityChecks: owner ? view.watch.priorityChecks : undefined },
+    checkedPages: owner ? view.checkedPages : view.checkedPages?.map(page => ({ ...page, watchEligible: undefined, watch: undefined })),
     settings: { ...view.settings, github: owner ? view.settings.github : undefined,
       scheduledOutcomeIds: owner && view.readScope === 'settings' ? view.settings.scheduledOutcomeIds : undefined,
       journeyFocus: owner && view.readScope === 'settings' ? view.settings.journeyFocus : undefined,

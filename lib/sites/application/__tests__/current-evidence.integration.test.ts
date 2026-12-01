@@ -44,6 +44,9 @@ import { primaryActionAssertions, primaryActionResponseDestinationKey, primaryCo
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { FINDING_LABEL_COPY } from '@/lib/marketing/copy/finding-labels'
+import { setSiteOutcomeEnabled, watchRecordedPage } from '../outcome-commands'
+import { MAX_ADDITIONAL_PAGE_CHECKS } from '../../domain/page-availability'
+import { scheduledOutcomesWhere } from '../scheduled-scope'
 
 function securityObservation(auditId: string, pageUrl: string, collectedAt: Date, taskId = auditId + '-security') {
   return { kind: 'site-module-check', version: 1, module: 'security', pageUrl, applicable: true, passed: true, complete: true,
@@ -108,6 +111,67 @@ run('current Site evidence publication in PostgreSQL', () => {
     expect(overview?.watch.priorityChecks).toEqual(settings?.watch.priorityChecks)
     expect(overview?.settings.scheduledOutcomeIds).toBeUndefined()
     expect(visitor?.watch.priorityChecks).toBeUndefined()
+  })
+
+  it('adds one scheduled check for the exact recorded page and returns the same check on repeat clicks', async () => {
+    const pageUrl = 'https://example.com/checkout?language=fr&step=1'
+    const site = (await loadSiteRecord(projectId))!
+    await prisma.auditPage.create({ data: { auditId, url: pageUrl, normalizedUrl: pageUrl, position: 1, status: 'PARTIAL', role: 'linked' } })
+    const intent = { site, auditId, pageUrl }
+    const [first, repeated] = await Promise.all([watchRecordedPage(intent), watchRecordedPage(intent)])
+    expect(first).toMatchObject({ id: expect.any(String), enabled: true })
+    expect(repeated).toEqual(first)
+    const checks = await prisma.siteOutcome.findMany({ where: scheduledOutcomesWhere(projectId), include: { bindings: true } })
+    expect(checks).toMatchObject([{ id: first!.id, name: '/checkout opens', bindings: [
+      { mechanism: 'HTTP_AVAILABILITY', required: true, config: { startUrl: pageUrl, expectedSelector: 'body' } },
+    ] }])
+    const home = await loadSiteHome(projectId, { ownerEvidence: true })
+    expect(home?.checkedPages?.find(page => page.url === pageUrl)).toMatchObject({ watchEligible: true, watch: first })
+    expect(home?.watch.priorityChecks).toEqual([{ id: first!.id, name: '/checkout opens' }])
+    expect(home?.watch.state).toBe('off')
+    const visitor = await loadSiteHome(projectId)
+    expect(visitor?.checkedPages?.find(page => page.url === pageUrl)?.watch).toBeUndefined()
+    expect(visitor?.checkedPages?.find(page => page.url === pageUrl)?.watchEligible).toBeUndefined()
+    await prisma.siteOutcome.update({ where: { id: first!.id }, data: { enabled: false } })
+    expect(await watchRecordedPage(intent)).toEqual({ id: first!.id, enabled: false })
+    expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(1)
+  })
+
+  it('requires an exact recorded production page on the current owner’s Site', async () => {
+    const site = (await loadSiteRecord(projectId))!
+    const pageUrl = 'https://example.com/'
+    await expect(watchRecordedPage({ site, auditId, pageUrl: pageUrl + 'unrecorded' })).rejects.toMatchObject({ status: 404 })
+    await expect(watchRecordedPage({ site, auditId, pageUrl: 'https://www.example.com/' })).rejects.toMatchObject({ status: 400 })
+    const foreignOwner = await prisma.user.create({ data: { email: `recorded-page-${randomUUID()}@example.test` } })
+    try {
+      const foreign = await prisma.project.create({ data: { userId: foreignOwner.id, name: 'Another Site', url: pageUrl, canonicalHost: 'example.com' } })
+      const other = (await loadSiteRecord(foreign.id))!
+      await expect(watchRecordedPage({ site: other, auditId, pageUrl })).rejects.toMatchObject({ status: 404 })
+    } finally { await prisma.user.delete({ where: { id: foreignOwner.id } }) }
+    expect(await watchRecordedPage({ site: { ...site, userId: 'stale-owner' }, auditId, pageUrl })).toBeNull()
+    const spec = (await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { executionSpec: true } })).executionSpec as Prisma.JsonObject
+    await prisma.audit.update({ where: { id: auditId }, data: { executionSpec: { ...spec, environment: 'staging' } } })
+    await expect(watchRecordedPage({ site, auditId, pageUrl })).rejects.toMatchObject({ status: 404 })
+    const home = await loadSiteHome(projectId, { ownerEvidence: true })
+    expect(home?.checkedPages?.find(page => page.url === pageUrl)?.watchEligible).toBeUndefined()
+    expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(0)
+  })
+
+  it('bounds additional rendered page checks across concurrent saves and re-enables', async () => {
+    const site = (await loadSiteRecord(projectId))!
+    const pageUrls = Array.from({ length: MAX_ADDITIONAL_PAGE_CHECKS + 1 }, (_, index) => site.url + 'offer-' + index)
+    await prisma.auditPage.createMany({ data: pageUrls.map((url, index) => ({ auditId, url,
+      normalizedUrl: url, position: index + 1, status: 'COMPLETED', role: 'linked' })) })
+    const intents = pageUrls.map(pageUrl => ({ site, auditId, pageUrl }))
+    const results = await Promise.allSettled(intents.map(watchRecordedPage))
+    const accepted = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value.id] : [])
+    const refused = results.findIndex(result => result.status === 'rejected')
+    expect(accepted).toHaveLength(MAX_ADDITIONAL_PAGE_CHECKS)
+    expect(results[refused]).toMatchObject({ status: 'rejected', reason: { code: 'PAGE_CHECK_LIMIT_REACHED' } })
+    expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(MAX_ADDITIONAL_PAGE_CHECKS)
+    await setSiteOutcomeEnabled({ site, outcomeId: accepted[0], enabled: false })
+    expect(await watchRecordedPage(intents[refused])).toMatchObject({ enabled: true })
+    await expect(setSiteOutcomeEnabled({ site, outcomeId: accepted[0], enabled: true })).rejects.toMatchObject({ code: 'PAGE_CHECK_LIMIT_REACHED' })
   })
 
   it.each(['bound', 'unbound'] as const)('selects current %s findings before reading historical editor prompts', async kind => {

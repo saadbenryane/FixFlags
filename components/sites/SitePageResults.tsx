@@ -15,6 +15,7 @@ import { RecordedPageLink } from './RecordedPageLink'
 export type PageResult = {
   url: string; label: string; status: string;
   capture?: { src: string; alt: string } | null;
+  pageAction?: ReactNode;
   flags: readonly ({ id: string; title: string; priorityBand?: 'fix_first' | 'other'; priorityScore?: number; copyAction?: ReactNode } & FlagDestination)[];
 }
 
@@ -34,6 +35,7 @@ function PageCard({ page, checking, linkPages }: { page: PageResult; checking: b
         const destination: FlagDestination = flag.href !== undefined ? { href: flag.href, onOpen: flag.onOpen } : flag.onOpen ? { onOpen: flag.onOpen } : { href: page.url }
         return <li key={flag.id}><div className={styles.finding}><SiteFlagSelectionCheckbox flagId={flag.id} title={flag.title} /><SiteFlagTarget {...destination} id={`page-flag-${encodeURIComponent(page.url)}-${flag.id}`} aria-label={C.open(flag.title)}>{content}</SiteFlagTarget></div>{flag.copyAction ? <div className={styles.flagActions}>{flag.copyAction}</div> : null}</li>
       })}</ul> : null}
+      {page.pageAction}
     </div>
   </article>
 }

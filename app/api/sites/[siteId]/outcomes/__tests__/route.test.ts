@@ -5,11 +5,16 @@ import { OUTCOME_CONFIRMATION } from '@/lib/marketing/copy-barrel'
 const mocks = vi.hoisted(() => ({
   requireSiteAccess: vi.fn(),
   executeSiteCommand: vi.fn(),
+  watchRecordedPage: vi.fn(),
 }))
 
 vi.mock('@/lib/sites/request-access', () => ({ requireSiteAccess: mocks.requireSiteAccess }))
 vi.mock('@/lib/sites/application/commands', () => ({ executeSiteCommand: mocks.executeSiteCommand }))
 vi.mock('@/lib/db', () => ({ prisma: {} }))
+vi.mock('@/lib/sites/application/outcome-commands', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/sites/application/outcome-commands')>(),
+  watchRecordedPage: mocks.watchRecordedPage,
+}))
 
 import { POST } from '@/app/api/sites/[siteId]/outcomes/route'
 
@@ -133,5 +138,22 @@ describe('POST /api/sites/[siteId]/outcomes', () => {
     const response = await POST(request({ watchPage: true }), context)
     expect(response.status).toBe(404)
     expect(mocks.executeSiteCommand).not.toHaveBeenCalled()
+  })
+
+  it('admits the exact recorded page under the authenticated Site', async () => {
+    const pageUrl = 'https://example.com/checkout?lang=fr'
+    mocks.watchRecordedPage.mockResolvedValue({ id: 'page-check', enabled: true })
+    const response = await POST(request({ action: 'watch-recorded-page', auditId: 'audit-1', pageUrl, userId: 'different' }), context)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await response.json()).toEqual({ ok: true, outcome: { id: 'page-check', enabled: true } })
+    expect(mocks.watchRecordedPage).toHaveBeenCalledWith({ site: { siteId: 'site-1', projectId: 'project-1', userId: 'owner' }, auditId: 'audit-1', pageUrl })
+  })
+
+  it('refuses a provisional visitor before trying to add a page check', async () => {
+    mocks.requireSiteAccess.mockResolvedValue({ ok: true, decision: { role: 'provisional', site: { siteId: 'site-1' } } })
+    const response = await POST(request({ action: 'watch-recorded-page', auditId: 'audit-1', pageUrl: 'https://example.com/checkout' }), context)
+    expect(response.status).toBe(403)
+    expect(mocks.watchRecordedPage).not.toHaveBeenCalled()
   })
 })

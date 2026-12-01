@@ -261,7 +261,7 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
         })()}
       </section> : null}
 
-      {viewMode === 'pages' ? <SitePages siteId={siteId} view={view} onOpenFlag={openFlag} /> : null}
+      {viewMode === 'pages' ? <SitePages siteId={siteId} view={view} readUnavailable={currentReadUnavailable} refresh={refresh} onOpenFlag={openFlag} /> : null}
       {viewMode === 'timeline' ? <section id="timeline" aria-labelledby="timeline-heading"><h2 id="timeline-heading" className="sr-only">Timeline</h2>
         <SiteMonitoringHistory points={monitoringPoints} events={timelineEvents.map(event => ({ ...event,
           onOpenEvidence: 'evidenceHref' in event && event.evidenceHref === `/sites/${siteId}#category-uptime` ? () => openWorkspace('home', 'category-uptime') : undefined,

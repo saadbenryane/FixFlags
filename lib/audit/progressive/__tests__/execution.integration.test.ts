@@ -66,6 +66,7 @@ import { DESKTOP_CAPTURE_PROFILE } from '@/lib/audit/browser/capture-profile'
 import { runSecurityHeaderChecks } from '@/lib/audit/checks/security-headers'
 import { collectDocument } from '@/lib/audit/search/collect'
 import { requestScheduledSiteRun } from '@/lib/sites/application/scheduled-runs'
+import { watchRecordedPage } from '@/lib/sites/application/outcome-commands'
 import { getFlagDiffSummary } from '@/lib/audit/diff-flags'
 import { loadCompletedTaskOutcome } from '@/lib/audit/task-contracts'
 import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
@@ -7481,19 +7482,28 @@ run('migrated progressive execution', () => {
     } finally { availabilityStatus = 200; transport.mockRestore(); await getAuditTaskQueue('availability').resume() }
   }), 45_000)
 
-  it('keeps two availability responsibilities independent even when their binding keys match', async () => withNativeScenario(async ({ projectId, userId }) => {
+  it('runs a saved recorded page through scheduled availability with independent failure and recovery', async () => withNativeScenario(async ({ projectId, userId }) => {
     const transport = fixtureTransport()
     try {
       await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
       const original = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
-      const other = await prisma.siteOutcome.create({ data: { projectId, slug: 'other-page', name: 'Another public page', kind: 'AVAILABILITY',
-        confirmedAt: new Date(), bindings: { create: { key: 'page-availability-v1', mechanism: 'HTTP_AVAILABILITY', required: true,
-          config: { startUrl: origin + '/independent-page', expectedSelector: 'body' } } } } })
+      const pageUrl = origin + '/independent-page'
+      const startedAt = new Date()
+      // The seed supplies retained inventory only. The worker below produces the first response evidence.
+      const source = await prisma.audit.create({ data: { userId, projectId, url: origin + '/', status: 'COMPLETED', completedAt: startedAt,
+        executionSpec: { version: 1, engine: 'progressive-v1', scope: 'SITE', targetUrl: origin + '/', environment: 'production',
+          checks: {}, outcomes: [], verificationTarget: null },
+        pages: { create: { url: pageUrl, normalizedUrl: pageUrl, role: 'linked', position: 0, status: 'COMPLETED' } },
+      } })
+      const other = (await watchRecordedPage({ site: (await loadSiteRecord(projectId))!, auditId: source.id, pageUrl }))!
+      await prisma.project.update({ where: { id: projectId }, data: { watchBroadRetryAt: new Date(startedAt.getTime() + 3_600_000) } })
       const ids: string[] = []
       for (const [index, rootFails] of [true, false].entries()) {
         availabilityStatus = rootFails ? 503 : 200
         otherAvailabilityStatus = rootFails ? 200 : 503
-        const run = await requestSiteRun({ projectId, userId, outcomeIds: [original.id, other.id], source: 'WATCH', idempotencyKey: 'independent-pages:' + index })
+        const tick = new Date(startedAt.getTime() + index * 60_000)
+        const run = await requestScheduledSiteRun({ projectId, userId, interval: 'weekly', scheduledAt: tick, now: tick })
+        expect(run.outcomeIds).toEqual(expect.arrayContaining([original.id, other.id]))
         ids.push(run.auditId!)
         await vi.waitFor(async () => {
           expect(await prisma.audit.findUnique({ where: { id: run.auditId! } })).toMatchObject({ improvementProjectedAt: expect.any(Date) })
@@ -7503,6 +7513,7 @@ run('migrated progressive execution', () => {
       const second = await prisma.flag.findFirstOrThrow({ where: { auditId: ids[1], checkId: 'outcome-availability-failed' }, include: { improvementOccurrence: true } })
       expect(first).toMatchObject({ status: 'FIXED', resolvedInId: ids[1] })
       expect(second.status).toBe('OPEN')
+      expect(second.pageUrl).toBe(pageUrl)
       expect(first.fingerprint).not.toBe(second.fingerprint)
       expect(first.improvementOccurrence!.improvementId).not.toBe(second.improvementOccurrence!.improvementId)
       expect(await prisma.outcomeAssessment.findMany({ where: { auditId: ids[1] }, select: { outcomeId: true, state: true } })).toEqual(expect.arrayContaining([

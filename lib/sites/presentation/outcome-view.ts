@@ -3,6 +3,7 @@ import type { CurrentBindingRevision } from '@/lib/sites/domain/assessment-compa
 import { UNASSESSED_OUTCOME_SUMMARY, type CustomerOutcomeState } from '@/lib/sites/outcome-state'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { currentOutcomeAssessment } from '../outcome-assessment'
+import { pageAvailabilityTarget } from '../application/outcome-bindings'
 
 export type OutcomeViewSource = {
   id: string
@@ -62,7 +63,7 @@ export function projectOutcomeView(row: OutcomeViewSource, context: {
   bindingRevisions: CurrentBindingRevision[]
   pageUrls: string[]
   now: Date
-}): SiteOutcomeView {
+}): SiteOutcomeView & { availabilityPageUrl?: string } {
   const pageIds = row.pages.map((p) => p.pageId)
   const latest = row.assessments[0] ?? null
   const current = currentOutcomeAssessment({ assessment: latest, bindings: context.bindingRevisions,
@@ -85,6 +86,7 @@ export function projectOutcomeView(row: OutcomeViewSource, context: {
     criticality: row.criticality,
     environment: row.environment,
     enabled: row.enabled,
+    availabilityPageUrl: pageAvailabilityTarget(row),
     staleAfterMinutes: row.staleAfterMinutes,
     expectation: row.expectation,
     bindings: row.bindings.map((binding) => ({

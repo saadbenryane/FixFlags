@@ -2,7 +2,7 @@ import { hasCurrentOutcomeSuccess } from '../domain/outcome-evaluation'
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { projectOutcomeDetail, type SiteOutcomeDetailView } from '@/lib/sites/presentation/outcome-detail-view'
-import { projectOutcomeView, type OutcomeViewSource, type SiteOutcomeView } from '@/lib/sites/presentation/outcome-view'
+import { projectOutcomeView, type OutcomeViewSource } from '@/lib/sites/presentation/outcome-view'
 import type { CurrentBindingRevision } from '@/lib/sites/domain/assessment-comparability'
 import { loadOutcomeBindingRevisions } from './outcome-binding-revisions'
 import { loadOutcomeDetailReferences, loadOutcomeSummaryReferences } from './outcome-references'
@@ -17,7 +17,7 @@ type OutcomeProjectionSource = Omit<OutcomeViewSource, 'pages' | 'projectId'> & 
   pages: Array<{ pageId: string; page: { url: string; projectId: string | null; provisionalSiteId: string | null } }>
 }
 
-export async function toOutcomeView(row: OutcomeProjectionSource, bindingRevisions?: CurrentBindingRevision[], now = new Date()): Promise<SiteOutcomeView> {
+export async function toOutcomeView(row: OutcomeProjectionSource, bindingRevisions?: CurrentBindingRevision[], now = new Date()) {
   const revisions = bindingRevisions ?? (row.assessments[0] ? (await loadOutcomeBindingRevisions([row]))[0] : [])
   // Associations must retain the Outcome's current owner. In particular, an
   // old provisional association cannot borrow a page after that page is claimed.
@@ -26,11 +26,11 @@ export async function toOutcomeView(row: OutcomeProjectionSource, bindingRevisio
   return projectOutcomeView({ ...row, pages }, { bindingRevisions: revisions, pageUrls: pages.map(({ page }) => page.url), now })
 }
 
-export async function listSiteOutcomes(site: SiteRecord, now = new Date()): Promise<SiteOutcomeView[]> {
+export async function listSiteOutcomes(site: SiteRecord, now = new Date()) {
   return readSiteEvidence(site, () => readSiteOutcomes(site, now))
 }
 
-async function readSiteOutcomes(site: SiteRecord, now: Date): Promise<SiteOutcomeView[]> {
+async function readSiteOutcomes(site: SiteRecord, now: Date) {
   const ownerFilter =
     site.kind === 'project'
       ? { projectId: site.projectId! }
@@ -47,7 +47,7 @@ async function readSiteOutcomes(site: SiteRecord, now: Date): Promise<SiteOutcom
       runSelections: { where: { OR: references.map(row => ({ outcomeId: row.id, runRequestId: { in: row.runRequestIds } })) },
         select: { runRequest: { select: outcomeRunRequestSelect } }, orderBy: { runRequest: { requestedAt: 'desc' } } },
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
 
   const revisions = await loadOutcomeBindingRevisions(rows)

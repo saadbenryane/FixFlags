@@ -5,10 +5,14 @@ import { SiteRunRefusal } from './run-refusal'
 import type { SiteOutcomeView } from '@/lib/sites/presentation/outcome-view'
 import type { SiteOutcomeDetailView } from '@/lib/sites/presentation/outcome-detail-view'
 import { expectationForKind, nameForConfirmedOutcomeKind, type ConfirmableOutcomeKind } from '@/lib/sites/outcome-kinds'
-import { bindingForConfirmedKind } from './outcome-bindings'
+import { bindingForConfirmedKind, pageAvailabilityTarget } from './outcome-bindings'
 import { toOutcomeView, loadSiteOutcomeDetail, outcomePageProjection, outcomeRunRequestSelect } from './outcome-queries'
 import { canonicalIntent } from '@/lib/sites/domain/execution-spec'
 import { fenceOutcomeBindingTasks, withOutcomeAuthority } from './outcome-authorization'
+import { exactSitePageUrl, MAX_ADDITIONAL_PAGE_CHECKS, WATCHABLE_RECORDED_PAGE_STATUSES } from '../domain/page-availability'
+import { analysisEnvironmentWhere, includeLegacySiteAnalyses } from './analysis-scope'
+import { loadLegacySiteAnalysisIds } from './legacy-analysis'
+import { MONITORING_COPY as C } from '@/lib/marketing/copy/monitoring'
 
 /** Confirm that the walked page should stay available. Does not invent a purchase path. */
 export async function confirmPageAvailability(site: SiteRecord): Promise<SiteOutcomeView | null> {
@@ -95,7 +99,7 @@ async function confirmOutcomeInTransaction(tx: Prisma.TransactionClient, input: 
   if (locked.length === 0) return null
   const outcome = await tx.siteOutcome.findFirst({
     where: { id: input.outcomeId, ...ownerFilter },
-    select: { id: true, name: true, kind: true, confirmedAt: true,
+    select: { id: true, name: true, kind: true, confirmedAt: true, enabled: true, environment: true, slug: true,
       bindings: { select: { key: true, config: true, scope: true, mechanism: true, required: true, enabled: true } } },
   })
   if (!outcome) return null
@@ -107,6 +111,9 @@ async function confirmOutcomeInTransaction(tx: Prisma.TransactionClient, input: 
 
     const binding = bindingForConfirmedKind(input.kind, input.targetUrl ?? input.site.url, safeFixture)
     if (!binding) throw new OutcomeFixtureRequiredError()
+    if (input.kind === 'AVAILABILITY' && input.site.projectId && outcome.enabled && outcome.environment === 'production' &&
+      outcome.slug !== 'page-loads' && !outcome.bindings.some(existing => existing.enabled && existing.required && existing.mechanism === 'HTTP_AVAILABILITY'))
+      await assertPageCheckCapacity(tx, input.site.projectId)
     const previous = outcome.bindings.find(candidate => candidate.key === binding.key)
     // Reconfirming an agreement preserves its recorded executable intent.
     // Signup instead uses the explicitly authorized current fixture.
@@ -198,20 +205,57 @@ export async function createSiteOutcome(input: {
   site: SiteRecord; kind: 'AVAILABILITY' | 'SIGNUP'; targetUrl: string; fixtureId?: string
 }): Promise<SiteOutcomeView | null> {
   if (!input.site.projectId) throw new SiteRunRefusal('Claim this Site first.', 403)
-  const target = new URL(input.targetUrl)
-  if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.origin !== new URL(input.site.url).origin) {
+  const targetUrl = exactSitePageUrl(input.site.url, input.targetUrl)
+  if (!targetUrl) {
     throw new SiteRunRefusal('Choose a page on this website’s exact origin.', 400)
   }
-  const slug = `${input.kind.toLowerCase()}-${createHash('sha256').update(target.toString()).digest('hex').slice(0, 24)}`
-  const projectId = input.site.projectId
-  return withOutcomeAuthority(input.site, async tx => {
-    const row = await tx.siteOutcome.upsert({
-      where: { projectId_slug: { projectId, slug } },
-      create: { projectId: input.site.projectId, slug, name: nameForConfirmedOutcomeKind(input.kind), kind: input.kind,
-        expectation: expectationForKind(input.kind), inferenceSource: 'user' },
-      update: {},
-    })
-    return confirmOutcomeInTransaction(tx, { site: input.site, outcomeId: row.id, confirmed: true, kind: input.kind, fixtureId: input.fixtureId, targetUrl: target.toString() })
+  return withOutcomeAuthority(input.site, tx => createOutcomeAtTarget(tx, { ...input, targetUrl }))
+}
+
+async function createOutcomeAtTarget(tx: Prisma.TransactionClient, input: {
+  site: SiteRecord; kind: 'AVAILABILITY' | 'SIGNUP'; targetUrl: string; fixtureId?: string; name?: string
+}) {
+  const slug = `${input.kind.toLowerCase()}-${createHash('sha256').update(input.targetUrl).digest('hex').slice(0, 24)}`
+  const projectId = input.site.projectId!
+  const row = await tx.siteOutcome.upsert({
+    where: { projectId_slug: { projectId, slug } },
+    create: { projectId, slug, name: input.name ?? nameForConfirmedOutcomeKind(input.kind), kind: input.kind,
+      expectation: expectationForKind(input.kind), inferenceSource: 'user' },
+    update: {},
+  })
+  return confirmOutcomeInTransaction(tx, { site: input.site, outcomeId: row.id, confirmed: true, kind: input.kind, fixtureId: input.fixtureId, targetUrl: input.targetUrl })
+}
+
+/** The parent Site lock serializes new checks and re-enables at the same limit. */
+async function assertPageCheckCapacity(tx: Prisma.TransactionClient, projectId: string) {
+  const active = await tx.siteOutcome.count({ where: { projectId, kind: 'AVAILABILITY', environment: 'production',
+    enabled: true, slug: { not: 'page-loads' }, bindings: { some: { enabled: true, required: true, mechanism: 'HTTP_AVAILABILITY' } } } })
+  if (active >= MAX_ADDITIONAL_PAGE_CHECKS) {
+    throw new SiteRunRefusal(C.pageWatch.limit(MAX_ADDITIONAL_PAGE_CHECKS), 409, 'PAGE_CHECK_LIMIT_REACHED')
+  }
+}
+
+export async function watchRecordedPage(input: { site: SiteRecord; auditId: string; pageUrl: string }) {
+  const { site, auditId, pageUrl } = input
+  const projectId = site.projectId
+  if (!projectId) return null
+  const targetUrl = exactSitePageUrl(site.url, pageUrl)
+  if (!targetUrl) throw new SiteRunRefusal(C.pageWatch.unavailable, 400)
+  return withOutcomeAuthority(site, async tx => {
+    const legacy = await loadLegacySiteAnalysisIds([projectId], tx)
+    const page = await tx.auditPage.findFirst({ where: {
+      auditId, url: pageUrl, status: { in: [...WATCHABLE_RECORDED_PAGE_STATUSES] },
+      audit: { projectId, AND: [includeLegacySiteAnalyses(legacy), analysisEnvironmentWhere('production')] },
+    }, select: { id: true } })
+    if (!page) throw new SiteRunRefusal(C.pageWatch.unavailable, 404)
+    const checks = await tx.siteOutcome.findMany({ where: { projectId, kind: 'AVAILABILITY', environment: 'production' },
+      orderBy: [{ enabled: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, enabled: true, kind: true, environment: true, bindings: { where: { enabled: true },
+        select: { required: true, mechanism: true, config: true } } } })
+    const existing = checks.find(check => pageAvailabilityTarget(check) === targetUrl)
+    if (existing) return { id: existing.id, enabled: existing.enabled }
+    const outcome = await createOutcomeAtTarget(tx, { site, kind: 'AVAILABILITY', targetUrl, name: C.pageWatch.name(new URL(targetUrl).pathname) })
+    return outcome && { id: outcome.id, enabled: outcome.enabled }
   })
 }
 
@@ -266,11 +310,15 @@ export async function setSiteOutcomeEnabled(input: {
   enabled: boolean
 }): Promise<SiteOutcomeDetailView | null> {
   if (!input.site.projectId) return null
+  const projectId = input.site.projectId
   const found = await withOutcomeAuthority(input.site, async tx => {
-    const outcome = await tx.siteOutcome.findFirst({ where: { id: input.outcomeId, projectId: input.site.projectId },
-      select: { enabled: true } })
+    const outcome = await tx.siteOutcome.findFirst({ where: { id: input.outcomeId, projectId },
+      select: { enabled: true, slug: true, kind: true, environment: true,
+        bindings: { where: { enabled: true, required: true, mechanism: 'HTTP_AVAILABILITY' }, select: { id: true }, take: 1 } } })
     if (!outcome) return false
     if (outcome.enabled !== input.enabled) {
+      if (input.enabled && outcome.slug !== 'page-loads' && outcome.kind === 'AVAILABILITY' &&
+        outcome.environment === 'production' && outcome.bindings.length) await assertPageCheckCapacity(tx, projectId)
       await tx.siteOutcome.updateMany({ where: { id: input.outcomeId, projectId: input.site.projectId },
         data: { enabled: input.enabled, ...(!input.enabled ? { authorizationRevision: { increment: 1 } } : {}) } })
       if (!input.enabled) await fenceOutcomeBindingTasks(tx, input.site, input.outcomeId, 'OUTCOME_AUTHORIZATION_CHANGED')
