@@ -10,6 +10,7 @@ describe('Site viewer evidence and guidance boundary', () => {
     original.readAt = 1_793_000_000_000
     original.readScope = 'settings'
     original.settings.scheduledOutcomeIds = ['private-check']
+    original.watch.priorityChecks = [{ id: 'private-check', name: 'Private checkout' }]
     original.recentVerifiedFix = { flagId: 'private-flag', title: 'Private checkout recovery', verifiedAt: '2026-11-29T12:00:00.000Z' }
     original.settings.journeyFocus = 'CONTACT'
     original.settings.observedJourneyFocus = { focus: 'PRICING', observedAt: '2026-11-29T12:00:00.000Z' }
@@ -31,6 +32,7 @@ describe('Site viewer evidence and guidance boundary', () => {
     expect(view.settings.journeyFocus).toBeUndefined()
     expect(view.settings.observedJourneyFocus).toBeUndefined()
     expect(view.settings.scheduledOutcomeIds).toBeUndefined()
+    expect(view.watch.priorityChecks).toBeUndefined()
     expect(projectSiteHomeForViewer({ ...original, readScope: 'overview' }).recentVerifiedFix).toBeUndefined()
     expect(view.counts).toEqual(original.counts)
     expect(view.readAt).toBe(original.readAt)

@@ -475,6 +475,20 @@ describe('SiteBoard chrome', () => {
     expect(screen.queryByRole('link', { name: 'Edit schedule' })).not.toBeInTheDocument()
   })
 
+  it('opens the scheduled visitor action from the same monitoring control on Timeline', () => {
+    const view = boardView()
+    view.watch = { ...view.watch, label: 'Paused', state: 'paused', interval: 'daily', nextRunAt: '2099-10-11T09:00:00.000Z',
+      priorityChecks: [{ id: 'checkout', name: 'Reach checkout' }] }
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} viewMode="timeline" /></MeProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Monitoring: Paused' }))
+    const panel = within(screen.getByRole('region', { name: 'Monitoring' }))
+    expect(panel.getByText('Scheduled checks are paused.')).toBeVisible()
+    expect(within(panel.getByRole('list', { name: 'Priority checks' })).getByRole('link', { name: 'Reach checkout' }))
+      .toHaveAttribute('href', '/sites/p_example/outcomes/checkout?view=timeline')
+    expect(panel.queryByText(/Next check/)).not.toBeInTheDocument()
+    expect(panel.getByRole('link', { name: 'Edit schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
+  })
+
   it('keeps incomplete Search visible for a visitor even without usable evidence', async () => {
     render(<MeProvider initialUser={null}><SiteBoard siteId="p_example" initial={boardView({
       actions: siteViewerActions(false),

@@ -17,6 +17,7 @@ export function projectSiteHomeForViewer(view: SiteHomeView): SiteHomeView {
     ...(!owner ? { repairDefinition: null, repairEvidenceRevision: undefined } : {}), ...viewerRepairGuidance(flag, owner) }))
   return readSiteHomeView({ ...view,
     recentVerifiedFix: owner && view.readScope !== 'settings' ? view.recentVerifiedFix : undefined,
+    watch: { ...view.watch, priorityChecks: owner ? view.watch.priorityChecks : undefined },
     settings: { ...view.settings, github: owner ? view.settings.github : undefined,
       scheduledOutcomeIds: owner && view.readScope === 'settings' ? view.settings.scheduledOutcomeIds : undefined,
       journeyFocus: owner && view.readScope === 'settings' ? view.settings.journeyFocus : undefined,

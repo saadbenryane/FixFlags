@@ -83,7 +83,7 @@ run('current Site evidence publication in PostgreSQL', () => {
     await prisma.user.deleteMany({ where: { id: userId } })
   })
 
-  it('shows the owner the production checks eligible for the priority schedule in Settings', async () => {
+  it('uses the scheduler’s eligibility rules for the owner’s priority checks in Monitoring and Settings', async () => {
     const binding = { key: 'http', version: 1, mechanism: 'HTTP_AVAILABILITY', required: true,
       config: { startUrl: 'https://example.com/' } }
     const eligible = await prisma.siteOutcome.create({ data: { projectId, name: 'Public page', slug: 'eligible',
@@ -101,9 +101,13 @@ run('current Site evidence publication in PostgreSQL', () => {
     const owner = { ownerEvidence: true } as const
     const settings = await loadSiteHome(projectId, { ...owner, readScope: 'settings' })
     const overview = await loadSiteHome(projectId, owner)
+    const visitor = await loadSiteHome(projectId)
     expect(settings?.settings.scheduledOutcomeIds).toEqual([eligible.id])
     expect(settings?.outcomes.find(outcome => outcome.id === eligible.id)?.name).toBe('Public page')
+    expect(settings?.watch.priorityChecks).toEqual([{ id: eligible.id, name: 'Public page' }])
+    expect(overview?.watch.priorityChecks).toEqual(settings?.watch.priorityChecks)
     expect(overview?.settings.scheduledOutcomeIds).toBeUndefined()
+    expect(visitor?.watch.priorityChecks).toBeUndefined()
   })
 
   it.each(['bound', 'unbound'] as const)('selects current %s findings before reading historical editor prompts', async kind => {

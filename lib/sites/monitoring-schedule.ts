@@ -1,6 +1,7 @@
 import { MONITORING_SCHEDULE_COPY as C } from '@/lib/marketing/copy/monitoring'
 import { monitoringIsOverdue } from './monitoring-freshness'
 import { watchIntervalMinutes, type WatchInterval } from './watch-schedule'
+import type { WatchBoardState } from './watch-state'
 
 export type MonitoringSchedule = { every: number; unit: 'hours' | 'days' | 'weeks' } | null
 const durationList = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -43,4 +44,10 @@ export function nextCheckLabel(nextRunAt: string | null, now: number): string {
   const hours = Math.floor((minutes % 1440) / 60)
   const parts = [days ? `${days} ${days === 1 ? 'day' : 'days'}` : '', hours ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : '', minutes % 60 ? `${minutes % 60} ${minutes % 60 === 1 ? 'minute' : 'minutes'}` : ''].filter(Boolean)
   return C.nextIn(durationList.format(parts))
+}
+
+export function watchNextCheck(state: WatchBoardState, nextRunAt: string | null) {
+  if (state === 'paused') return C.paused
+  if (state === 'off' || state === 'quota') return C.notScheduled
+  return (now: number) => nextCheckLabel(nextRunAt, now)
 }

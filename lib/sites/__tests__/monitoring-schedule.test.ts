@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextCheckLabel, scheduleFromWatch, scheduleInterval } from '../monitoring-schedule'
+import { nextCheckLabel, scheduleFromWatch, scheduleInterval, watchNextCheck } from '../monitoring-schedule'
 import { watchScheduleSchema } from '../watch-schedule'
 import { calcWatchNextRun } from '@/lib/audit/watch-interval'
 
@@ -16,6 +16,14 @@ describe('monitoring schedule presentation', () => {
     expect(nextCheckLabel(scheduled, Date.parse('2026-10-11T09:05:00.001Z'))).toBe('Scheduled check overdue')
     expect(nextCheckLabel(null, 0)).toBe('No next check scheduled')
     expect(nextCheckLabel('invalid', 0)).toBe('No next check scheduled')
+  })
+
+  it.each([
+    ['paused', 'Scheduled checks are paused.'],
+    ['off', 'No next check scheduled'],
+    ['quota', 'No next check scheduled'],
+  ] as const)('keeps a retained due date out of the %s schedule disclosure', (state, label) => {
+    expect(watchNextCheck(state, '2026-10-12T09:00:00.000Z')).toBe(label)
   })
 
   it('maps preset and custom schedules to live intervals', () => {

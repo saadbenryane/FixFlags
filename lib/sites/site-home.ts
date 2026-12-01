@@ -66,6 +66,7 @@ export type SiteHomeView = {
     interval: WatchInterval | null
     everyMinutes?: number | null
     nextRunAt: string | null
+    priorityChecks?: Array<{ id: string; name: string }>
     reviewRecovery?: WatchReviewRecovery
     lastRunAt: string | null
     lastError: string | null

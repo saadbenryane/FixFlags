@@ -6,16 +6,18 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import { ChevronDown, Radio } from 'lucide-react'
 import { MONITORING_SCHEDULE_COPY as C } from '@/lib/marketing/copy/monitoring'
+import { SITE_SETTINGS_COPY as S } from '@/lib/marketing/copy/site-settings'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import type { WatchReviewRecovery } from '@/lib/sites/watch-state'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
 import styles from './SiteMonitoringMenu.module.css'
 
-export function SiteMonitoringMenu({ label, state, nextCheck, reviewRecovery, onManage, manageHref, manageLabel = C.edit }: {
+export function SiteMonitoringMenu({ label, state, nextCheck, reviewRecovery, priorityChecks, onManage, manageHref, manageLabel = C.edit }: {
   label: string
   state: 'healthy' | 'attention' | 'unknown'
   nextCheck: string | ((now: number) => string)
   reviewRecovery?: WatchReviewRecovery
+  priorityChecks?: Array<{ id: string; name: string; href: Route }>
   onManage?: () => void
   manageHref?: Route
   manageLabel?: string
@@ -100,6 +102,12 @@ export function SiteMonitoringMenu({ label, state, nextCheck, reviewRecovery, on
         {reviewRecovery.priorityCheckAt ? <div><dt className="font-medium">{C.priorityCheck}</dt><dd className="mt-1 text-muted-foreground"><time dateTime={reviewRecovery.priorityCheckAt}>{formatEvidenceTimestamp(reviewRecovery.priorityCheckAt)}</time></dd></div> : null}
         <div><dt className="font-medium">{C.fullReviewRetry}</dt><dd className="mt-1 text-muted-foreground"><time dateTime={reviewRecovery.retryAt}>{formatEvidenceTimestamp(reviewRecovery.retryAt)}</time></dd></div>
       </dl> : <p>{typeof nextCheck === 'function' ? nextCheck(now ?? Date.now()) : nextCheck}</p>}
+      {priorityChecks ? <div className={styles.priority}>
+        <h2 id={`${id}-priority`}>{S.priorityChecks}</h2>
+        {priorityChecks.length ? <ul aria-labelledby={`${id}-priority`}>{priorityChecks.map(check =>
+          <li key={check.id}><Link className={styles.check} href={check.href} prefetch={false} onClick={() => setOpen(false)}>{check.name}</Link></li>)}</ul>
+          : <p>{S.priorityChecksEmpty}</p>}
+      </div> : null}
       {onManage ? <InteractiveButton type="button" className={styles.manage} onClick={() => { setOpen(false); onManage() }}>{C.edit}</InteractiveButton>
         : manageHref ? <Link className={styles.manage} href={manageHref} onClick={() => setOpen(false)}>{manageLabel}</Link> : null}
     </div> : null}

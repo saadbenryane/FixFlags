@@ -17,7 +17,7 @@ import { SupportProvider } from '@/components/live-support/SupportProvider'
 import { LazySiteChat } from './LazySiteChat'
 import { SiteMonitoringMenu } from './SiteMonitoringMenu'
 import { SiteResourceBoundary } from './SiteResourceBoundary'
-import { nextCheckLabel } from '@/lib/sites/monitoring-schedule'
+import { watchNextCheck } from '@/lib/sites/monitoring-schedule'
 import { siteContinuationHref, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { BRAND } from '@/lib/marketing/copy/brand'
@@ -25,7 +25,7 @@ import { ReportAuthGateProvider, useReportAuthGate } from '@/components/auth/Rep
 import { ReportMobileNav } from '@/components/layout/ReportAppRail'
 
 import { SiteWorkspaceNavigation, SITE_ROUTES as routes, type SiteRoute } from './SiteWorkspaceNavigation'
-import { siteWorkspaceHref } from '@/lib/sites/workspace-location'
+import { siteDetailContextHref, siteWorkspaceHref } from '@/lib/sites/workspace-location'
 import { SiteWorkspaceHeader } from './SiteWorkspaceHeader'
 import { SiteWorkspaceFrame } from './SiteWorkspaceFrame'
 // Help lives in the app's own navigation; the Site tabs stay on this Site.
@@ -119,8 +119,12 @@ function SiteShellContent({
           // When it was checked sits with how often it is checked; the Site's actions follow on the right.
           actions={<><span className={styles.checkStatus}>{analysisStatus ?? (analysisView ? <LiveSiteAnalysisDetails siteId={siteId} /> : analyzing ? <AnalysisDetails statusLabel={presentation.run.label} active disconnected={false} /> : null)}</span><SiteMonitoringMenu label={watch.label}
             state={watch.state === 'watching' ? 'healthy' : watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : 'unknown'}
-            nextCheck={now => nextCheckLabel(watch.nextRunAt, now)}
+            nextCheck={watchNextCheck(watch.state, watch.nextRunAt)}
             reviewRecovery={watch.reviewRecovery}
+            priorityChecks={ownsSite ? watch.priorityChecks?.map(check => ({
+              ...check, href: siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(check.id)}`,
+                { siteId, viewMode: activeRoute === 'settings' ? 'home' : activeRoute, selectedCard: null }) as Route,
+            })) : undefined}
             manageLabel={ownsSite ? undefined : SITE_ACTION_COPY.access.monitoring}
             manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} />{headerAction}
           </>} />
