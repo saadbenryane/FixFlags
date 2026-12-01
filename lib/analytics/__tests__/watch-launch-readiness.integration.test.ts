@@ -15,7 +15,11 @@ describe.skipIf(process.env.DEFAULT_MONITORING_DB_REQUIRED !== 'true')('Watch la
     const user = await prisma.user.create({ data: { name: 'Watch owner', email: 'watch-readiness@example.com' } })
     try {
       const project = await prisma.project.create({ data: { userId: user.id, name: 'Website', url, canonicalHost: new URL(url).hostname } })
-      const audit = await prisma.audit.create({ data: { userId: user.id, projectId: project.id, url, status: 'COMPLETED', completedAt: requestedAt } })
+      const audit = await prisma.audit.create({ data: { userId: user.id, projectId: project.id, url, status: 'COMPLETED',
+        reportCompleteness: 'PARTIAL', completedAt: requestedAt, watchNotificationStatus: 'FAILED',
+        watchNotificationAttempts: 2, watchNotificationAttemptCeiling: 3 } })
+      await prisma.auditRunCost.create({ data: { auditId: audit.id, durationMs: 10, estimatedCostUsd: 0.3,
+        browserCapacityMs: 0, browserCapacityComplete: true, pricingBasis: 'CONFIGURED_ESTIMATE' } })
       const outcomes = await Promise.all(['availability', 'contact'].map(slug => prisma.siteOutcome.create({
         data: { projectId: project.id, slug, name: slug, kind: 'AVAILABILITY' },
       })))
@@ -28,6 +32,8 @@ describe.skipIf(process.env.DEFAULT_MONITORING_DB_REQUIRED !== 'true')('Watch la
         auditId: audit.id, state: 'CLEAR', summary: 'Observed availability', assessedAt: requestedAt, validUntil: asOf } })
       const failedRequest = { projectId: project.id, status: 'FAILED' as const, completedAt: requestedAt }
       await prisma.runRequest.createMany({ data: [
+        { projectId: project.id, auditId: audit.id, idempotencyKey: 'second-receipt', source: 'WATCH', requestedAt,
+          status: 'COMPLETED', completedAt: requestedAt },
         { ...failedRequest, idempotencyKey: 'owner-context', source: 'WATCH', requestedAt, context: { cadence: 'weekly' } },
         { ...failedRequest, idempotencyKey: 'operator-old', source: 'WATCH', requestedAt: historical, context: { adminOperationId: 'operator-proof' } },
         { ...failedRequest, idempotencyKey: 'operator-recent', source: 'WATCH', requestedAt, context: { adminOperationId: 'operator-proof' } },
@@ -39,9 +45,11 @@ describe.skipIf(process.env.DEFAULT_MONITORING_DB_REQUIRED !== 'true')('Watch la
       const readiness = await loadWatchLaunchReadiness(asOf)
 
       expect(readiness.firstWatchRequestedAt).toBe(requestedAt.toISOString())
-      expect(readiness.metrics).toMatchObject({ scheduledExecutions: 2, terminalCompletions: 1,
-        outcomeCoverage: { missingSelectedAssessments: 1 }, unchangedClearRuns: 0 })
+      expect(readiness.metrics).toMatchObject({ scheduledExecutions: 3, terminalCompletions: 2,
+        analysisCoverage: { FULL: 0, PARTIAL: 1, UNKNOWN: 0 }, outcomeCoverage: { missingSelectedAssessments: 1 }, unchangedClearRuns: 0,
+        costedExecutions: 1, recordedSpendUsd: 0.3, notificationAttempts: 1, durableNotificationRecords: 0 })
       expect(readiness.gates.noLostRuns.status).toBe('failed')
+      expect(readiness.gates.notificationRecords.status).toBe('failed')
     } finally {
       await prisma.user.delete({ where: { id: user.id } })
     }

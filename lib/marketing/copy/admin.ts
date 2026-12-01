@@ -16,8 +16,15 @@ export const ADMIN_COPY = {
     firstPreviewSample: (available: number, tracked: number) => `${available.toLocaleString()} of ${tracked.toLocaleString()} tracked starts`,
     firstPreviewMeaning: 'Preview timing runs from admission to the first page observation available in the public preview.',
     completionMeaning: 'Completion records finished analysis, not customer usefulness. Owner feedback, copied handoffs, published changes, verified recovery and monitoring return require separate evidence.',
+    watchCoverageTitle: 'Coverage from completed Watch work',
+    watchMissingExecution: (count: number) => `${count.toLocaleString()} ${count === 1 ? 'request' : 'requests'} without a linked execution`,
+    watchAnalysisCoverage: {
+      title: 'Analysis coverage',
+      description: 'Each completed execution appears once, using the coverage recorded for its requested scope.',
+      labels: { FULL: 'Full coverage', PARTIAL: 'Partial coverage', UNKNOWN: 'Coverage unknown' },
+    },
     watchOutcomeCoverage: {
-      title: 'Outcome evidence from completed Watch runs',
+      title: 'Outcome assessments',
       description: 'Each run appears once. A conclusive assessment recorded Clear or a Flag. For a run with selected Outcomes, each selected Outcome needs an assessment from that execution.',
       labels: {
         allRecordedConclusive: 'All recorded assessments conclusive',

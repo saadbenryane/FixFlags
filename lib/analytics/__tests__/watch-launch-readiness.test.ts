@@ -25,11 +25,13 @@ function run(index: number, overrides: Partial<WatchRunEvidence> = {}): WatchRun
     audit: {
       id: `audit-${index}`,
       status: 'COMPLETED',
+      reportCompleteness: 'FULL',
       failureCode: null,
       watchRegressionCount: 0,
       watchRecoveryCount: 0,
       watchNotificationStatus: 'NOT_APPLICABLE',
       watchNotificationAttempts: 0,
+      watchNotificationAttemptCeiling: 5,
       watchNotificationLeaseUntil: null,
       estimatedCostUsd: 0.3,
       flags: [],
@@ -108,7 +110,8 @@ describe('Watch launch readiness', () => {
     expect(readiness.metrics.recordedSpendUsd).toBe(8.3)
     expect(readiness.metrics.p95RecordedCostUsd).toBe(8)
     expect(readiness.metrics.maximumRecordedCostUsd).toBe(8)
-    expect(readiness.metrics.spendByStatus).toContainEqual({ status: 'FAILED', executions: 2, recordedSpendUsd: 8, missingCostExecutions: 1 })
+    expect(readiness.metrics.spendByStatus).toContainEqual({ status: 'FAILED', executions: 1, recordedSpendUsd: 8, missingCostExecutions: 0 })
+    expect(readiness.metrics.settledRequestsWithoutExecution).toBe(1)
     expect(readiness.metrics.medianWatchCostUsd).toBe(0.3)
   })
 
@@ -129,6 +132,46 @@ describe('Watch launch readiness', () => {
     expect(metrics.outcomeCoverage).toEqual({
       allRecordedConclusive: 1, mixed: 1, inconclusiveOnly: 1, noAssessments: 1, missingSelectedAssessments: 0,
     })
+  })
+
+  it('counts recorded analysis coverage once per completed execution', () => {
+    const partial = { ...run(0).audit!, reportCompleteness: 'PARTIAL' as const }
+    const runs = [
+      run(0, { audit: partial }),
+      run(1, { audit: partial }),
+      run(2, { audit: { ...run(2).audit!, reportCompleteness: 'UNKNOWN' } }),
+      run(3),
+      run(4, { audit: { ...run(4).audit!, status: 'FAILED' } }),
+    ]
+    const { metrics } = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs })
+    expect(metrics.terminalCompletions).toBe(4)
+    expect(metrics.analysisCoverage).toEqual({ FULL: 1, PARTIAL: 1, UNKNOWN: 1 })
+  })
+
+  it('counts shared execution cost, Flags and alert records once while retaining each request', () => {
+    const shared = { ...run(0).audit!, reportCompleteness: 'PARTIAL' as const,
+      watchNotificationStatus: 'SENT' as const, watchNotificationAttempts: 2, watchRegressionCount: 1,
+      flags: [customerFlag('one-flag', 'one-incidence')] }
+    const first = run(0, { audit: shared, assessments: [assessment(0, 'FLAG')] })
+    const attached = run(1, { projectId: first.projectId, audit: shared, assessments: [assessment(0, 'FLAG')] })
+    const readiness = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs: [first, attached] })
+    expect(readiness.metrics).toMatchObject({
+      scheduledExecutions: 2, terminalCompletions: 2, analysisCoverage: { FULL: 0, PARTIAL: 1, UNKNOWN: 0 },
+      outcomeCoverage: { allRecordedConclusive: 2 }, notificationAttempts: 1, durableNotificationRecords: 1,
+      sentNotifications: 1, recordedSpendUsd: 0.3, costedExecutions: 1, duplicateActiveFlagGroups: 0,
+      spendByStatus: [{ status: 'COMPLETED', executions: 1, recordedSpendUsd: 0.3, missingCostExecutions: 0 }],
+    })
+  })
+
+  it('requires a failed alert to exhaust its saved retry limit before it counts as terminal', () => {
+    const audit = { ...run(0).audit!, watchRegressionCount: 1, watchNotificationStatus: 'FAILED' as const,
+      watchNotificationAttemptCeiling: 3, watchNotificationAttempts: 2 }
+    const evaluate = (attempts: number) => calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null,
+      runs: [run(0, { audit: { ...audit, watchNotificationAttempts: attempts } })] })
+    expect(evaluate(2).gates.notificationRecords.status).toBe('failed')
+    expect(evaluate(2).metrics.durableNotificationRecords).toBe(0)
+    expect(evaluate(3).gates.notificationRecords.status).toBe('passed')
+    expect(evaluate(3).metrics).toMatchObject({ durableNotificationRecords: 1, sentNotifications: 0 })
   })
 
   it('requires a receipt from the linked execution for each selected Outcome', () => {

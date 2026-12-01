@@ -1,6 +1,7 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type ReportCompleteness } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { isCustomerFlag } from '@/lib/audit/attention'
+import { watchAlertDelivery, type WatchNotificationStatusLike } from '@/lib/audit/watch-notification'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const OBSERVATION_DAYS = 14
@@ -43,11 +44,13 @@ export type WatchRunEvidence = {
   audit: null | {
     id: string
     status: string
+    reportCompleteness: ReportCompleteness
     failureCode: string | null
     watchRegressionCount: number | null
     watchRecoveryCount: number | null
-    watchNotificationStatus: string
+    watchNotificationStatus: WatchNotificationStatusLike
     watchNotificationAttempts: number
+    watchNotificationAttemptCeiling: number
     watchNotificationLeaseUntil: Date | null
     estimatedCostUsd: number | null
     flags: WatchFlagEvidence[]
@@ -66,11 +69,14 @@ export type WatchLaunchReadiness = {
   firstWatchRequestedAt: string | null
   metrics: {
     observationDays: number
+    /** These two receipt keys measure request-level counts. */
     scheduledExecutions: number
     settledExecutions: number
+    settledRequestsWithoutExecution: number
     targetFailuresExcluded: number
     terminalCompletions: number
     terminalCompletionRate: number | null
+    analysisCoverage: Record<ReportCompleteness, number>
     outcomeCoverage: {
       allRecordedConclusive: number
       mixed: number
@@ -126,6 +132,21 @@ function validTargetFailure(run: WatchRunEvidence): boolean {
   return Boolean(code && VALID_TARGET_FAILURE_CODES.has(code))
 }
 
+/** Request settlement and Outcome coverage belong to the request. Charges,
+ * Flags, execution coverage and alert delivery belong to its physical Audit. */
+function physicalExecutions(runs: WatchRunEvidence[]) {
+  const executions = new Map<string, NonNullable<WatchRunEvidence['audit']> & { projectId: string }>()
+  for (const run of runs) {
+    if (run.audit && !executions.has(run.audit.id))
+      executions.set(run.audit.id, { projectId: run.projectId, ...run.audit })
+  }
+  return [...executions.values()]
+}
+
+function recordedCost(cost: number | null): cost is number {
+  return cost !== null && Number.isFinite(cost) && cost >= 0
+}
+
 function overallStatus(gates: WatchLaunchReadiness['gates']): WatchLaunchStatus {
   const statuses = Object.values(gates).map((gate) => gate.status)
   if (statuses.includes('failed')) return 'failed'
@@ -147,10 +168,11 @@ export function calculateWatchLaunchReadiness(input: {
   const settled = runs.filter((run) => run.requestedAt <= settlementCutoff)
   const targetFailures = settled.filter(validTargetFailure)
   const comparableRuns = settled.filter((run) => !validTargetFailure(run))
-  const completedAudits = comparableRuns.filter(
+  const completedRequests = comparableRuns.filter(
     (run) => run.status === 'COMPLETED' && run.completedAt !== null && run.audit?.status === 'COMPLETED',
   )
-  const terminalCompletions = completedAudits.length
+  const completedExecutions = physicalExecutions(completedRequests)
+  const terminalCompletions = completedRequests.length
   const terminalRate = comparableRuns.length > 0
     ? terminalCompletions / comparableRuns.length
     : null
@@ -160,23 +182,23 @@ export function calculateWatchLaunchReadiness(input: {
       (run.leaseUntil === null || run.leaseUntil <= input.asOf)),
   )
 
-  const attemptedNotifications = completedAudits.filter(
-    (run) => (run.audit?.watchNotificationAttempts ?? 0) > 0,
-  )
-  const durableNotifications = attemptedNotifications.filter((run) => {
-    const audit = run.audit!
-    return (audit.watchNotificationStatus === 'SENT' || audit.watchNotificationStatus === 'FAILED') &&
-      audit.watchNotificationLeaseUntil === null
+  const attemptedNotifications = completedExecutions.filter(audit => audit.watchNotificationAttempts > 0)
+  const durableNotifications = attemptedNotifications.filter(audit => {
+    if (audit.watchNotificationLeaseUntil !== null) return false
+    if (audit.watchNotificationStatus === 'SENT') return true
+    return audit.watchNotificationStatus === 'FAILED' && watchAlertDelivery({
+      status: audit.watchNotificationStatus, attempts: audit.watchNotificationAttempts, attemptCeiling: audit.watchNotificationAttemptCeiling,
+    }) === 'undelivered'
   })
-  const sentNotifications = attemptedNotifications.filter(
-    (run) => run.audit?.watchNotificationStatus === 'SENT',
-  )
+  const sentNotifications = durableNotifications.filter(audit => audit.watchNotificationStatus === 'SENT')
 
   const outcomeCoverage = { allRecordedConclusive: 0, mixed: 0, inconclusiveOnly: 0, noAssessments: 0, missingSelectedAssessments: 0 }
+  const analysisCoverage = { FULL: 0, PARTIAL: 0, UNKNOWN: 0 }
+  for (const execution of completedExecutions) analysisCoverage[execution.reportCompleteness] += 1
   let unchangedClearRuns = 0
   let unclassifiedQuietRuns = 0
   let quietViolations = 0
-  for (const run of completedAudits) {
+  for (const run of completedRequests) {
     const audit = run.audit!
     const selected = new Set(run.selections.map(({ outcomeId }) => outcomeId))
     const assessments = run.assessments.filter(({ auditId, outcomeId }) =>
@@ -207,15 +229,15 @@ export function calculateWatchLaunchReadiness(input: {
   }
 
   const failureGroups = new Map<string, Map<string, string[]>>()
-  for (const run of completedAudits) {
-    for (const flag of run.audit!.flags) {
+  for (const execution of completedExecutions) {
+    for (const flag of execution.flags) {
       if (!flag.fingerprint || !isCustomerFlag(flag)) continue
       if (flag.status !== 'OPEN' && flag.status !== 'REGRESSED') continue
-      const key = `${run.projectId}:${flag.fingerprint}`
+      const key = `${execution.projectId}:${flag.fingerprint}`
       const byAudit = failureGroups.get(key) ?? new Map<string, string[]>()
-      const identities = byAudit.get(run.audit!.id) ?? []
+      const identities = byAudit.get(execution.id) ?? []
       identities.push(flag.improvementId ?? `unlinked:${flag.id}`)
-      byAudit.set(run.audit!.id, identities)
+      byAudit.set(execution.id, identities)
       failureGroups.set(key, byAudit)
     }
   }
@@ -233,38 +255,36 @@ export function calculateWatchLaunchReadiness(input: {
 
   const spendByStatus = new Map<string, { status: string; executions: number; recordedSpendUsd: number; missingCostExecutions: number }>()
   const recordedCosts: number[] = []
-  for (const run of settled) {
-    const group = spendByStatus.get(run.status) ?? { status: run.status, executions: 0, recordedSpendUsd: 0, missingCostExecutions: 0 }
+  for (const execution of physicalExecutions(settled)) {
+    const { status, estimatedCostUsd: cost } = execution
+    const group = spendByStatus.get(status) ?? { status, executions: 0, recordedSpendUsd: 0, missingCostExecutions: 0 }
     group.executions += 1
-    const cost = run.audit?.estimatedCostUsd
-    if (cost != null && Number.isFinite(cost) && cost >= 0) {
+    if (recordedCost(cost)) {
       group.recordedSpendUsd += cost
       recordedCosts.push(cost)
     } else group.missingCostExecutions += 1
-    spendByStatus.set(run.status, group)
+    spendByStatus.set(status, group)
   }
   recordedCosts.sort((a, b) => a - b)
   const recordedSpendUsd = recordedCosts.reduce((sum, cost) => sum + cost, 0)
   const p95RecordedCostUsd = recordedCosts.length ? recordedCosts[Math.ceil(recordedCosts.length * 0.95) - 1]! : null
   const maximumRecordedCostUsd = recordedCosts.at(-1) ?? null
 
-  const costs = completedAudits
-    .map((run) => run.audit?.estimatedCostUsd ?? null)
-    .filter((cost): cost is number => cost !== null && Number.isFinite(cost))
+  const costs = completedExecutions.map(execution => execution.estimatedCostUsd).filter(recordedCost)
   const medianWatchCostUsd = median(costs)
   const projectedDailyCareCostUsd = medianWatchCostUsd === null
     ? null
     : medianWatchCostUsd * 30
-  const missingCostExecutions = completedAudits.length - costs.length
+  const missingCostExecutions = completedExecutions.length - costs.length
 
   const observationReady = input.firstWatchRequestedAt !== null &&
     input.firstWatchRequestedAt <= windowStart
   const sampleReady = observationReady && runs.length >= MIN_SCHEDULED_EXECUTIONS
   const sample: WatchReadinessGate = sampleReady
-    ? { status: 'passed', summary: `${runs.length} scheduled executions across a complete 14-day window.` }
+    ? { status: 'passed', summary: `${runs.length} scheduled Watch requests across a complete 14-day window.` }
     : {
         status: 'collecting',
-        summary: `${runs.length}/${MIN_SCHEDULED_EXECUTIONS} scheduled executions; ${observationReady ? '14-day window complete' : '14-day window still collecting'}.`,
+        summary: `${runs.length}/${MIN_SCHEDULED_EXECUTIONS} scheduled Watch requests. ${observationReady ? '14-day window complete' : '14-day window still collecting'}.`,
       }
   const terminalCompletion: WatchReadinessGate = comparableRuns.length === 0
     ? { status: 'collecting', summary: 'No settled non-target Watch executions are available yet.' }
@@ -280,7 +300,7 @@ export function calculateWatchLaunchReadiness(input: {
     ? { status: 'collecting', summary: 'No notification attempt has exercised durable delivery recording yet.' }
     : durableNotifications.length === attemptedNotifications.length
       ? { status: 'passed', summary: `${durableNotifications.length}/${attemptedNotifications.length} attempted notifications have a terminal durable record; ${sentNotifications.length} were accepted by the provider.` }
-      : { status: 'failed', summary: `${attemptedNotifications.length - durableNotifications.length} attempted notifications lack a terminal durable record.` }
+      : { status: 'failed', summary: `${attemptedNotifications.length - durableNotifications.length} alerts with delivery attempts still lack a terminal record.` }
   const quietClear: WatchReadinessGate = quietViolations > 0
     ? { status: 'failed', summary: `${quietViolations} unchanged Clear result${quietViolations === 1 ? '' : 's'} attempted a notification.` }
     : unclassifiedQuietRuns > 0
@@ -293,10 +313,10 @@ export function calculateWatchLaunchReadiness(input: {
     : repeatedFailureGroups === 0
       ? { status: 'collecting', summary: 'No repeated customer failure has exercised Flag deduplication yet.' }
       : { status: 'passed', summary: `${repeatedFailureGroups} repeated failure group${repeatedFailureGroups === 1 ? '' : 's'} retained one active Flag identity.` }
-  const economics: WatchReadinessGate = completedAudits.length === 0
+  const economics: WatchReadinessGate = completedExecutions.length === 0
     ? { status: 'collecting', summary: 'No completed Watch execution is available for cost projection yet.' }
     : missingCostExecutions > 0
-      ? { status: 'unavailable', summary: `${missingCostExecutions}/${completedAudits.length} completed Watch executions lack a current cost estimate with measured browser capacity.` }
+      ? { status: 'unavailable', summary: `${missingCostExecutions}/${completedExecutions.length} completed Watch executions lack a current cost estimate with measured browser capacity.` }
       : projectedDailyCareCostUsd !== null && projectedDailyCareCostUsd <= MAX_MONTHLY_DAILY_CARE_COST_USD
         ? { status: 'passed', summary: `$${projectedDailyCareCostUsd.toFixed(2)} estimated execution cost per Site for 30 runs at the observed median.` }
         : { status: 'failed', summary: `The estimated cost for 30 runs at the observed median is $${projectedDailyCareCostUsd?.toFixed(2) ?? 'N/A'}, above the $${MAX_MONTHLY_DAILY_CARE_COST_USD} execution budget.` }
@@ -320,9 +340,11 @@ export function calculateWatchLaunchReadiness(input: {
       observationDays: OBSERVATION_DAYS,
       scheduledExecutions: runs.length,
       settledExecutions: settled.length,
+      settledRequestsWithoutExecution: settled.filter(run => !run.audit).length,
       targetFailuresExcluded: targetFailures.length,
       terminalCompletions,
       terminalCompletionRate: terminalRate === null ? null : percentage(terminalCompletions, comparableRuns.length),
+      analysisCoverage,
       outcomeCoverage,
       lostScheduledRuns: lostRuns.length,
       notificationAttempts: attemptedNotifications.length,
@@ -382,11 +404,13 @@ export async function loadWatchLaunchReadiness(
             id: true,
             projectId: true,
             status: true,
+            reportCompleteness: true,
             failureCode: true,
             watchRegressionCount: true,
             watchRecoveryCount: true,
             watchNotificationStatus: true,
             watchNotificationAttempts: true,
+            watchNotificationAttemptCeiling: true,
             watchNotificationLeaseUntil: true,
             runCost: { select: { estimatedCostUsd: true, pricingBasis: true, browserCapacityComplete: true, browserCapacityMs: true } },
             flags: {

@@ -91,14 +91,17 @@ FROM measured
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3;
 
-SELECT t."workKind", t."workErrorCode", count(DISTINCT t.id) AS exhausted_tasks
-FROM run_requests r JOIN audit_execution_tasks t ON t."auditId" = r."auditId"
+-- A blocked task may have a definitive scope limitation. Exhausted work lost
+-- its opportunity to finish. Preserve both recorded dispositions.
+SELECT t."workState", t."workKind", t."workErrorCode", count(DISTINCT t.id) AS tasks
+FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+JOIN audit_execution_tasks t ON t."auditId" = a.id
 WHERE r.source = 'WATCH' AND r.environment = 'production'
   AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
-  AND t."workState" = 'EXHAUSTED'
-GROUP BY 1, 2
-ORDER BY 3 DESC, 1, 2
-LIMIT 12;
+  AND t."workState" IN ('BLOCKED', 'EXHAUSTED')
+GROUP BY 1, 2, 3
+ORDER BY 1 DESC, 4 DESC, 2, 3
+LIMIT 24;
 
 -- Attribute provider failure from the original attempt receipt. Historical
 -- events without a recorded boundary remain unknown.

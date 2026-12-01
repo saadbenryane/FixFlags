@@ -72,6 +72,24 @@ function costDetail(cost: CostDistribution) {
   return 'p90 ' + usd(cost.p90Usd) + ' · n=' + cost.count + (cost.missing ? ' · ' + cost.missing + ' unmeasured' : '')
 }
 
+function WatchCoverageGroup<Key extends string>({ copy, counts }: {
+  copy: { title: string; description: string; labels: Record<Key, string> }
+  counts: Record<Key, number>
+}) {
+  return <section className="space-y-2">
+    <h3 className="text-sm font-medium">{copy.title}</h3>
+    <p className="text-sm text-muted-foreground">{copy.description}</p>
+    <dl className="grid gap-3 text-sm sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
+      {(Object.keys(copy.labels) as Key[]).map(key => (
+        <div key={key} className="space-y-1">
+          <dt className="text-muted-foreground">{copy.labels[key]}</dt>
+          <dd className="font-medium tabular-nums">{counts[key].toLocaleString()}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+}
+
 const SCOREBOARD_COLUMNS: [ScoreboardStage, string][] = [
   ['checks', 'First checks'],
   ['claimed', 'Sites claimed'],
@@ -354,7 +372,7 @@ export default async function AdminAnalyticsPage() {
       <section className="space-y-4">
         <SectionTitle>Watch launch evidence</SectionTitle>
         <p className="max-w-4xl text-sm text-muted-foreground">
-          Evidence from 14 days of customer Watch executions started by the scheduler in production. Paid access also requires
+          Evidence from 14 days of customer Watch requests started by the scheduler in production. Paid access also requires
           proof of the proposed coverage, delivery, billing, and direct costs.
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -369,7 +387,7 @@ export default async function AdminAnalyticsPage() {
             variant="subtle"
           />
           <MetricCard
-            label="Scheduled executions"
+            label="Scheduled Watch requests"
             value={`${watchLaunchReadiness.metrics.scheduledExecutions}/100`}
             detail={<span className="text-xs text-muted-foreground">14-day minimum</span>}
             variant="subtle"
@@ -384,6 +402,9 @@ export default async function AdminAnalyticsPage() {
             detail={
               <span className="text-xs text-muted-foreground">
                 99% required · target outages excluded
+                {watchLaunchReadiness.metrics.settledRequestsWithoutExecution > 0 ? (
+                  <span className="block">{ADMIN_COPY.analytics.watchMissingExecution(watchLaunchReadiness.metrics.settledRequestsWithoutExecution)}</span>
+                ) : null}
               </span>
             }
             variant="subtle"
@@ -396,25 +417,18 @@ export default async function AdminAnalyticsPage() {
                 : `$${watchLaunchReadiness.metrics.projectedDailyCareCostUsd.toFixed(2)}`
             }
             detail={
-              <span className="text-xs text-muted-foreground">At the recorded median · $12 budget</span>
+              <span className="text-xs text-muted-foreground">Median completed check × 30 · $12 budget</span>
             }
             variant="subtle"
           />
         </div>
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">{ADMIN_COPY.analytics.watchOutcomeCoverage.title}</CardTitle>
+            <CardTitle className="text-sm">{ADMIN_COPY.analytics.watchCoverageTitle}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.description}</p>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
-              {Object.entries(watchLaunchReadiness.metrics.outcomeCoverage).map(([key, count]) => (
-                <div key={key} className="space-y-1">
-                  <dt className="text-muted-foreground">{ADMIN_COPY.analytics.watchOutcomeCoverage.labels[key as keyof typeof ADMIN_COPY.analytics.watchOutcomeCoverage.labels]}</dt>
-                  <dd className="font-medium tabular-nums">{count.toLocaleString()}</dd>
-                </div>
-              ))}
-            </dl>
+          <CardContent className="space-y-5">
+            <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchAnalysisCoverage} counts={watchLaunchReadiness.metrics.analysisCoverage} />
+            <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchOutcomeCoverage} counts={watchLaunchReadiness.metrics.outcomeCoverage} />
           </CardContent>
         </Card>
         <Card>

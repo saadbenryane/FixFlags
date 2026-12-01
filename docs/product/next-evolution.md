@@ -1,13 +1,25 @@
 ---
 status: supporting
 authority: evidence
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-01
 supersedes: []
 ---
 
 # FixFlags next evolution
 
-The [owner-approved vision](../../knowledge/vision.md) sets positioning. [PRODUCT.md](../../PRODUCT.md) describes the current implementation. The [November 23 repository audit](repository-audit.md) is the prior baseline. The evidence below includes the November 29 baseline and the November 30 rechecks.
+The [owner-approved vision](../../knowledge/vision.md) sets positioning. [PRODUCT.md](../../PRODUCT.md) describes the current implementation. The [November 23 repository audit](repository-audit.md) is the prior baseline. The evidence below records what local verification and production each established.
+
+## December 1 production checkpoint
+
+The web and active worker reported `5eb40fbe67e512255666224a1dfad89e1cb42787` after the November 30 rollout. That receipt records both immutable images, successful service transitions and 22 live route responses. At 14:57 UTC on December 1, production web and worker reported `534b63b5` and passed free-launch readiness. PostgreSQL used 71% of its filesystem when sampled earlier that day. After the validation launcher repair, the isolated storefront and checkout responded over HTTPS. Mailbox delivery and the full hosted owner journey are still open. [December 1 live receipt](../../test-results/runtime/production-534b63b5/live.json) · [Hosted fixture receipt](../../test-results/runtime/validation-target-2026-12-01/receipt.json)
+
+The read-only sample covers work admitted from 18:20 UTC on November 30 through 12:51 UTC on December 1. It records 672 first-attempt online probes across 112 observed uptime slots, with zero confirmed failed or unknown probes. Seven physical Site Watch executions recorded completion with partial report coverage. Six linked requests had also settled and one was still running at the time of the read. Four executions had measured browser capacity. Three had configured cost estimates totaling $5.07. [Watch query](../../ops/watch-observation-audit.sql)
+
+The task records separate scope limits from interruptions. Twelve browser-derived tasks stopped at public sign-in redirects and eight PageSpeed tasks measured an authentication redirect. Other blocked tasks recorded an HTTP error or unavailable explanation page. The single exhausted desktop PageSpeed task reached generation two after two attempts recorded as `PROVIDER_UNAVAILABLE`. Both were classified as retryable. The underlying transport or service cause remains unknown. [PageSpeed collector](../../lib/audit/progressive/collectors.ts:293)
+
+At 15:03 UTC on December 1, the rolling 14-day query found 73 completed requests and 73 completed website-wide Watch executions. All recorded partial report coverage. Six executions had complete browser measurements and four qualified for configured cost estimates. There were 56 executions with an alert delivery attempt. This sample does not establish inbox delivery, complete coverage or direct unit costs. [Production cohort](../../test-results/runtime/watch-evidence-2026-12-01/production-cohort.json)
+
+The launch report counts coverage, estimated cost, Flags and alert records once per physical execution. Completion and selected Outcome assessments remain per request. A failed alert remains open while its saved retry limit allows further attempts. Migrated PostgreSQL and focused tests cover two requests linked to one execution, a missing selected Outcome assessment and a failed alert with retries remaining. [Watch readiness calculation](../../lib/analytics/watch-launch-readiness.ts) · [Growth admin](../../app/admin/analytics/page.tsx)
 
 ## November 30 production assessment and candidate
 
