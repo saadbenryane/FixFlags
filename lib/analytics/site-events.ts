@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { PUBLIC_PREVIEW_AVAILABLE, PUBLIC_PREVIEW_RETRY_STARTED } from './public-preview-event'
 
 export const SITE_EVENT_VERSION = 1
+export const PAGE_WATCH_SAVED = 'page_watch_saved'
 
 export const SITE_LIFECYCLE_EVENTS = [
   'analyze_started',
@@ -19,6 +20,7 @@ export const SITE_LIFECYCLE_EVENTS = [
   'verify_started',
   'verify_result',
   'watch_enabled',
+  PAGE_WATCH_SAVED,
   'notification_sent',
   'notification_returned',
   'agent_answered',
@@ -53,8 +55,8 @@ export async function recordSiteLifecycleEvent(input: {
   userId?: string | null
   projectId?: string | null
   properties?: Record<string, string | number | boolean | null | undefined>
-}) {
-  return prisma.siteLifecycleEvent.upsert({
+}, db: Pick<Prisma.TransactionClient, 'siteLifecycleEvent'> = prisma) {
+  return db.siteLifecycleEvent.upsert({
     where: { idempotencyKey: input.idempotencyKey },
     create: {
       name: input.name,

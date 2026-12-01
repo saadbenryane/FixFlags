@@ -34,6 +34,21 @@ export const ADMIN_COPY = {
         missingSelectedAssessments: 'Missing selected assessments',
       },
     },
+    pageWatchActivation: {
+      title: 'First scheduled result for saved pages',
+      description: 'Page checks saved in the last 30 days. A scheduled result requires evidence from the saved check. The time starts when the owner saves it.',
+      labels: {
+        awaitingSchedule: 'No scheduled run yet',
+        awaitingResult: 'Scheduled, still running or queued',
+        settledWithoutProof: 'Settled without a conclusive result',
+        firstClear: 'First result clear',
+        firstFlag: 'First result found a Flag',
+      },
+      firstResultTime: 'Median time to first conclusive result',
+      firstExecutionCost: 'Estimated cost of first scheduled executions',
+      costCoverage: (priced: number, completed: number) => `${priced.toLocaleString()} of ${completed.toLocaleString()} terminal executions priced. Each execution is counted once at its full configured estimate.`,
+      browserCoverage: (seconds: string, measured: number) => `Median browser time ${seconds}s across ${measured.toLocaleString()} measured executions.`,
+    },
   },
   navigation: [
     { href: '/admin', label: 'Overview', icon: 'overview' },

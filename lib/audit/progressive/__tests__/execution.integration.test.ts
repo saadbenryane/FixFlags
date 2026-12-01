@@ -67,6 +67,7 @@ import { runSecurityHeaderChecks } from '@/lib/audit/checks/security-headers'
 import { collectDocument } from '@/lib/audit/search/collect'
 import { requestScheduledSiteRun } from '@/lib/sites/application/scheduled-runs'
 import { watchRecordedPage } from '@/lib/sites/application/outcome-commands'
+import { loadPageWatchActivation } from '@/lib/analytics/page-watch-activation'
 import { getFlagDiffSummary } from '@/lib/audit/diff-flags'
 import { loadCompletedTaskOutcome } from '@/lib/audit/task-contracts'
 import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
@@ -7498,11 +7499,15 @@ run('migrated progressive execution', () => {
       const other = (await watchRecordedPage({ site: (await loadSiteRecord(projectId))!, auditId: source.id, pageUrl }))!
       await prisma.project.update({ where: { id: projectId }, data: { watchBroadRetryAt: new Date(startedAt.getTime() + 3_600_000) } })
       const ids: string[] = []
-      for (const [index, rootFails] of [true, false].entries()) {
+      for (const rootFails of [true, false]) {
         availabilityStatus = rootFails ? 503 : 200
         otherAvailabilityStatus = rootFails ? 200 : 503
-        const tick = new Date(startedAt.getTime() + index * 60_000)
-        const run = await requestScheduledSiteRun({ projectId, userId, interval: 'weekly', scheduledAt: tick, now: tick })
+        const tick = new Date(), leaseUntil = new Date(tick.getTime() + 60_000)
+        await prisma.project.update({ where: { id: projectId }, data: {
+          watchInterval: 'WEEKLY', watchEveryMinutes: null, watchNextRunAt: tick, watchLastAttemptAt: tick, watchLeaseUntil: leaseUntil,
+        } })
+        const run = await requestScheduledSiteRun({ projectId, userId, interval: 'weekly', scheduledAt: tick, now: tick,
+          claim: { attemptedAt: tick, leaseUntil } })
         expect(run.outcomeIds).toEqual(expect.arrayContaining([original.id, other.id]))
         ids.push(run.auditId!)
         await vi.waitFor(async () => {
@@ -7519,6 +7524,9 @@ run('migrated progressive execution', () => {
       expect(await prisma.outcomeAssessment.findMany({ where: { auditId: ids[1] }, select: { outcomeId: true, state: true } })).toEqual(expect.arrayContaining([
         { outcomeId: original.id, state: 'CLEAR' }, { outcomeId: other.id, state: 'FLAG' },
       ]))
+      await vi.waitFor(async () => expect(await loadPageWatchActivation(startedAt)).toMatchObject({
+        awaitingSchedule: 0, awaitingResult: 0, settledWithoutProof: 0, firstClear: 1, firstFlag: 0, terminalExecutions: 1,
+      }))
     } finally { availabilityStatus = 200; otherAvailabilityStatus = 200; transport.mockRestore() }
   }), 30_000)
 

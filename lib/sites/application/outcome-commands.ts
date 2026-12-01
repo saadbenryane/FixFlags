@@ -13,6 +13,7 @@ import { exactSitePageUrl, MAX_ADDITIONAL_PAGE_CHECKS, WATCHABLE_RECORDED_PAGE_S
 import { analysisEnvironmentWhere, includeLegacySiteAnalyses } from './analysis-scope'
 import { loadLegacySiteAnalysisIds } from './legacy-analysis'
 import { MONITORING_COPY as C } from '@/lib/marketing/copy/monitoring'
+import { PAGE_WATCH_SAVED, recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 
 /** Confirm that the walked page should stay available. Does not invent a purchase path. */
 export async function confirmPageAvailability(site: SiteRecord): Promise<SiteOutcomeView | null> {
@@ -255,6 +256,11 @@ export async function watchRecordedPage(input: { site: SiteRecord; auditId: stri
     const existing = checks.find(check => pageAvailabilityTarget(check) === targetUrl)
     if (existing) return { id: existing.id, enabled: existing.enabled }
     const outcome = await createOutcomeAtTarget(tx, { site, kind: 'AVAILABILITY', targetUrl, name: C.pageWatch.name(new URL(targetUrl).pathname) })
+    const binding = outcome?.bindings.find(item => item.required && item.mechanism === 'HTTP_AVAILABILITY')
+    if (outcome?.enabled && binding) await recordSiteLifecycleEvent({
+      name: PAGE_WATCH_SAVED, idempotencyKey: `${PAGE_WATCH_SAVED}:${outcome.id}`, projectId, userId: site.userId,
+      properties: { outcomeId: outcome.id, bindingKey: binding.key, bindingVersion: binding.version },
+    }, tx)
     return outcome && { id: outcome.id, enabled: outcome.enabled }
   })
 }

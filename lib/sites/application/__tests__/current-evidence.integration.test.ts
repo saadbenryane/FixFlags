@@ -121,6 +121,9 @@ run('current Site evidence publication in PostgreSQL', () => {
     const [first, repeated] = await Promise.all([watchRecordedPage(intent), watchRecordedPage(intent)])
     expect(first).toMatchObject({ id: expect.any(String), enabled: true })
     expect(repeated).toEqual(first)
+    const saves = await prisma.siteLifecycleEvent.findMany({ where: { projectId, name: 'page_watch_saved' } })
+    expect(saves).toMatchObject([{ userId, properties: { outcomeId: first!.id, bindingKey: 'page-availability-v1', bindingVersion: 1 } }])
+    expect(JSON.stringify(saves)).not.toContain(pageUrl)
     const checks = await prisma.siteOutcome.findMany({ where: scheduledOutcomesWhere(projectId), include: { bindings: true } })
     expect(checks).toMatchObject([{ id: first!.id, name: '/checkout opens', bindings: [
       { mechanism: 'HTTP_AVAILABILITY', required: true, config: { startUrl: pageUrl, expectedSelector: 'body' } },
@@ -169,6 +172,7 @@ run('current Site evidence publication in PostgreSQL', () => {
     expect(accepted).toHaveLength(MAX_ADDITIONAL_PAGE_CHECKS)
     expect(results[refused]).toMatchObject({ status: 'rejected', reason: { code: 'PAGE_CHECK_LIMIT_REACHED' } })
     expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(MAX_ADDITIONAL_PAGE_CHECKS)
+    expect(await prisma.siteLifecycleEvent.count({ where: { projectId, name: 'page_watch_saved' } })).toBe(MAX_ADDITIONAL_PAGE_CHECKS)
     await setSiteOutcomeEnabled({ site, outcomeId: accepted[0], enabled: false })
     expect(await watchRecordedPage(intents[refused])).toMatchObject({ enabled: true })
     await expect(setSiteOutcomeEnabled({ site, outcomeId: accepted[0], enabled: true })).rejects.toMatchObject({ code: 'PAGE_CHECK_LIMIT_REACHED' })

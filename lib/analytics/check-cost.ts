@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { Prisma } from '@prisma/client'
 
 /**
  * Configured estimates for terminal runs created within the window.
@@ -13,6 +14,11 @@ export type CheckCostSummary = Record<CheckCostCohort | 'perActiveSite', CheckDi
 const MAX_COST_RUNS = 20_000
 
 type CostRow = { owned: boolean; projectId: string | null; cohort: CheckCostCohort; costUsd: number | null; browserCapacityMs: number | null }
+
+/** Reporting queries use the same cost receipt and fixed table alias. */
+export const configuredCheckEstimateSql = Prisma.sql`CASE
+  WHEN cost."pricingBasis" = 'CONFIGURED_ESTIMATE' AND cost."browserCapacityComplete" AND cost."browserCapacityMs" IS NOT NULL
+  THEN cost."estimatedCostUsd"::double precision END`
 
 function percentile(sorted: number[], ratio: number) {
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))] : null
@@ -80,8 +86,7 @@ export async function loadCheckCostSummary(since: Date, windowDays: number): Pro
         ELSE 'otherCheck'
       END AS cohort,
       CASE WHEN cost."browserCapacityComplete" THEN cost."browserCapacityMs" END AS "browserCapacityMs",
-      CASE WHEN cost."pricingBasis" = 'CONFIGURED_ESTIMATE' AND cost."browserCapacityComplete" AND cost."browserCapacityMs" IS NOT NULL
-        THEN cost."estimatedCostUsd"::double precision END AS "costUsd"
+      ${configuredCheckEstimateSql} AS "costUsd"
     FROM cohort a LEFT JOIN audit_run_costs cost ON cost."auditId" = a.id
   `
   return rows.length > MAX_COST_RUNS ? null : summarizeCheckCosts(rows, windowDays)

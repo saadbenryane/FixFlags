@@ -19,6 +19,7 @@ import { loadSiteFirstValueFunnel } from '@/lib/analytics/site-first-value-funne
 import { loadWatchLaunchReadiness } from '@/lib/analytics/watch-launch-readiness'
 import { loadWeeklyScoreboard, type ScoreboardStage } from '@/lib/analytics/weekly-scoreboard'
 import { loadCheckCostSummary, type CostDistribution } from '@/lib/analytics/check-cost'
+import { loadPageWatchActivation } from '@/lib/analytics/page-watch-activation'
 import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
 
 function planPriceUsd(plan: keyof typeof PLAN_DEFINITIONS): number {
@@ -63,6 +64,7 @@ const COST_ROWS = [
 ] as const
 
 const usd = (value: number | null) => (value === null ? 'N/A' : '$' + value.toFixed(3))
+const pageWatchCopy = ADMIN_COPY.analytics.pageWatchActivation
 
 function costValue(cost: CostDistribution) {
   return cost.medianUsd === null ? 'N/A' : usd(cost.medianUsd) + ' median'
@@ -74,7 +76,7 @@ function costDetail(cost: CostDistribution) {
 
 function WatchCoverageGroup<Key extends string>({ copy, counts }: {
   copy: { title: string; description: string; labels: Record<Key, string> }
-  counts: Record<Key, number>
+  counts: Record<NoInfer<Key>, number>
 }) {
   return <section className="space-y-2">
     <h3 className="text-sm font-medium">{copy.title}</h3>
@@ -197,6 +199,7 @@ export default async function AdminAnalyticsPage() {
     firstValueFunnel,
     weeklyScoreboard,
     checkCosts,
+    pageWatchActivation,
   ] = await Promise.all([
     prisma.user.findMany({
       where: { plan: { not: 'FREE' }, subscriptionStatus: { in: ['ACTIVE', 'TRIALING'] } },
@@ -239,6 +242,7 @@ export default async function AdminAnalyticsPage() {
     loadSiteFirstValueFunnel(monthAgo),
     loadWeeklyScoreboard(),
     loadCheckCostSummary(monthAgo, 30),
+    loadPageWatchActivation(monthAgo),
   ])
 
   const mrr = activePaidUsers.reduce(
@@ -429,6 +433,21 @@ export default async function AdminAnalyticsPage() {
           <CardContent className="space-y-5">
             <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchAnalysisCoverage} counts={watchLaunchReadiness.metrics.analysisCoverage} />
             <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchOutcomeCoverage} counts={watchLaunchReadiness.metrics.outcomeCoverage} />
+            <WatchCoverageGroup copy={pageWatchCopy} counts={pageWatchActivation} />
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">{pageWatchCopy.firstResultTime}</dt>
+                <dd className="font-medium tabular-nums">{pageWatchActivation.medianSecondsToResult === null
+                  ? 'N/A' : (pageWatchActivation.medianSecondsToResult / 3600).toFixed(1) + 'h'}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">{pageWatchCopy.firstExecutionCost}</dt>
+                <dd className="font-medium tabular-nums">{usd(pageWatchActivation.configuredCostUsd)}</dd>
+                <dd className="text-muted-foreground">{pageWatchCopy.costCoverage(pageWatchActivation.pricedExecutions, pageWatchActivation.terminalExecutions)}</dd>
+                {pageWatchActivation.medianBrowserMs === null ? null :
+                  <dd className="text-muted-foreground">{pageWatchCopy.browserCoverage((pageWatchActivation.medianBrowserMs / 1000).toFixed(1), pageWatchActivation.measuredExecutions)}</dd>}
+              </div>
+            </dl>
           </CardContent>
         </Card>
         <Card>
