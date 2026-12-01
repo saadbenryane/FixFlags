@@ -92,6 +92,7 @@ export const SITE_RESULTS_GATE = {
   disconnected: 'We couldn’t refresh the check status. The last recorded stage is shown. This does not mean your website failed.',
   retry: 'Retry status updates',
   retryCheck: 'Try this check again',
+  recheckPage: 'Recheck this page',
   retryingCheck: 'Requesting another check…',
   retryUnconfirmed: 'The retry status is unavailable. Try again to check whether it started.',
   sample: 'Explore the interactive sample',

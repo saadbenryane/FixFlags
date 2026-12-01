@@ -32,9 +32,8 @@ export function canManageAudit(
 }
 
 /**
- * Anonymous visitors may retry their OWN failed teaser scan, gated on the
- * anonymous-audit cookie (ANON_AUDIT_IDS_COOKIE) instead of userId.
- * Private teasers stay retryable when the signed creator claim lists this id.
+ * A signed creator claim grants retry access to the same private preview.
+ * Admission separately checks the Site, observed evidence and retry limit.
  */
 export function canRetryAnonymousAudit(
   audit: Pick<Audit, 'userId' | 'isPublic' | 'projectId'>,

@@ -17,6 +17,14 @@ const observation = z.discriminatedUnion('check', [
 ])
 export type SitePreviewObservation = z.infer<typeof observation>
 
+export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
+export const SITE_PREVIEW_VERSION = '2'
+
+export function hasPublicPageFailure(observations: readonly SitePreviewObservation[]): boolean {
+  return observations.some(observation => observation.check === 'page-response' && observation.result === 'attention' &&
+    observation.pageResponse !== undefined && observation.pageResponse.kind !== 'success')
+}
+
 const gate = z.object({
   kind: z.literal('results_gate'), siteId: z.string().min(1), host: z.string().min(1),
   state: z.enum(['running', 'ready', 'failed', 'unavailable']), stage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
@@ -25,7 +33,7 @@ const gate = z.object({
   limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
   retryAuditId: z.string().min(1).optional(),
 }).strict().refine(view => {
-  if (view.retryAuditId && view.state !== 'failed') return false
+  if (view.retryAuditId && view.state !== 'failed' && (view.state !== 'ready' || !hasPublicPageFailure(view.observations))) return false
   if (view.state === 'unavailable') return view.stage === 0 && !view.queued && view.observations.length === 0
   if (view.state === 'ready') return view.stage === 3 && !view.queued
   return !view.queued || view.state === 'running' && view.stage === 0 && view.observations.length === 0

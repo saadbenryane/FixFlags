@@ -6,6 +6,7 @@ import { handleRouteError, apiError } from '@/lib/api/errors'
 import { removeSite, siteRemovalSchema } from '@/lib/sites/application/settings-commands'
 import { readSiteEvidence } from '@/lib/sites/application/site-evidence-read'
 import { loadSiteResultsGate } from '@/lib/sites/application/results-gate'
+import { SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER } from '@/lib/sites/results-gate-contract'
 
 export async function GET(
   request: Request,
@@ -33,7 +34,14 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
     return NextResponse.json(identity)
   }
   // The provisional visitor gets the public page preview through the same read as the page.
-  if (access.decision.role !== 'owner') return NextResponse.json(await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated)))
+  if (access.decision.role !== 'owner') {
+    const view = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
+    if (view.state === 'ready' && request.headers.get(SITE_PREVIEW_VERSION_HEADER) !== SITE_PREVIEW_VERSION) {
+      // Earlier clients only accept a retry ID on an interrupted check.
+      return NextResponse.json({ ...view, retryAuditId: undefined })
+    }
+    return NextResponse.json(view)
+  }
   if (scope === 'preview') {
     const ownerSignal = await readSiteEvidence(access.decision.site, async () => ({ kind: 'site_owned', siteId }))
     return NextResponse.json(ownerSignal)

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { siteViewFixture } from '@/lib/sites/__tests__/site-view-fixture'
+import { SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER } from '@/lib/sites/results-gate-contract'
 
 const mocks = vi.hoisted(() => ({ access: vi.fn(), home: vi.fn(), owner: vi.fn(), gate: vi.fn() }))
 vi.mock('@/lib/sites/request-access', () => ({ requireSiteAccess: mocks.access }))
@@ -55,6 +56,18 @@ it('uses the requested alias and returns only an ownership signal on the preview
   expect(await response.json()).toEqual({ kind: 'site_owned', siteId: 'request-alias' })
   expect(mocks.owner).toHaveBeenCalledTimes(2)
   expect(mocks.home).not.toHaveBeenCalled()
+})
+
+it('offers completed page rechecks to current preview clients while keeping older poll responses readable', async () => {
+  const site = { ...siteViewFixture().site, kind: 'provisional', projectId: null, userId: null }
+  mocks.access.mockResolvedValue({ ok: true, decision: { role: 'provisional_session', authenticated: false, site } })
+  const view = { kind: 'results_gate', state: 'ready', retryAuditId: 'first-check' }
+  mocks.gate.mockResolvedValue(view)
+  const legacy = await GET(request('?scope=preview'), context)
+  const current = await GET(new Request(request('?scope=preview'), { headers: { [SITE_PREVIEW_VERSION_HEADER]: SITE_PREVIEW_VERSION } }), context)
+  expect(await legacy.json()).toEqual({ kind: 'results_gate', state: 'ready' })
+  expect(await current.json()).toEqual(view)
+  expect(current.headers.get('Cache-Control')).toBe('private, no-store')
 })
 
 it('withholds the ownership signal if owner authority changes before publication', async () => {

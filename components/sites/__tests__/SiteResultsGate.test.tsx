@@ -181,6 +181,28 @@ describe('Site results gate', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('offers a direct recheck after a recorded page error and shows fresh evidence on the same preview', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'QUEUED', auditId: 'next-check', siteId: running.siteId, reused: false }))
+      .mockResolvedValueOnce(Response.json({ ...running, stage: 0, queued: true }))
+      .mockResolvedValueOnce(Response.json({ ...running, state: 'ready', stage: 3,
+        observations: [{ check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } }] }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, retryAuditId: 'first-check',
+      observations: [{ check: 'page-response', result: 'attention', pageResponse: { kind: 'http_error', status: 503 } }] }} />)
+    expect(screen.getByText(C.pageResponse.httpError(503))).toBeVisible()
+    const recheck = screen.getByRole('button', { name: C.recheckPage })
+    expect(recheck.compareDocumentPosition(screen.getByRole('link', { name: C.signUp }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    fireEvent.click(recheck)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(screen.getByRole('heading', { name: C.queued.title(running.host) })).toHaveFocus()
+    await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/reports/first-check/retry', expect.objectContaining({ method: 'POST' }))
+    expect(screen.getByText(C.pageResponse.success(200))).toBeVisible()
+    expect(screen.queryByText(C.pageResponse.httpError(503))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: C.recheckPage })).not.toBeInTheDocument()
+  })
+
   it('retires retained observations and stops polling when access is refused', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ code: 'HTTP_404' }, { status: 404 }))
     vi.stubGlobal('fetch', fetcher)

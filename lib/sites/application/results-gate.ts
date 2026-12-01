@@ -39,6 +39,6 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
     observations,
     limitedCoverage: state === 'failed' || (state === 'ready' && (audit?.reportCompleteness !== 'FULL' || PUBLIC_PREVIEW_REQUIRED_CHECKS.some(check => !observations.some(observation => observation.check === check)))),
     continuation: authenticated ? 'claim' : 'sign_in',
-    ...(site.kind === 'provisional' && site.primaryAuditId && audit && canRetryPreview(audit) ? { retryAuditId: site.primaryAuditId } : {}),
+    ...(site.kind === 'provisional' && site.primaryAuditId && audit && canRetryPreview(audit, observations) ? { retryAuditId: site.primaryAuditId } : {}),
   }
 }

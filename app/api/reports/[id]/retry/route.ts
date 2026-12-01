@@ -32,16 +32,16 @@ async function retryReport(params: Promise<{ id: string }>) {
       select: { ...auditAccessSourceSelect, triageAt: true, failureCode: true },
     })
     if (!audit) return apiError('Report not found', 404)
-    if (
-      !canManageAudit(audit, session?.user) &&
-      !canRetryAnonymousAudit(audit, id, anonAuditIds)
-    ) {
+    const hasPreviewClaim = canRetryAnonymousAudit(audit, id, anonAuditIds)
+    if (!canManageAudit(audit, session?.user) && !hasPreviewClaim) {
       return apiError('You do not have access to this report', 403)
     }
 
     const triageDegraded =
       audit.status === 'COMPLETED' && !audit.triageAt && Boolean(audit.failureCode)
-    if (audit.status !== 'FAILED' && !triageDegraded) {
+    // The provisional admission owns the decision about recorded page failures.
+    const provisionalRecheck = hasPreviewClaim && audit.status === 'COMPLETED'
+    if (audit.status !== 'FAILED' && !triageDegraded && !provisionalRecheck) {
       return apiError('Only failed or AI-degraded reports can be retried', 400)
     }
 

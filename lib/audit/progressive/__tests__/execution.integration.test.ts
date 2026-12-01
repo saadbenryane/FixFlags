@@ -1417,6 +1417,7 @@ run('migrated progressive execution', () => {
     availabilityStatus = status
     releaseResources()
     let auditId: string | undefined
+    let recheckId: string | undefined
     try {
       const admitted = await createAndEnqueueAudit({ admission: { kind: 'new-check' }, url: origin + '/', visitorKey })
       auditId = admitted.auditId
@@ -1439,16 +1440,48 @@ run('migrated progressive execution', () => {
       if (status === 200) await vi.waitFor(async () => expect((await loadSiteResultsGate(access.site, false)).observations)
         .toContainEqual({ check: 'title-presence', result: expect.any(String) }), { timeout: 25_000, interval: 150 })
       await completeDocumentScope(auditId)
-      expect(readSitePreview(await loadSiteResultsGate(access.site, false), admitted.siteId))
-        .toMatchObject({ state: 'ready', limitedCoverage: true })
+      const ready = readSitePreview(await loadSiteResultsGate(access.site, false), admitted.siteId)
+      expect(ready).toMatchObject({ state: 'ready', limitedCoverage: true })
       expect(await selectPreview()).toEqual(firstReceipt)
+      const viewer = { userId: null, visitorKey, anonymousAuditIds: [auditId] }
+      if (status === 200) {
+        expect(ready).not.toHaveProperty('retryAuditId')
+        await expect(retryAudit(auditId, viewer)).rejects.toMatchObject({ status: 409 })
+        return
+      }
+
+      expect(ready).toMatchObject({ retryAuditId: auditId })
+      await expect(retryAudit(auditId, { ...viewer, anonymousAuditIds: [] })).rejects.toMatchObject({ status: 403 })
+      await expect(retryAudit(auditId, { ...viewer, visitorKey: randomUUID() })).rejects.toMatchObject({ status: 409 })
+      availabilityStatus = 200
+      const recheck = await retryAudit(auditId, viewer)
+      recheckId = recheck.auditId!
+      expect(recheck).toMatchObject({ reused: false, siteId: admitted.siteId })
+      expect(await retryAudit(auditId, viewer)).toMatchObject({ reused: true, auditId: recheckId })
+      await completeDocumentScope(recheckId)
+      const refreshed = await resolveSiteAccess(admitted.siteId, { sessionKey: visitorKey })
+      if (!refreshed.ok) throw new Error('The initiating browser lost its preview after the recheck')
+      const latest = await loadSiteResultsGate(refreshed.site, false)
+      expect(latest).toMatchObject({ state: 'ready', observations: expect.arrayContaining([
+        { check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } },
+      ]) })
+      expect(latest).not.toHaveProperty('retryAuditId')
+      await expect(retryAudit(recheckId, { ...viewer, anonymousAuditIds: [recheckId] })).rejects.toMatchObject({ status: 409 })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: recheckId } })).toMatchObject({
+        url: origin + '/', parentId: auditId, isPublic: false, skipUsageCount: true,
+      })
+      expect((await loadSiteResultsGate(access.site, false)).observations).toContainEqual({
+        check: 'page-response', result: 'attention', pageResponse: { kind: 'http_error', status: 503 },
+      })
     } finally {
       availabilityStatus = 200
       await browserQueue.resume()
       transport.mockRestore(); allowance.mockRestore(); claimCookie.mockRestore()
       if (auditId) {
         await prisma.provisionalSite.deleteMany({ where: { sessionKey: visitorKey } })
-        await prisma.siteLifecycleEvent.deleteMany({ where: { idempotencyKey: { in: [`analyze_started:${auditId}`, publicPreviewEventKey(auditId)] } } })
+        await prisma.siteLifecycleEvent.deleteMany({ where: { idempotencyKey: { in: [`analyze_started:${auditId}`, publicPreviewEventKey(auditId),
+          ...(recheckId ? [`${PUBLIC_PREVIEW_RETRY_STARTED}:${recheckId}`] : [])] } } })
+        if (recheckId) await prisma.audit.deleteMany({ where: { id: recheckId } })
         await prisma.audit.deleteMany({ where: { id: auditId } })
       }
     }

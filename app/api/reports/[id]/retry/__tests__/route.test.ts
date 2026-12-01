@@ -135,6 +135,20 @@ describe('POST /api/reports/[id]/retry', () => {
     expect(res.status).toBe(400)
   })
 
+  it('delegates a signed provisional page recheck to evidence-aware admission', async () => {
+    resolveSessionUser.mockResolvedValue(null)
+    canManageAudit.mockReturnValue(false)
+    canRetryAnonymousAudit.mockReturnValue(true)
+    prismaMock.audit.findUnique.mockResolvedValue(baseAudit({ userId: null, projectId: null, status: 'COMPLETED', failureCode: null }))
+    retryAudit.mockRejectedValueOnce(new ParentAuditError('This check has no recorded page failure to recheck.', 409))
+    const refused = await POST(postReq(), { params: Promise.resolve({ id: 'anon-1' }) })
+    expect(refused.status).toBe(409)
+    retryAudit.mockResolvedValueOnce({ status: 'QUEUED', auditId: 'another-check', siteId: 'same-site' })
+    const allowed = await POST(postReq(), { params: Promise.resolve({ id: 'anon-1' }) })
+    expect(await allowed.json()).toMatchObject({ auditId: 'another-check', siteId: 'same-site' })
+    expect(allowed.headers.get('Cache-Control')).toBe('private, no-store')
+  })
+
   it('returns 200 and enqueues retry when audit is FAILED', async () => {
     retryAudit.mockResolvedValue({ status: 'QUEUED' })
     prismaMock.audit.findUnique.mockResolvedValue(baseAudit({ status: 'FAILED' }))

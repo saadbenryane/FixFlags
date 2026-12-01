@@ -54,7 +54,9 @@ import { anonymousReviewDepth, asReviewDepth, type ReviewDepth } from '@/lib/aud
 import type { Plan } from '@prisma/client'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { PUBLIC_PREVIEW_RETRY_STARTED, PUBLIC_PREVIEW_TELEMETRY_VERSION } from '@/lib/analytics/public-preview-event'
-import { PUBLIC_PREVIEW_RETRY, failedPreviewRoot, privatePublicPreview, publicPreviewRetrySpecWhere } from './public-preview-scope'
+import { PUBLIC_PREVIEW_RETRY, publicPreviewRoot, privatePublicPreview, publicPreviewRetrySpecWhere } from './public-preview-scope'
+import { hasPublicPageFailure } from '@/lib/sites/results-gate-contract'
+import { readPublicPreviewObservations } from './checks/public-site-preview'
 import { assertAdminDomainActor } from '@/lib/admin/domain-actor'
 import { assertScheduledClaim, staleScheduledClaim, type ScheduledClaimProject } from '@/lib/sites/application/scheduled-admission'
 import { RateLimitError, RateLimitUnavailableError } from '@/lib/security/rate-limit'
@@ -620,13 +622,17 @@ export async function createAndEnqueueAudit(
       })
       if (previewRetry) {
         if (!visitorKey || !ownedSite || ownedSite.claimedProjectId) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
-        const root = await tx.audit.findFirst({ where: { ...failedPreviewRoot, id: options.parentId, url }, select: { id: true } })
+        const root = await tx.audit.findFirst({ where: { ...publicPreviewRoot, id: options.parentId, url,
+          status: { in: ['COMPLETED', 'FAILED'] } }, select: { id: true, status: true } })
         if (!root) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
         const prior = await tx.audit.findFirst({ where: { ...privatePublicPreview, url, parentId: root.id,
           executionSpec: publicPreviewRetrySpecWhere }, select: { id: true, status: true, parentId: true } })
         if (ownedSite.primaryAuditId !== root.id && (!prior || ownedSite.primaryAuditId !== prior.id))
           throw new ParentAuditError('This website has a newer check. Refresh to see it.', 409)
         if (prior) return packageAudit(tx, { ...prior, reused: true })
+        if (root.status === 'COMPLETED' && !hasPublicPageFailure(await readPublicPreviewObservations(tx, { auditId: root.id, pageUrl: url }))) {
+          throw new ParentAuditError('This check has no recorded page failure to recheck.', 409)
+        }
       }
       // Someone already saved this browser's board for the website. Leave that
       // claim on the account and continue as a new visitor with a new board.

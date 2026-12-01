@@ -7,7 +7,7 @@ import { Check, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
-import { readSitePreview, type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
+import { readSitePreview, SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER, type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
 import styles from './SiteResultsGate.module.css'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -33,7 +33,9 @@ function observationCopy(observation: SitePreviewObservation) {
 }
 
 async function fetchPreviewStatus(siteId: string, signal: AbortSignal) {
-  const { response, body } = await fetchJsonWithDeadline(`/api/sites/${encodeURIComponent(siteId)}?scope=preview`, { cache: 'no-store', signal })
+  const { response, body } = await fetchJsonWithDeadline(`/api/sites/${encodeURIComponent(siteId)}?scope=preview`, {
+    cache: 'no-store', signal, headers: { [SITE_PREVIEW_VERSION_HEADER]: SITE_PREVIEW_VERSION },
+  })
   if ([401, 403, 404, 410].includes(response.status)) return { kind: 'access_lost' } as const
   const next = response.ok ? readSitePreview(body, siteId) : null
   if (!next) throw new SiteActionError(C.retryUnconfirmed)
@@ -148,7 +150,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const saveNote = view.state === 'failed' ? C.saveFailedNote
     : hasObservations ? C.saveNote : running ? C.savePendingNote : C.saveEmptyNote
 
-  async function retryFailedCheck(auditId: string) {
+  async function requestPreviewRecheck(auditId: string) {
     await checkRetry.submit(async signal => {
       let refusal: unknown
       try {
@@ -218,7 +220,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
       </div> : <div className={styles.actions}>
         {retryAuditId ? <>
           <Button type="button" size="lg" aria-disabled={checkRetry.busy} aria-busy={checkRetry.busy} className="w-full"
-            onClick={() => void retryFailedCheck(retryAuditId)}>{checkRetry.busy ? C.retryingCheck : C.retryCheck}</Button>
+            onClick={() => void requestPreviewRecheck(retryAuditId)}>{checkRetry.busy ? C.retryingCheck : view.state === 'ready' ? C.recheckPage : C.retryCheck}</Button>
           {checkRetry.error ? <p role="status" className={styles.note}>{checkRetry.error.message}</p> : null}
         </> : null}
         {offerNewCheck && <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>}
