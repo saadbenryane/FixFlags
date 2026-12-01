@@ -1,6 +1,6 @@
 import type { Resend } from 'resend'
 import { z } from 'zod'
-import { MAX_NOTIFICATION_MESSAGE_BYTES, MAX_NOTIFICATION_ATTACHMENT_BYTES } from '@/lib/sites/repair-budgets'
+import { MAX_NOTIFICATION_ATTACHMENTS, MAX_NOTIFICATION_MESSAGE_BYTES, MAX_NOTIFICATION_ATTACHMENT_BYTES } from '@/lib/sites/repair-budgets'
 
 export const NOTIFICATION_REQUEST_TIMEOUT_MS = 20_000
 const PROVIDER_IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60_000
@@ -32,7 +32,7 @@ export const notificationEmailSnapshotSchema = z.object({
   firstAttemptAt: z.string().datetime({ offset: true }).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   attachments: z.array(z.object({ filename: z.string().min(1).max(200), content: z.string().min(1).max(MAX_NOTIFICATION_ATTACHMENT_BYTES),
-    contentType: z.literal('text/plain') }).strict()).max(8).optional(),
+    contentType: z.literal('text/plain') }).strict()).max(MAX_NOTIFICATION_ATTACHMENTS).optional(),
 }).strict()
 
 /** Provider keys expire. A stable key cannot make an arbitrarily late replay safe. */

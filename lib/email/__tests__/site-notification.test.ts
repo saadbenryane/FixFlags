@@ -210,7 +210,9 @@ describe('combined Site notification', () => {
       regressions: Array.from({ length: 9 }, (_, index) => ({ id: `problem-${index}` })),
       recoveries: [{ id: 'fixed', problem: 'Old problem' }] })
     expect(message.text.match(/A problem needs your attention\./g)).toHaveLength(6)
-    expect(message.text).toContain('4 more updates')
+    expect(message.text).toContain('/flags/fixed?source=watch-email')
+    expect(message.text).toContain('What improved')
+    expect(message.text).toContain('Instructions for the other problems')
     const remaining = message.attachments!.map(file => Buffer.from(file.content, 'base64').toString('utf8')).join('\n')
     for (const id of ['problem-6', 'problem-7', 'problem-8']) expect(remaining).toContain(id)
     expect(remaining).toContain('This is the first read of each remaining source')
@@ -223,5 +225,48 @@ describe('combined Site notification', () => {
     expect(empty.subject).toBe('example.com: Website update')
     expect(empty.text).not.toContain('resolved')
     expect(empty.text).toContain('View website:')
+  })
+
+  it('keeps every recovery from a mixed update reachable at the original evidence link', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.fixflags.test')
+    const recoveries = Array.from({ length: 12 }, (_, index) => ({ id: `resolved/${index}`, problem: `Earlier problem ${index}` }))
+    const message = renderSiteNotification({ projectId: 'site-1', url: 'https://example.com', name: null, checkedAt: null,
+      regressions: Array.from({ length: 8 }, (_, index) => ({ id: `problem-${index}`, repairPrompt: `Fix ${index}` })), recoveries })
+    expect(message.text).toContain('What improved')
+    expect(message.text).toContain('evidence links to 10 more recoveries from this check')
+    expect(message.text).toContain('fixflags-more-recoveries-1.txt')
+    const appendix = message.attachments!.find(file => file.filename.startsWith('fixflags-more-recoveries-'))!
+    const appendixText = Buffer.from(appendix.content, 'base64').toString('utf8')
+    for (const [index, flag] of recoveries.entries()) {
+      const href = `https://validation.fixflags.test/sites/site-1/flags/${encodeURIComponent(flag.id)}?source=watch-email`
+      expect(index < 2 ? message.text : appendixText).toContain(href)
+    }
+    expect(message.attachments).toHaveLength(8)
+  })
+
+  it('keeps both sets of source references complete when the attachment budget reduces the preview', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.fixflags.test')
+    const regressions = Array.from({ length: 5000 }, (_, i) => ({ id: `problem-${i}-${'p'.repeat(190)}`, repairPrompt: 'Repair this problem' }))
+    const recoveries = Array.from({ length: 5000 }, (_, i) => ({ id: `resolved-${i}-${'r'.repeat(190)}` }))
+    const message = renderSiteNotification({ projectId: 'site-1', url: 'https://example.com', name: null, checkedAt: null,
+      regressions, recoveries })
+    expect(message.attachments!.length).toBeLessThanOrEqual(8)
+    const repairReferences: string[] = [], recoveryLinks: string[] = []
+    for (const file of message.attachments!) {
+      expect(Buffer.byteLength(file.content)).toBeLessThanOrEqual(1024 * 1024)
+      const text = Buffer.from(file.content, 'base64').toString('utf8')
+      if (file.filename.startsWith('fixflags-more-fixes-')) repairReferences.push(...JSON.parse(text.split('Source Flag IDs: ')[1]))
+      if (file.filename.startsWith('fixflags-more-recoveries-')) recoveryLinks.push(...text.split('\n').filter(line => line.startsWith('https://')))
+    }
+    const visibleRegressions = regressions.length - repairReferences.length
+    const visibleRecoveries = recoveries.length - recoveryLinks.length
+    expect(visibleRegressions).toBeLessThan(6)
+    expect(visibleRecoveries).toBeGreaterThan(2)
+    expect(repairReferences).toEqual(regressions.slice(visibleRegressions).map(flag => flag.id))
+    expect(recoveryLinks).toEqual(recoveries.slice(visibleRecoveries).map(flag =>
+      `https://validation.fixflags.test/sites/site-1/flags/${flag.id}?source=watch-email`))
+    for (const flag of [...regressions.slice(0, visibleRegressions), ...recoveries.slice(0, visibleRecoveries)]) {
+      expect(message.text).toContain(`/flags/${flag.id}?source=watch-email`)
+    }
   })
 })
