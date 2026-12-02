@@ -1321,15 +1321,16 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(claimed.audit.id).toBe(auditId)
       expect(await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourceFlags)
       expect(await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourcePages)
-      expect(claimed.watch.interval).not.toBeNull()
-      expect(claimed.uptime?.enabled).toBe(true)
+      expect(claimed.watch).toMatchObject({ state: 'off', interval: null, nextRunAt: null, label: 'Not monitored' })
+      expect(claimed.uptime?.enabled ?? false).toBe(false)
+      expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: claimed.site.projectId! } })).toBeNull()
       expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisional.id } }))
         .toMatchObject({ claimedProjectId: claimed.site.projectId, primaryAuditId: auditId })
       writeFileSync(directory + '/observations.json', JSON.stringify({ target, ordinaryUrlEntry: true,
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
         sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
-        defaultMonitoring: true, providerTransport: 'refused',
+        monitoringActiveAfterClaim: false, providerTransport: 'refused',
         fixtureAccount: signupProof ? 'ordinary browser signup, installed mail SDK with controlled loopback acceptance, native verification link and automatic sign-in'
           : 'verified account seeded locally, not signup or email delivery proof',
         signupVerificationRequired: signupProof, actualInboxDelivery: false,
