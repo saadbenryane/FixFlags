@@ -75,9 +75,9 @@ Run the read-only check from an authenticated Railway CLI session with access to
 npm --silent run ops:postgres-volume -- "$FIXFLAGS_RAILWAY_PROJECT_ID"
 ```
 
-The check reads the attached volume's capacity and recent disk usage from Railway. It runs without FixFlags, PostgreSQL or Redis access. Its JSON status and exit code are `ok` (0), `warning` (1), `urgent` (2) or `unknown` (3). Investigate at 70% and treat 85% as urgent. A current growth estimate also makes the check urgent if it projects a full disk within 72 hours. This estimate requires at least 12 hours of uninterrupted positive disk readings within the last 24 hours. A missing, stale or unconfirmed reading reports `unknown`. Investigate persistent telemetry loss. Review the seven-day Railway disk history before deciding how to recover space. [Railway volume metrics](https://docs.railway.com/observability/metrics)
+The check reads the attached volume's capacity and recent disk usage from Railway. It accepts measurements only when both the volume and its current mount match the production Postgres inventory. It runs without FixFlags, PostgreSQL or Redis access. Its JSON status and exit code are `ok` (0), `warning` (1), `urgent` (2) or `unknown` (3). Investigate at 70% and treat 85% as urgent. A current growth estimate also makes the check urgent if it projects a full disk within 72 hours. This estimate requires at least 12 hours of uninterrupted positive disk readings within the last 24 hours. A missing, stale or unconfirmed reading reports `unknown`. Investigate persistent telemetry loss. Review the seven-day Railway disk history before deciding how to recover space. [Railway volume metrics](https://docs.railway.com/observability/metrics)
 
-On December 2 the live check reported 3,681.6 MB used of 5,000 MB (73.6%, `warning`) while pointed at unreachable PostgreSQL and Redis addresses. Railway recorded the sample at 04:48 UTC. Automatic delivery to an operator is still open. Route alerts outside FixFlags and verify delivery before relying on them. [Railway observability monitors](https://docs.railway.com/observability#monitors)
+On December 2 at 13:02 UTC, the matched production mount measured 3,649.2 MB used of 5,000 MB (73.0%, `warning`). A provider query for this mount returned both tagged observations and untagged observations. The check uses only the tagged series for the current mount. The workspace was on Hobby, and the production project had no observability dashboards or project notification rules. Railway's configurable monitors require Pro. Automatic delivery to an operator is still open. Route alerts outside FixFlags and verify delivery before relying on them. [Railway observability monitors](https://docs.railway.com/observability#monitors)
 
 If Postgres cannot start because the volume is full, SQL deletes and vacuum are unavailable. Preserve the database-managed files and WAL. Check for an approved recovery point and provider-supported capacity recovery. Ordinary vacuum makes space reusable inside the database. Scheduled run-data retention uses ordinary vacuum and reports database bytes as a share of the configured cap. This metric excludes other filesystem usage, including separately retained archives and WAL. Use the provider volume metric and filesystem reading for headroom. A table rewrite needs working space, a tested recovery point, and a maintenance window.
 
@@ -114,10 +114,11 @@ The 04:30 and 04:40 UTC production cycles each recorded six first-attempt online
 ## Independent encrypted database backups
 
 The maintained job is `ops/database-backup/backup.py`, packaged separately by
-`ops/database-backup/Dockerfile`. It is prepared, not activated. The October 28
-read-only production inspection found no Railway volume backup schedule or
-snapshot, and PostgreSQL `archive_mode=off`. The manually retained cutover dumps
-and completed isolated restore remain distinct evidence.
+`ops/database-backup/Dockerfile`. Activation is pending. The December 2 read-only
+inspection of the mounted production Postgres volume found zero Railway snapshots
+and zero backup schedules. Railway also reported point-in-time recovery disabled.
+Manually retained cutover dumps and the completed isolated restore have separate
+receipts.
 
 Proposed activation uses a private bucket in a separate `fixflags-recovery`
 Railway project, with a daily 03:00 UTC job in the existing production project

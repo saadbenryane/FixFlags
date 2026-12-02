@@ -8,28 +8,23 @@ const MIN_TREND_DURATION_MS = 12 * HOUR_MS
 const MAX_TREND_DURATION_MS = 24 * HOUR_MS
 const URGENT_HEADROOM_HOURS = 72
 
-const volumeInventory = z.object({
-  project: z.literal('FixFlags'),
-  environment: z.literal('production'),
-  volumes: z.array(z.object({
-    serviceName: z.string().nullable(),
-    sizeMB: z.number().positive(),
-    status: z.string(),
-    isPendingDeletion: z.boolean(),
-    deletedAt: z.string().nullable(),
-  })),
-})
-
-const volumeMetrics = z.object({
-  service: z.literal('Postgres'),
-  environment: z.literal('production'),
-  measurements: z.object({
-    DISK_USAGE_GB: z.array(z.object({
-      ts: z.iso.datetime({ offset: true }),
-      value: z.number().nonnegative(),
-    })).max(1500),
+const diskSeries = z.array(z.object({
+  measurement: z.string(),
+  tags: z.object({
+    volumeId: z.string().nullable(),
+    volumeInstanceId: z.string().nullable(),
   }),
-})
+  values: z.array(z.object({
+    ts: z.number().int(),
+    value: z.number().nonnegative(),
+  })).max(1500),
+}))
+
+export interface PostgresVolume {
+  id: string
+  volumeId: string
+  sizeMB: number
+}
 
 type UnknownReason = 'inventory_unavailable' | 'metrics_unavailable' | 'invalid_inventory'
   | 'volume_unconfirmed' | 'invalid_metrics' | 'missing_sample' | 'stale_sample'
@@ -73,27 +68,22 @@ function recentTrend(samples: Sample[], latest: Sample, capacityMB: number) {
 }
 
 export function assessPostgresVolume(
-  inventory: unknown,
+  volume: PostgresVolume,
   metrics: unknown,
   now: number,
 ): PostgresVolumeAssessment {
-  if (inventory === undefined) return { status: 'unknown', reason: 'inventory_unavailable' }
-  const parsedInventory = volumeInventory.safeParse(inventory)
-  if (!parsedInventory.success) return { status: 'unknown', reason: 'invalid_inventory' }
-  const attached = parsedInventory.data.volumes.filter(volume =>
-    volume.serviceName === 'Postgres' && !volume.isPendingDeletion && volume.deletedAt === null,
-  )
-  const [volume] = attached
-  if (attached.length !== 1 || volume?.status !== 'Ready') {
-    return { status: 'unknown', reason: 'volume_unconfirmed' }
-  }
-
   if (metrics === undefined) return { status: 'unknown', reason: 'metrics_unavailable' }
-  const parsedMetrics = volumeMetrics.safeParse(metrics)
+  const parsedMetrics = diskSeries.safeParse(metrics)
   if (!parsedMetrics.success) return { status: 'unknown', reason: 'invalid_metrics' }
+  const matching = parsedMetrics.data.filter(series => series.measurement === 'DISK_USAGE_GB'
+    && series.tags.volumeId === volume.volumeId && series.tags.volumeInstanceId === volume.id)
+  const [disk] = matching
+  if (!disk) return { status: 'unknown', reason: 'missing_sample' }
+  if (matching.length !== 1) return { status: 'unknown', reason: 'invalid_metrics' }
+
   const byTime = new Map<number, Sample>()
-  for (const sample of parsedMetrics.data.measurements.DISK_USAGE_GB) {
-    const time = Date.parse(sample.ts)
+  for (const sample of disk.values) {
+    const time = sample.ts * 1000
     const usedMB = sample.value * 1000
     const previous = byTime.get(time)
     if (!Number.isFinite(time) || time > now || !Number.isFinite(usedMB)
