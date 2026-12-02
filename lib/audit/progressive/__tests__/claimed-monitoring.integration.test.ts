@@ -7,6 +7,7 @@ import { assessTriageRecommendations } from '@/lib/audit/triage-grounding'
 import { triageOutputSchema } from '@/lib/audit/judge-triage-schema'
 import { flagKeyForRow } from '@/lib/audit/persist'
 import { TASK_QUEUES } from '../queues'
+import { serializeArtifact } from '../contracts'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { createServer } from 'node:http'
@@ -50,6 +51,7 @@ import { registerSiteOutcomeTools } from '@/lib/mcp/tools/sites'
 import { MCP_TOOLS } from '@/lib/mcp/tool-manifest'
 import { loadSiteCheckResultPage } from '@/lib/sites/application/check-results'
 import type { SiteCheckResult } from '@/lib/sites/check-results'
+import { FINDING_LABEL_COPY } from '@/lib/marketing/copy/finding-labels'
 
 const cookieState = vi.hoisted(() => ({ values: new Map<string, string>() }))
 const chatModel = vi.hoisted(() => vi.fn())
@@ -266,12 +268,13 @@ run('URL-first analysis through claim and monitored repair', () => {
     expect(source.htmlMetadata).toMatchObject({ pageText: expect.stringContaining('Lorem ipsum'),
       renderedCopy: { pageText: expect.not.stringContaining('Lorem ipsum'), h1s: ['Useful service for your team'], complete: true } })
     const flag = await prisma.flag.findFirstOrThrow({ where: { auditId: source.id, checkId: 'security-csp-unsafe-inline' } })
+    const timelineFlag = { id: flag.id, title: FINDING_LABEL_COPY['security-csp-unsafe-inline'] }
     expect(source).toMatchObject({ userId: null, projectId: null, isPublic: false })
     const provisional = (await loadSiteRecord(anonymous.siteId!))!
     const creatorHistory = await loadMonitoringHistory(provisional)
     expect(creatorHistory.timeline.map(entry => entry.id)).toEqual([source.id])
     expect(creatorHistory.trend.map(entry => entry.id)).toEqual([source.id])
-    expect(creatorHistory.timeline[0].flags).toEqual(expect.arrayContaining([{ id: flag.id, title: flag.problem }]))
+    expect(creatorHistory.timeline[0].flags).toEqual(expect.arrayContaining([timelineFlag]))
     expect(await resolveAuditAccess(source, null, undefined, await readClaimedAnonymousIds())).toBe('anonymous_teaser')
     expect(await resolveAuditAccess(source, null)).toBe('denied')
     expect(await resolveAuditAccess(source, { id: owner })).toBe('denied')
@@ -337,7 +340,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     expect((await mcpCall(owner, MCP_TOOLS.getFlag.name, { siteId: site.siteId, flagId: flag.id })).structuredContent)
       .toMatchObject({ flag: { sourceFlagId: flag.id, verificationState: 'verified' } })
     expect((await askAgent('agent-recovered')).reply).toMatch(/^Yes\./)
-    expect((await loadMonitoringHistory(site)).timeline.find(entry => entry.id === source.id)?.flags).toEqual(expect.arrayContaining([{ id: flag.id, title: flag.problem }]))
+    expect((await loadMonitoringHistory(site)).timeline.find(entry => entry.id === source.id)?.flags).toEqual(expect.arrayContaining([timelineFlag]))
     repaired = false
     const tick = new Date()
     // Make broad evidence due without moving only the scheduler's lease clock.
@@ -453,19 +456,21 @@ run('URL-first analysis through claim and monitored repair', () => {
       orderBy: { id: 'asc' } })).toEqual(retainedAssessments)
   }, 240_000)
 
-  it.each(['missing-linked-page', 'rejected-advisory', 'missing-primary-metadata', 'missing-primary-capture', 'interrupted-after-guidance', 'incomplete-prescriptions'] as const)(
+  it.each(['missing-linked-page', 'rejected-advisory', 'missing-primary-metadata', 'missing-primary-capture', 'linked-page-guidance', 'missing-linked-metadata', 'interrupted-after-guidance', 'incomplete-prescriptions'] as const)(
     'settles committed partial triage and its independent prescription obligation: %s', async condition => {
       // Controlled triage/provider fixtures exercise real persistence, finalization,
       // private storage and the durable worker. They do not prove live AI quality.
       const project = await prisma.project.upsert({ where: { userId_canonicalHost: { userId: owner, canonicalHost: 'example.com' } },
         create: { userId: owner, canonicalHost: 'example.com', url: origin, name: 'Partial triage lifecycle' }, update: {} })
       const primaryMissing = condition === 'missing-primary-metadata', captureMissing = condition === 'missing-primary-capture'
+      const linkedGuidance = condition === 'linked-page-guidance', linkedMissing = condition === 'missing-linked-metadata'
+      const linkedSource = linkedGuidance || linkedMissing
       const incompletePrescriptions = condition === 'incomplete-prescriptions'
-      const failedPrescriptions = primaryMissing || captureMissing || incompletePrescriptions
+      const failedPrescriptions = primaryMissing || linkedMissing || captureMissing || incompletePrescriptions
       const interrupted = condition === 'interrupted-after-guidance'
       let originalAuditLimit: number | undefined
       const completion = interrupted ? vi.spyOn(prescriptionSettlement, 'settlePrescriptionAudit').mockRejectedValueOnce(new Error('Controlled interruption after guidance commit')) : null
-      const linkedUrl = origin + '/linked', reviewUrl = primaryMissing ? linkedUrl : pageUrl
+      const linkedUrl = origin + '/linked', reviewUrl = linkedSource ? linkedUrl : pageUrl
       const metadata = parseMetadataFromHtml('<title>Plan releases together. Coordinate your team.</title><h1>Release planning for teams</h1>', reviewUrl)
       metadata.renderedCopy = { version: 1, pageUrl: reviewUrl, complete: true, textTruncated: false,
         pageText: 'Release planning for teams', h1s: ['Release planning for teams'], h2s: [] }
@@ -482,21 +487,30 @@ run('URL-first analysis through claim and monitored repair', () => {
           assessmentState: 'ASSESSED', confidence: 0.5, summary: 'Controlled observed scope.' })), newFlags: grounded.admitted })
       const audit = await prisma.audit.create({ data: { userId: owner, projectId: project.id, url: pageUrl, status: 'FINALIZING',
         startedAt: new Date(), includeAi: true, skipUsageCount: true,
-        htmlMetadata: primaryMissing ? Prisma.DbNull : metadata as unknown as Prisma.InputJsonValue,
+        htmlMetadata: primaryMissing || linkedGuidance ? Prisma.DbNull : (linkedMissing
+          ? parseMetadataFromHtml('<title>Homepage only</title>', pageUrl) : metadata) as unknown as Prisma.InputJsonValue,
         executionSpec: { version: 1, engine: 'progressive-v1', scope: 'SITE', targetUrl: pageUrl,
           environment: 'production', checks: {}, outcomes: [], verificationTarget: null },
         pages: { create: [pageUrl, linkedUrl].map((url, position) => ({ url, normalizedUrl: url,
-          position, role: position ? 'linked' : 'primary', status: 'COMPLETED' })) } }, include: { pages: { orderBy: { position: 'asc' } } } })
+          position, role: position ? 'linked' : 'primary', status: 'COMPLETED',
+          ...(linkedGuidance && position === 1 ? { htmlMetadata: metadata as unknown as Prisma.InputJsonValue } : {}),
+        })) } }, include: { pages: { orderBy: { position: 'asc' } } } })
       capturedAudits.push(audit.id)
-      const review: PageEvidence = { pageId: audit.pages[primaryMissing ? 1 : 0]!.id, url: reviewUrl, metadata,
+      const review: PageEvidence = { pageId: audit.pages[linkedSource ? 1 : 0]!.id, url: reviewUrl, metadata,
         desktop: null, mobile: null, desktopScreenshot: true, mobileScreenshot: false, desktopBase64: '', mobileBase64: null,
         flowScan: false, flags: [], failedModules: [], detectedTech: [], industryGuess: null,
         triage: { output, assessment: grounded.assessment, usage: { inputTokens: 1, outputTokens: 1, model: 'controlled-triage' } } }
-      const absent: PageEvidence = { ...review, pageId: audit.pages[primaryMissing ? 0 : 1]!.id, url: primaryMissing ? pageUrl : linkedUrl,
+      const absent: PageEvidence = { ...review, pageId: audit.pages[linkedSource ? 0 : 1]!.id, url: linkedSource ? pageUrl : linkedUrl,
         metadata: null, desktopScreenshot: false, triage: undefined, failedModules: ['metadata'] }
-      const pages = condition === 'rejected-advisory' ? [review] : primaryMissing ? [absent, review] : [review, absent]
+      const pages = condition === 'rejected-advisory' ? [review] : linkedSource ? [absent, review] : [review, absent]
+      const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a56sAAAAASUVORK5CYII='
       let expectedKeys: string[] = []
-      const provider = vi.spyOn(prescription, 'runPrescriptionWithRetry').mockImplementation(async input => {
+      const provider = vi.spyOn(prescription, 'runPrescriptionWithRetry').mockImplementation(async (input, desktop, mobile) => {
+        if (linkedGuidance) {
+          expect(input).toMatchObject({ url: linkedUrl, metadata: { pageText: 'Release planning for teams' } })
+          expect(desktop).toEqual({ mediaType: 'image/png', data: image })
+          expect(mobile).toBeNull()
+        }
         const keys = [...new Set(input.existingFlags.map(flag => flag.flagKey))]
         expect(keys).toEqual(expectedKeys)
         expect(input.existingFlags.every(flag => flag.attention === 'recommendation')).toBe(true)
@@ -510,10 +524,17 @@ run('URL-first analysis through claim and monitored repair', () => {
           usage: { inputTokens: 1, outputTokens: 1, model: 'controlled-prescription' } }
       })
       try {
-        const capturedPage = primaryMissing || captureMissing ? audit.pages[1]! : audit.pages[0]!
+        const capturedPage = linkedGuidance || captureMissing ? audit.pages[1]! : audit.pages[0]!
         const key = 'capture-p' + capturedPage.position + '-g1'
-        const url = await uploadScreenshot(audit.id, 'desktop', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a56sAAAAASUVORK5CYII=', 'base64'), key)
+        const url = await uploadScreenshot(audit.id, 'desktop', Buffer.from(image, 'base64'), key)
         await prisma.screenshot.create({ data: { auditId: audit.id, pageId: capturedPage.id, device: 'DESKTOP', url, width: 1, height: 1 } })
+        if (linkedGuidance) await prisma.auditExecutionTask.create({ data: { auditId: audit.id, pageUrl: linkedUrl,
+          targetKey: 'task:captures:linked', scopeKey: 'audit:linked', source: 'EXECUTION', status: 'COMPLETED',
+          workKind: 'captures', workState: 'COMPLETED', workGeneration: 1,
+          workResult: serializeArtifact('captures', { pageId: capturedPage.id, snapshot: { desktopUrl: url, mobileUrl: null,
+            desktopFinalUrl: linkedUrl, desktopBase64: null, mobileBase64: null, desktopHtml: null, consoleErrors: [],
+            captureFailures: [], captureStatus: { desktop: 'ok', mobile: 'pending' } } }),
+        } })
         const startedAt = new Date(), ctx: PipelineContext = { auditId: audit.id, deadline: Date.now() + 30_000,
           startedAt, clock: systemClock, includeAi: true, pagespeedCalls: 0, usage: { inputTokens: 1, outputTokens: 1, models: ['controlled-triage'] },
           trace: { executionId: audit.id, traceId: audit.id, attempt: 1 }, events: { log: async () => {} } }
@@ -541,7 +562,8 @@ run('URL-first analysis through claim and monitored repair', () => {
         }
         await vi.waitFor(async () => {
           const task = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: audit.id, workKind: 'prescription' } })
-          expect(task).toMatchObject(primaryMissing ? { workState: 'BLOCKED', workErrorCode: 'PRESCRIPTION_PRIMARY_METADATA_MISSING' }
+          expect(task).toMatchObject(primaryMissing || linkedMissing ? { workState: 'BLOCKED',
+            workErrorCode: linkedMissing ? 'PRESCRIPTION_PAGE_METADATA_MISSING' : 'PRESCRIPTION_PRIMARY_METADATA_MISSING' }
             : captureMissing ? { workState: 'RETRY_WAIT', workErrorCode: 'PRESCRIPTION_PRIMARY_CAPTURE_MISSING' }
             : incompletePrescriptions ? { workState: 'BLOCKED', workErrorCode: 'AI_CONTRACT_INVALID' } : { workState: 'COMPLETED' })
         }, { timeout: 15_000, interval: 50 })
@@ -560,15 +582,15 @@ run('URL-first analysis through claim and monitored repair', () => {
           completedAt: committed.completedAt, verdict: committed.verdict, score: committed.score,
           aiReviewAt: failedPrescriptions ? null : expect.any(Date),
           failureCode: incompletePrescriptions ? 'AI_CONTRACT_INVALID' : failedPrescriptions ? 'AI_REVIEW_FAILED' : null })
-        if (primaryMissing || captureMissing) expect(settled.failureMetadata).toMatchObject({ version: 1, phase: 'prescription',
-          reason: primaryMissing ? 'PRESCRIPTION_PRIMARY_METADATA_MISSING' : 'RECOVERY_EXHAUSTED' })
+        if (primaryMissing || linkedMissing || captureMissing) expect(settled.failureMetadata).toMatchObject({ version: 1, phase: 'prescription',
+          reason: linkedMissing ? 'PRESCRIPTION_PAGE_METADATA_MISSING' : primaryMissing ? 'PRESCRIPTION_PRIMARY_METADATA_MISSING' : 'RECOVERY_EXHAUSTED' })
         const after = await prisma.flag.findMany({ where: { auditId: audit.id }, orderBy: { position: 'asc' } })
         for (let index = 0; index < findings.length; index++) {
           expect(after[index]).toMatchObject({ id: findings[index]!.id, evidence: findings[index]!.evidence,
             supportingObservations: findings[index]!.supportingObservations, verificationRule: findings[index]!.verificationRule })
           expect(after[index]!.fix.length > 0).toBe(!failedPrescriptions)
         }
-        expect(provider).toHaveBeenCalledTimes(primaryMissing || captureMissing ? 0 : 1)
+        expect(provider).toHaveBeenCalledTimes(primaryMissing || linkedMissing || captureMissing ? 0 : 1)
         if (interrupted) expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'prescription_guidance_committed' } })).toBe(1)
         const site = (await loadSiteRecord(project.id))!
         const detail = await loadSiteFlagDetail(site, findings[0]!.id)

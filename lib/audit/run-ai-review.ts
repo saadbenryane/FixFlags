@@ -16,9 +16,10 @@ import { loadTechnologyProfile, technologyNamesForPrompt } from './technology-pr
 import { renderedContentMetadata } from './browser/rendered-copy'
 import { publicSupportingObservations } from './flag-observations'
 import { isCustomerFlag } from './attention'
-import { requiresPrescriptionPageContext } from './prescription-policy'
+import { prescriptionContextPage } from './prescription-policy'
 import { nativePrescriptionDefinitions } from './prescription-plan'
 import { prepareProviderScreenshot } from './provider-screenshot'
+import { navigationDestinationKey } from './url-identity'
 
 export type PrescriptionRunUsage = {
   inputTokens: number
@@ -97,16 +98,23 @@ export async function runAiReview(auditId: string, deadline?: number, flagKeys?:
     if (!await mergePrescriptionResults(auditId, 'native-recipe', { scope })) throw new TaskFailure('PRESCRIPTION_NATIVE_DEFINITION_CHANGED', false)
     return NO_PRESCRIPTION_USAGE
   }
-  const needsPageContext = requiresPrescriptionPageContext(selectedRows)
-  const recordedMetadata = audit.htmlMetadata as PageMetadata | null
-  if (needsPageContext && !recordedMetadata) throw new TaskFailure('PRESCRIPTION_PRIMARY_METADATA_MISSING', false)
+  const contextPage = prescriptionContextPage(selectedRows)
+  const linked = contextPage !== null && contextPage !== navigationDestinationKey(audit.url)
+  const linkedPage = linked ? await prisma.auditPage.findUnique({
+    where: { auditId_normalizedUrl: { auditId, normalizedUrl: contextPage }, url: contextPage },
+    select: { id: true, url: true, position: true, htmlMetadata: true },
+  }) : null
+  const recordedMetadata = (linked ? linkedPage?.htmlMetadata : contextPage ? audit.htmlMetadata : null) as PageMetadata | null
+  if (contextPage && !recordedMetadata) throw new TaskFailure(linked ? 'PRESCRIPTION_PAGE_METADATA_MISSING' : 'PRESCRIPTION_PRIMARY_METADATA_MISSING', false)
   const copyIncomplete = recordedMetadata?.renderedCopy !== undefined && !recordedMetadata.renderedCopy?.complete
-  if (needsPageContext && copyIncomplete) throw new TaskFailure('PRESCRIPTION_PRIMARY_COPY_INCOMPLETE', false)
-  // Nonvisual tasks use their complete recorded findings, without unrelated page content or images.
-  const metadata = needsPageContext && recordedMetadata ? renderedContentMetadata(recordedMetadata) : null
-  const { desktopBase64, mobileBase64 } = needsPageContext
-    ? await loadAuditScreenshotBase64(auditId) : { desktopBase64: null, mobileBase64: null }
-  if (needsPageContext && !desktopBase64) throw new TaskFailure('PRESCRIPTION_PRIMARY_CAPTURE_MISSING', true)
+  const observedUrl = recordedMetadata?.renderedCopy?.pageUrl
+  if (copyIncomplete || (observedUrl && navigationDestinationKey(observedUrl) !== contextPage) || (linked && !observedUrl))
+    throw new TaskFailure(linked ? 'PRESCRIPTION_PAGE_COPY_INCOMPLETE' : 'PRESCRIPTION_PRIMARY_COPY_INCOMPLETE', false)
+  // Mixed-page work retains each finding's own observations and receives no shared capture.
+  const metadata = recordedMetadata ? renderedContentMetadata(recordedMetadata) : null
+  const { desktopBase64, mobileBase64 } = contextPage
+    ? await loadAuditScreenshotBase64(auditId, linkedPage ?? undefined) : { desktopBase64: null, mobileBase64: null }
+  if (contextPage && !desktopBase64) throw new TaskFailure(linked ? 'PRESCRIPTION_PAGE_CAPTURE_MISSING' : 'PRESCRIPTION_PRIMARY_CAPTURE_MISSING', true)
   const [desktopScreenshot, mobileScreenshot] = await Promise.all([
     prepareProviderScreenshot(desktopBase64), prepareProviderScreenshot(mobileBase64),
   ])
@@ -149,7 +157,7 @@ export async function runAiReview(auditId: string, deadline?: number, flagKeys?:
   try {
     prescription = await runPrescriptionWithRetry(
       {
-        url: audit.url,
+        url: contextPage ?? audit.url,
         metadata,
         techStack,
         existingFlags,

@@ -5,6 +5,7 @@ import { guidanceHash, prescriptionHash } from '../prescription-scope'
 
 const mocks = vi.hoisted(() => ({
   auditFindUnique: vi.fn(),
+  pageFindUnique: vi.fn(),
   auditUpdate: vi.fn(),
   auditUpdateMany: vi.fn(),
   committedGuidance: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     audit: { findUnique: mocks.auditFindUnique, update: mocks.auditUpdate,
       updateMany: mocks.auditUpdateMany, findUniqueOrThrow: async () => ({ executionGeneration: 1 }) },
+    auditPage: { findUnique: mocks.pageFindUnique },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: async () => [{ id: 'a1', lifecycleStatus: 'ACTIVE', deletedAt: null, cleanup: false }], audit: { update: mocks.auditUpdate } }),
     user: { findUnique: mocks.userFindUnique },
     auditPipelineEvent: { findFirst: mocks.committedGuidance },
@@ -88,7 +90,7 @@ const AUDIT = {
   score: 72,
   htmlMetadata: { title: 'Example' },
   evidenceCoverage: { desktopPageSpeed: true },
-  flags: [{ id: 'f1', checkId: 'no-https', source: 'deterministic', rubric: 'REACH', severity: 'CRITICAL', problem: 'No HTTPS', evidence: 'x' }],
+  flags: [{ id: 'f1', checkId: 'no-https', source: 'deterministic', rubric: 'REACH', severity: 'CRITICAL', problem: 'No HTTPS', evidence: 'x', pageUrl: 'https://example.com/' }],
   rubrics: [{ id: 'r1', name: 'MESSAGE', grade: 'B', score: 70, summary: 'ok' }],
 }
 
@@ -317,6 +319,52 @@ describe('runAiReview', () => {
     mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [{ ...AUDIT.flags[0], checkId: 'visual-radius-inconsistent' }] })
     mocks.loadAuditScreenshotBase64.mockResolvedValue({ desktopBase64: null, mobileBase64: null })
     await assert.rejects(() => runAiReview('a1'), /PRESCRIPTION_PRIMARY_CAPTURE_MISSING/)
+  })
+
+  it('uses the exact linked page for metadata, images and the provider URL', async () => {
+    const url = 'https://example.com/catalog?variant=original'
+    const flag = { ...AUDIT.flags[0], checkId: 'visual-radius-inconsistent', pageUrl: url }
+    mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [flag], htmlMetadata: null })
+    const page = { id: 'catalog', url, position: 2, htmlMetadata: { title: 'Catalog only',
+      renderedCopy: { pageUrl: url, complete: true, pageText: 'Shop our catalog', h1s: [], h2s: [] } } }
+    mocks.pageFindUnique.mockResolvedValue(page)
+    await runAiReview('a1')
+    expect(mocks.pageFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      auditId_normalizedUrl: { auditId: 'a1', normalizedUrl: url }, url,
+    } }))
+    expect(mocks.loadAuditScreenshotBase64).toHaveBeenCalledWith('a1', page)
+    expect(mocks.runPrescriptionWithRetry).toHaveBeenCalledWith(expect.objectContaining({ url,
+      metadata: expect.objectContaining({ title: 'Catalog only' }),
+      existingFlags: [expect.objectContaining({ pageUrl: url })],
+    }), { mediaType: 'image/png', data: 'aGk=' }, null, undefined)
+  })
+
+  it('requires the linked document actually observed at the recorded destination', async () => {
+    const url = 'https://example.com/catalog?variant=original'
+    const flag = { ...AUDIT.flags[0], checkId: 'visual-radius-inconsistent', pageUrl: url }
+    mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [flag] })
+    mocks.pageFindUnique.mockResolvedValue({ id: 'catalog', url, position: 2,
+      htmlMetadata: { renderedCopy: { pageUrl: 'https://example.com/catalog?variant=other', complete: true } },
+    })
+    await expect(runAiReview('a1')).rejects.toThrow('PRESCRIPTION_PAGE_COPY_INCOMPLETE')
+    expect(mocks.loadAuditScreenshotBase64).not.toHaveBeenCalled()
+    expect(mocks.runPrescriptionWithRetry).not.toHaveBeenCalled()
+  })
+
+  it('keeps every original source in grouped work without attaching an unrelated page', async () => {
+    const url = 'https://example.com/catalog'
+    const flag = { ...AUDIT.flags[0], checkId: 'visual-radius-inconsistent', affectedPaths: [AUDIT.flags[0].pageUrl, url],
+      supportingObservations: mergeSupportingObservations([observationsForFlag(AUDIT.flags[0]),
+        observationsForFlag({ ...AUDIT.flags[0], pageUrl: url, evidence: 'Catalog element has its own recorded style.' })]) }
+    mocks.auditFindUnique.mockResolvedValue({ ...AUDIT, flags: [flag] })
+    await runAiReview('a1')
+    expect(mocks.pageFindUnique).not.toHaveBeenCalled()
+    expect(mocks.loadAuditScreenshotBase64).not.toHaveBeenCalled()
+    expect(mocks.runPrescriptionWithRetry).toHaveBeenCalledWith(expect.objectContaining({ metadata: null,
+      existingFlags: [expect.objectContaining({ supportingObservations: [
+        expect.objectContaining({ pageUrl: AUDIT.flags[0].pageUrl }), expect.objectContaining({ pageUrl: url }),
+      ] })],
+    }), null, null, undefined)
   })
 
   it('commits guidance without publishing completion ahead of its execution task', async () => {

@@ -1,11 +1,40 @@
 import { registeredCheck } from './check-registry'
+import { readSupportingObservations } from './flag-observations'
+import { navigationDestinationKey } from './url-identity'
 
 /** These collectors establish nonvisual facts. Unknown findings retain page context. */
 const NONVISUAL_GUIDANCE_MODULES = new Set(['page-response', 'security', 'security-headers', 'metadata', 'seo', 'search'])
 
-export function requiresPrescriptionPageContext(flags: readonly { source?: string | null; checkId?: string | null }[]): boolean {
-  return flags.some(flag => flag.source?.toUpperCase() !== 'DETERMINISTIC' ||
-    !NONVISUAL_GUIDANCE_MODULES.has(registeredCheck(flag.checkId)?.module ?? ''))
+type ContextualFlag = { source?: string | null; checkId?: string | null }
+
+function usesPageContext(flag: ContextualFlag): boolean {
+  return flag.source?.toUpperCase() !== 'DETERMINISTIC' ||
+    !NONVISUAL_GUIDANCE_MODULES.has(registeredCheck(flag.checkId)?.module ?? '')
+}
+
+export function requiresPrescriptionPageContext(flags: readonly ContextualFlag[]): boolean {
+  return flags.some(usesPageContext)
+}
+
+/** One page can supply shared context only when it owns every contextual finding. */
+export function prescriptionContextPage(flags: readonly (ContextualFlag & {
+  pageUrl?: string | null; affectedPaths?: unknown; supportingObservations?: unknown
+})[]): string | null {
+  let page: string | null = null
+  for (const flag of flags.filter(usesPageContext)) {
+    if (flag.affectedPaths != null && !Array.isArray(flag.affectedPaths)) return null
+    const observations = readSupportingObservations(flag.supportingObservations)
+    if (flag.supportingObservations != null && !observations) return null
+    const references = [flag.pageUrl, ...(flag.affectedPaths ?? []),
+      ...(observations?.items.map(observation => observation.pageUrl) ?? [])].filter(reference => reference != null)
+    if (!references.length) return null
+    for (const reference of references) {
+      const url = typeof reference === 'string' ? navigationDestinationKey(reference) : null
+      if (!url || (page && page !== url)) return null
+      page = url
+    }
+  }
+  return page
 }
 
 export const LEGACY_LOCKED_PROMPT_TEXT = [
