@@ -9,9 +9,17 @@ import { isParkedPowerToolPath } from '@/proxy'
 import { searchKnowledge } from '@/lib/knowledge/search'
 
 vi.mock('server-only', () => ({}))
-import { buildDocsSearchIndex } from '@/lib/docs/content'
+import { buildDocsSearchIndex, readDocsMarkdown } from '@/lib/docs/content'
 
 describe('published documentation', () => {
+  it('tells website owners how to set up their first monitoring schedule', async () => {
+    for (const key of ['home', 'getting-started', 'site-care'] as const) {
+      const markdown = await readDocsMarkdown(getDocsPage(key))
+      expect(markdown, key).toContain('**Set up monitoring**')
+      expect(markdown, key).not.toMatch(/default monitoring schedule/i)
+    }
+  })
+
   it('resolves every table-of-contents entry to a real heading', () => {
     for (const page of DOCS_PAGES) {
       const markdown = applyGeneratedBlocks(readFileSync(path.join(process.cwd(), 'content/docs', page.source!), 'utf8'), page.source!)

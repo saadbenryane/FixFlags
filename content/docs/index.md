@@ -13,7 +13,7 @@ Start with [Getting started](/docs/getting-started) for a walkthrough.
 
 Check, Flag, Fix, Verify. FixFlags checks your live website, raises a Flag for each problem with its evidence, gives you fix instructions, and rechecks to verify the fix.
 
-Save your website to your account to return to its results. In FixFlags, this saved website is called a **Site**. Newly saved websites receive a default monitoring schedule. Open Settings to see the next check or change the interval.
+Save your website to keep its results in your account. In FixFlags, this saved website is called a **Site**. To run checks on a schedule, choose **Set up monitoring** in the Site’s **Settings**.
 
 ## Choose your path
 
