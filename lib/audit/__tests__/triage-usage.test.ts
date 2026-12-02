@@ -10,12 +10,10 @@ vi.mock('../judge-runner', () => ({
 vi.mock('../judge-config', () => ({ getTriageProviderConfig: () => ({ model: 'gpt-4o-mini', timeoutMs: 1000, maxTokens: 1000 }) }))
 import { runTriageWithRetry } from '../judge-triage'
 import type { PageMetadata } from '../metadata'
-import type { LlmUsage } from '../judge-runner'
-import { sumProviderResponses } from '../provider-usage'
+import { sumProviderResponses, type ProviderUsageAdmission } from '../provider-usage'
 
 const metadata = { title: 'Recorded website', description: null, pageText: 'Recorded website content', h1s: [], h2s: [], ctaTexts: [], links: [] } as unknown as PageMetadata
-type Admission = (model: string) => Promise<(usage: LlmUsage | null) => Promise<void>>
-const run = (onAttempt: Admission) => runTriageWithRetry(
+const run = (onAttempt: ProviderUsageAdmission) => runTriageWithRetry(
   'https://example.com/', metadata, null, null, [], null, null, undefined, undefined, onAttempt)
 
 describe('triage provider consumption custody', () => {
@@ -26,7 +24,8 @@ describe('triage provider consumption custody', () => {
       : { model: 'claude-haiku-4-5', stop_reason: 'max_tokens', content: [{ type: 'tool_use', input: {} }], usage: { input_tokens: 13, output_tokens: 1000 } })
     const consumed = vi.fn(async () => undefined)
     await expect(run(async () => consumed)).rejects.toThrow(/triage output reached.*token limit/i)
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inputTokens: 13, outputTokens: 1000 }))
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: expect.objectContaining({ inputTokens: 13, outputTokens: 1000 }) })
   })
   it('cannot relabel a prescription response as triage consumption', () => {
     const detail = { version: 1, responseId: '11111111-1111-4111-8111-111111111111', model: 'gpt-4o-mini',
@@ -48,7 +47,8 @@ describe('triage provider consumption custody', () => {
       : { model: 'claude-sonnet-5', content: [{ type: 'tool_use', input: {} }], usage: { input_tokens: 13, output_tokens: 5, cache_read_input_tokens: 7 } })
     const consumed = vi.fn(async () => undefined)
     await expect(run(async () => consumed)).rejects.toThrow()
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inputTokens: 13, outputTokens: 5, cacheReadTokens: 7 }))
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: expect.objectContaining({ inputTokens: 13, outputTokens: 5, cacheReadTokens: 7 }) })
   })
 
   it('records unknown consumption when an admitted request returns no response', async () => {
@@ -56,7 +56,7 @@ describe('triage provider consumption custody', () => {
     provider.create.mockRejectedValue(Error('Connection interrupted after request'))
     const consumed = vi.fn(async () => undefined)
     await expect(run(async () => consumed)).rejects.toThrow('Connection interrupted')
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(null)
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'request_failed', usage: null, durationMs: expect.any(Number) })
   })
 
   it('keeps absent response usage unknown before rejecting invalid output', async () => {
@@ -64,6 +64,6 @@ describe('triage provider consumption custody', () => {
     provider.create.mockResolvedValue({ choices: [{ message: { content: '{}' } }] })
     const consumed = vi.fn(async () => undefined)
     await expect(run(async () => consumed)).rejects.toThrow()
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(null)
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', usage: null, durationMs: expect.any(Number) })
   })
 })

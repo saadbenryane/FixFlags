@@ -9,7 +9,12 @@ import { estimateLlmMeasurementCostUsd, priceProviderMeasurement, providerPricin
 
 export type ProviderUsagePhase = 'triage' | 'prescription' | 'journey_planner' | 'journey_evaluator'
 export const INITIAL_ANALYSIS_PROVIDER_PHASES = ['triage', 'journey_planner', 'journey_evaluator'] as const
-export type ProviderUsageAdmission = (model: string, bound: ProviderRequestBound) => Promise<(usage: LlmUsage | null) => Promise<void>>
+type ProviderRequestResult = { durationMs: number } & (
+  | { outcome: 'response'; usage: LlmUsage | null }
+  | { outcome: 'request_failed'; usage: null }
+)
+export type RecordProviderResult = (result: ProviderRequestResult) => Promise<void>
+export type ProviderUsageAdmission = (model: string, bound: ProviderRequestBound) => Promise<RecordProviderResult>
 
 const legacyProviderUsageSchema = z.object({ version: z.literal(1), responseId: z.string().uuid(),
   model: z.string().min(1).max(200), usage: z.object({
@@ -31,7 +36,7 @@ export const providerUsageSchema = z.discriminatedUnion('version', [legacyProvid
 
 /** Admission precedes the external request. Lost response authority leaves an
  * inspectable unknown attempt without granting late customer writes. */
-export async function beginProviderUsage(auditId: string, phase: ProviderUsagePhase, model: string, bound: ProviderRequestBound): Promise<(usage: LlmUsage | null) => Promise<void>> {
+export async function beginProviderUsage(auditId: string, phase: ProviderUsagePhase, model: string, bound: ProviderRequestBound): Promise<RecordProviderResult> {
   const owner = currentExecutionOwnership()
   if (!owner || owner.auditId !== auditId || (phase === 'prescription' && !owner.taskId)) throw new Error('Provider usage requires its matching execution owner')
   const taskId = owner.taskId, executionId = taskId ?? auditId
@@ -47,7 +52,7 @@ export async function beginProviderUsage(auditId: string, phase: ProviderUsagePh
       attempt: owner.generation, stage: 'judging', event: `${phase}_provider_attempt`, status: 'info', detail: receipt } })
     return receipt
   })
-  return async usage => {
+  return async ({ usage, outcome, durationMs }) => {
     const active = currentExecutionOwnership()
     if (active?.auditId !== auditId || active.taskId !== taskId || active.token !== owner.token || active.generation !== owner.generation)
       throw new Error('Provider response no longer owns its admitted execution')
@@ -55,6 +60,7 @@ export async function beginProviderUsage(auditId: string, phase: ProviderUsagePh
     const detail = providerUsageSchema.parse({ ...admitted, model: responseModel, estimatedCostUsd: usage ? priceProviderMeasurement(usage, bound.pricing) : null,
       usage: usage ? { ...measurement,
         cacheReadTokens: usage.cacheReadTokens ?? 0, cacheWriteTokens: usage.cacheWriteTokens ?? 0 } : null })
+    const status = outcome === 'request_failed' ? 'failed' : usage ? 'completed' : 'partial'
     await executionWrite(async tx => {
       // Execution ownership serializes this receipt with its request. Replayed
       // callbacks cannot settle an allocation twice or replace an unknown.
@@ -63,7 +69,7 @@ export async function beginProviderUsage(auditId: string, phase: ProviderUsagePh
       if (detail.version !== 3) throw new Error('Provider admission requires its current receipt')
       await settleProviderBudget(tx, detail.budget, detail.estimatedCostUsd)
       await tx.auditPipelineEvent.create({ data: { id, auditId, executionId, traceId: auditId,
-        attempt: owner.generation, stage: 'judging', event: `${phase}_provider_response`, status: 'info', detail } })
+        attempt: owner.generation, stage: 'judging', event: `${phase}_provider_response`, status, durationMs, detail } })
     })
   }
 }

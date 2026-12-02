@@ -28,7 +28,7 @@ export function adminProviderUsage(actor: AdminActor): ProviderUsageAdmission {
       await appendAdminActivity(tx, operation, 'provider_request_admitted', { model, api: bound.api, bodySha256: bound.bodySha256 })
       return { operation, receipt }
     })
-    return async usage => prisma.$transaction(async tx => {
+    return async ({ usage }) => prisma.$transaction(async tx => {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM admin_operations WHERE id=${id} AND "executionToken"=${token} AND status='RUNNING' FOR UPDATE`
       if (rows.length !== 1) return

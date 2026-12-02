@@ -8,7 +8,7 @@ import { runAiReview } from '@/lib/audit/run-ai-review'
 import { beginPrescriptionUsage } from '@/lib/audit/prescription-usage'
 import { beginProviderUsage } from '@/lib/audit/provider-usage'
 import { boundProviderRequest } from '@/lib/audit/provider-request-bound'
-import { openAIResponseUsage } from '@/lib/audit/provider-request'
+import { measuredProviderRequest, openAIResponseUsage } from '@/lib/audit/provider-request'
 import { computeInfraOverheadUsd, persistAuditRunCost } from '@/lib/billing/costs'
 import { recordSettledPrescriptionCost, settlePrescriptionAudit } from '../incomplete'
 import type { PrescriptionOutput } from '@/lib/audit/judge-prescription-schema'
@@ -244,9 +244,9 @@ run('prescription custody in PostgreSQL', () => {
     const f = await fixture('judge')
     await withExecutionOwnership(f.owner, async () => {
       const rejected = await beginProviderUsage(f.audit.id, 'triage', 'gpt-4o-mini', bound('gpt-4o-mini'))
-      await rejected({ model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5, cacheReadTokens: 3 })
+      await rejected({ outcome: 'response', durationMs: 5, usage: { model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5, cacheReadTokens: 3 } })
       const accepted = await beginProviderUsage(f.audit.id, 'triage', 'gpt-4o-mini', bound('gpt-4o-mini'))
-      await accepted({ model: 'gpt-4o-mini', inputTokens: 40, outputTokens: 10, cacheReadTokens: 7 })
+      await accepted({ outcome: 'response', durationMs: 5, usage: { model: 'gpt-4o-mini', inputTokens: 40, outputTokens: 10, cacheReadTokens: 7 } })
     })
     const metrics = { phase: 'triage' as const, durationMs: 0, pagespeedCalls: 0,
       llmInputTokens: 40, llmOutputTokens: 10, llmModel: 'gpt-4o-mini' }
@@ -265,7 +265,7 @@ run('prescription custody in PostgreSQL', () => {
     await withExecutionOwnership(f.owner, async () => {
       const response = await beginProviderUsage(f.audit.id, 'triage', 'gpt-4o-mini', bound('gpt-4o-mini'))
       await prisma.auditExecutionTask.update({ where: { id: f.task.id }, data: { workState: 'BLOCKED' } })
-      await expect(response({ model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5 })).rejects.toThrow('no longer owns')
+      await expect(response({ outcome: 'response', durationMs: 5, usage: { model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5 } })).rejects.toThrow('no longer owns')
     })
     await persistAuditRunCost(f.audit.id, { phase: 'triage', durationMs: 0, pagespeedCalls: 0,
       llmInputTokens: 0, llmOutputTokens: 0, llmModel: '' })
@@ -274,12 +274,42 @@ run('prescription custody in PostgreSQL', () => {
     expect(await prisma.auditPipelineEvent.count({ where: { auditId: f.audit.id, event: 'triage_provider_response' } })).toBe(0)
   })
 
+  it('retains the provider boundary and latency when measured usage is unavailable', async () => {
+    const f = await fixture('judge')
+    const model = 'gpt-4o-mini'
+    const requestError = new Error('Untrusted provider error detail')
+    await withExecutionOwnership(f.owner, async () => {
+      const request = (send: () => Promise<{ usage?: { prompt_tokens: number; completion_tokens: number } }>) =>
+        measuredProviderRequest({ model, api: 'chat.completions', requestBody: { model, max_tokens: 100 },
+          onAttempt: (model, bound) => beginProviderUsage(f.audit.id, 'triage', model, bound),
+          request: send, usage: response => openAIResponseUsage(response, model) })
+      await expect(request(async () => { throw requestError })).rejects.toBe(requestError)
+      await expect(request(async () => ({}))).resolves.toMatchObject({ usage: null })
+      await request(async () => ({ usage: { prompt_tokens: 20, completion_tokens: 5 } }))
+    })
+    const receipts = await prisma.auditPipelineEvent.findMany({
+      where: { auditId: f.audit.id, event: 'triage_provider_response' }, orderBy: { sequence: 'asc' },
+      select: { status: true, durationMs: true, detail: true },
+    })
+    expect(receipts.map(event => event.status)).toEqual(['failed', 'partial', 'completed'])
+    expect(receipts.every(event => typeof event.durationMs === 'number' && event.durationMs >= 0)).toBe(true)
+    expect(receipts.slice(0, 2).map(event => event.detail)).toEqual([
+      expect.objectContaining({ version: 3, usage: null, estimatedCostUsd: null }),
+      expect.objectContaining({ version: 3, usage: null, estimatedCostUsd: null }),
+    ])
+    expect(JSON.stringify(receipts)).not.toContain(requestError.message)
+    await persistAuditRunCost(f.audit.id, { phase: 'triage', durationMs: 0, pagespeedCalls: 0,
+      llmInputTokens: 20, llmOutputTokens: 5, llmModel: model })
+    expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } }))
+      .toMatchObject({ pricingBasis: 'UNPRICED', triageInputTokens: 20, triageOutputTokens: 5, triageCostUsd: null })
+  })
+
   it('reconciles planner and evaluator attempts in the initial subtotal without duplicating retries', async () => {
     const f = await fixture('judge')
     await withExecutionOwnership(f.owner, async () => {
       for (const phase of ['journey_planner', 'journey_evaluator'] as const) {
         const response = await beginProviderUsage(f.audit.id, phase, 'gpt-4o-mini', bound('gpt-4o-mini'))
-        await response({ model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5 })
+        await response({ outcome: 'response', durationMs: 5, usage: { model: 'gpt-4o-mini', inputTokens: 20, outputTokens: 5 } })
       }
       const metrics = { phase: 'triage' as const, durationMs: 0, pagespeedCalls: 0,
         llmInputTokens: 0, llmOutputTokens: 0, llmModel: '' }
@@ -302,7 +332,7 @@ run('prescription custody in PostgreSQL', () => {
     const owner = { auditId: f.owner.auditId, token: f.owner.token, generation: f.owner.generation }
     await withExecutionOwnership(owner, async () => {
       const response = await beginProviderUsage(f.audit.id, 'triage', 'gpt-4o-mini', bound('gpt-4o-mini'))
-      await response({ model: 'gpt-4o-mini', inputTokens: 10, outputTokens: 2 })
+      await response({ outcome: 'response', durationMs: 5, usage: { model: 'gpt-4o-mini', inputTokens: 10, outputTokens: 2 } })
     })
     expect(await prisma.auditPipelineEvent.count({ where: { auditId: f.audit.id, executionId: f.audit.id, event: 'triage_provider_response' } })).toBe(1)
   })
@@ -315,8 +345,8 @@ run('prescription custody in PostgreSQL', () => {
         usage: { prompt_tokens: 12000, completion_tokens: 1000,
           prompt_tokens_details: { cached_tokens: 4000, cache_write_tokens: 7000 },
           completion_tokens_details: { reasoning_tokens: 300 } } }, 'gpt-6-luna')!
-      await response(usage)
-      await response(usage)
+      await response({ outcome: 'response', durationMs: 5, usage: usage })
+      await response({ outcome: 'response', durationMs: 5, usage: usage })
       const metrics = { phase: 'triage' as const, durationMs: 0, pagespeedCalls: 0,
         llmInputTokens: 0, llmOutputTokens: 0, llmModel: '' }
       await persistAuditRunCost(f.audit.id, metrics)
@@ -327,7 +357,7 @@ run('prescription custody in PostgreSQL', () => {
       expect(event.detail).toMatchObject({ version: 3, usage: { provider: 'openai', api: 'chat.completions', serviceTier: 'default',
         providerResponseId: 'controlled-provider-response', cacheWriteTokens: 7000, reasoningTokens: 300 } })
       const priority = await beginProviderUsage(f.audit.id, 'journey_evaluator', 'gpt-6-luna', bound('gpt-6-luna'))
-      await priority({ ...usage, serviceTier: 'priority' })
+      await priority({ outcome: 'response', durationMs: 5, usage: { ...usage, serviceTier: 'priority' } })
       await persistAuditRunCost(f.audit.id, metrics)
       expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } }))
         .toMatchObject({ triageInputTokens: 2000, triageOutputTokens: 2000, triageCostUsd: null, pricingBasis: 'UNPRICED' })
@@ -411,7 +441,7 @@ run('prescription custody in PostgreSQL', () => {
       // external request is in flight. Late customer writes remain forbidden.
       const response = await beginPrescriptionUsage(f.audit.id, 'gpt-4o-mini', bound('gpt-4o-mini'))
       await prisma.auditExecutionTask.update({ where: { id: f.task.id }, data: { workState: 'BLOCKED' } })
-      await expect(response({ inputTokens: 20, outputTokens: 5, model: 'gpt-4o-mini' }))
+      await expect(response({ outcome: 'response', durationMs: 5, usage: { inputTokens: 20, outputTokens: 5, model: 'gpt-4o-mini' } }))
         .rejects.toThrow('no longer owns')
     })
     await recordSettledPrescriptionCost(f.audit.id)
@@ -425,9 +455,9 @@ run('prescription custody in PostgreSQL', () => {
       llmInputTokens: 0, llmOutputTokens: 0, llmModel: 'gpt-4o-mini' })
     await withExecutionOwnership(f.owner, async () => {
       const rejected = await beginPrescriptionUsage(f.audit.id, 'gpt-4o-mini', bound('gpt-4o-mini'))
-      await rejected({ inputTokens: 20, outputTokens: 5, model: 'gpt-4o-mini' })
+      await rejected({ outcome: 'response', durationMs: 5, usage: { inputTokens: 20, outputTokens: 5, model: 'gpt-4o-mini' } })
       const accepted = await beginPrescriptionUsage(f.audit.id, 'gpt-4o-mini', bound('gpt-4o-mini'))
-      await accepted({ inputTokens: 40, outputTokens: 10, model: 'gpt-4o-mini' })
+      await accepted({ outcome: 'response', durationMs: 5, usage: { inputTokens: 40, outputTokens: 10, model: 'gpt-4o-mini' } })
     })
     await prisma.auditExecutionTask.update({ where: { id: f.task.id }, data: { workState: 'BLOCKED', workErrorCode: 'AI_CONTRACT_INVALID' } })
     await recordSettledPrescriptionCost(f.audit.id)

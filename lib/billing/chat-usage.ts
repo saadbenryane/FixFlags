@@ -7,7 +7,8 @@ import { chatTokenLimitForPlan } from '@/lib/billing/plans'
 import { hasOpenBetaAccess } from '@/lib/billing/beta-policy'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { estimateLlmCostUsd, priceProviderMeasurement, providerPricingSchema, captureChatGatewayPricing } from '@/lib/billing/provider-pricing'
-import { llmUsageSchema, type LlmUsage } from '@/lib/audit/provider-request'
+import { llmUsageSchema } from '@/lib/audit/provider-request'
+import type { RecordProviderResult } from '@/lib/audit/provider-usage'
 import { serializedProviderInputBound, type ProviderRequestBound } from '@/lib/audit/provider-request-bound'
 import { providerBudgetAllocationSchema, reserveProviderBudget, settleProviderBudget } from './provider-budget'
 import { getEnv } from '@/lib/env'
@@ -227,7 +228,7 @@ export async function releaseChatUsage(reservationId: string): Promise<void> {
 
 /** Admission commits before the SDK can send. Consumption is retained before
  * generated text is parsed or a customer reply is published. */
-export async function beginChatProviderUsage(reservationId: string, model: string, bound: ProviderRequestBound, siteId: string | null) {
+export async function beginChatProviderUsage(reservationId: string, model: string, bound: ProviderRequestBound, siteId: string | null): Promise<RecordProviderResult> {
   if (bound.model !== model) throw new Error('Chat request model does not match its admission')
   const receipt = await prisma.$transaction(async tx => {
     const reservation = await lockReservation(tx, reservationId)
@@ -254,7 +255,7 @@ export async function beginChatProviderUsage(reservationId: string, model: strin
     if (admitted.count !== 1) throw new Error('Chat provider request was already admitted or its reservation expired')
     return receipt
   })
-  return async (measurement: LlmUsage | null) => {
+  return async ({ usage: measurement }) => {
     const response = providerReceiptSchema.parse({ ...receipt, usage: measurement,
       estimatedCostUsd: measurement && receipt.version === 2 ? priceProviderMeasurement(measurement, receipt.request.pricing) : null,
       pricedAt: measurement ? new Date().toISOString() : null,

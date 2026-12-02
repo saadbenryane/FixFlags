@@ -9,7 +9,8 @@ vi.mock('../judge-config', () => ({ getConfiguredJudgeProviderChain: () => [prov
   getProviderConfig: () => ({ model: 'controlled-model', timeoutMs: 1000, maxTokens: 1000 }) }))
 vi.mock('@/lib/utils/sleep', () => ({ sleep: vi.fn(async () => undefined) }))
 import { PartialPrescriptionError, runPrescriptionWithRetry, type PrescriptionContext } from '../judge-prescription'
-import { MAX_RETRIES, type LlmUsage } from '../judge-runner'
+import { MAX_RETRIES } from '../judge-runner'
+import type { RecordProviderResult } from '../provider-usage'
 import { JudgeContractError } from '../validate-judge-output'
 import { logger } from '@/lib/logger'
 
@@ -67,7 +68,7 @@ describe('bounded prescription correction', () => {
   it.each(['openai', 'anthropic'] as const)('supplies the rejected contract to the next %s attempt without changing source facts', async name => {
     provider.name = name
     provider.create.mockResolvedValueOnce(response(false)).mockResolvedValueOnce(response(true))
-    const record = vi.fn<(usage: LlmUsage | null) => Promise<void>>().mockResolvedValue(undefined)
+    const record = vi.fn<RecordProviderResult>().mockResolvedValue(undefined)
     const admission = vi.fn(async () => record), context = fixture(admission)
     const original = structuredClone(context.existingFlags)
     const result = await runPrescriptionWithRetry(context, null, null)
@@ -85,13 +86,13 @@ describe('bounded prescription correction', () => {
     expect(context.existingFlags).toEqual(original)
     expect(admission).toHaveBeenCalledTimes(2)
     expect(record).toHaveBeenCalledTimes(2)
-    expect(record.mock.calls.every(([usage]) => usage?.inputTokens === 20 && usage.outputTokens === 5)).toBe(true)
+    expect(record.mock.calls.every(([{ usage }]) => usage?.inputTokens === 20 && usage.outputTokens === 5)).toBe(true)
   })
 
   it('keeps the original attempt limit and refuses persistent invalid guidance', async () => {
     provider.name = 'openai'
     provider.create.mockResolvedValue(response(false))
-    const record = vi.fn<(usage: LlmUsage | null) => Promise<void>>().mockResolvedValue(undefined), context = fixture(async () => record)
+    const record = vi.fn<RecordProviderResult>().mockResolvedValue(undefined), context = fixture(async () => record)
     await expect(runPrescriptionWithRetry(context, null, null)).rejects.toThrow(/Invalid prescription output.*inspection/)
     expect(provider.create).toHaveBeenCalledTimes(MAX_RETRIES)
     expect(record).toHaveBeenCalledTimes(MAX_RETRIES)
@@ -131,7 +132,7 @@ describe('bounded prescription correction', () => {
 
   it.each([false, true])('keeps validated batch membership and aggregate guidance when the later batch fails: %s', async fails => {
     provider.name = 'openai'
-    const record = vi.fn<(usage: LlmUsage | null) => Promise<void>>().mockResolvedValue(undefined)
+    const record = vi.fn<RecordProviderResult>().mockResolvedValue(undefined)
     const context = fixture(async () => record)
     context.existingFlags = Array.from({ length: 13 }, (_, index) => ({ ...context.existingFlags[0],
       flagKey: `recorded-title-${index}`, problem: `Review the recorded product title ${index}` }))

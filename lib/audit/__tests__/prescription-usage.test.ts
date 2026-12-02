@@ -28,7 +28,7 @@ describe('prescription response consumption', () => {
     const context = { url: 'https://example.com/', verdict: 'Recorded', score: 70,
       metadata: { pageText: 'Recorded content', h1s: [], h2s: [], ctaTexts: [] }, techStack: [], existingFlags: [], rubrics: [], onAttempt: async () => onUsage } as unknown as PrescriptionContext
     await expect(runPrescriptionWithRetry(context, null, null)).rejects.toThrow('Connection interrupted')
-    expect(onUsage).toHaveBeenCalledExactlyOnceWith(null)
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({ outcome: 'request_failed', usage: null, durationMs: expect.any(Number) })
   })
 
   it.each(['openai', 'anthropic'])('retains %s consumption before rejecting malformed guidance', async name => {
@@ -40,7 +40,8 @@ describe('prescription response consumption', () => {
     const context = { url: 'https://example.com/', verdict: 'Recorded', score: 70,
       metadata: { pageText: 'Recorded content', h1s: [], h2s: [], ctaTexts: [] }, techStack: [], existingFlags: [], rubrics: [], onAttempt: async () => onUsage } as unknown as PrescriptionContext
     await expect(runPrescriptionWithRetry(context, null, null)).rejects.toThrow()
-    expect(onUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inputTokens: 13, outputTokens: 5, cacheReadTokens: 7 }))
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: expect.objectContaining({ inputTokens: 13, outputTokens: 5, cacheReadTokens: 7 }) })
   })
 
   it('preserves unmeasured consumption and deduplicates identical response receipts', () => {

@@ -66,16 +66,17 @@ describe.each(calls)('$name provider consumption custody', ({ run }) => {
       : { model: 'actual-anthropic-model', content: [{ type: 'tool_use', input: {} }],
         usage: { input_tokens: 13, output_tokens: 5, cache_read_input_tokens: 7, cache_creation_input_tokens: 2 } })
     await expect(run(async () => consumed)).rejects.toThrow()
-    expect(consumed).toHaveBeenCalledExactlyOnceWith({ inputTokens: 13, outputTokens: 5, cacheReadTokens: 7,
-      cacheWriteTokens: name === 'anthropic' ? 2 : 0, model: `actual-${name}-model`, provider: name,
-      api: name === 'anthropic' ? 'messages' : 'chat.completions', serviceTier: 'unknown' })
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: { inputTokens: 13, outputTokens: 5, cacheReadTokens: 7,
+        cacheWriteTokens: name === 'anthropic' ? 2 : 0, model: `actual-${name}-model`, provider: name,
+        api: name === 'anthropic' ? 'messages' : 'chat.completions', serviceTier: 'unknown' } })
   })
 
   it('records unknown consumption when the response is lost', async () => {
     provider.create.mockRejectedValue(Error('Connection interrupted'))
     const consumed = vi.fn(async () => undefined)
     await expect(run(async () => consumed)).rejects.toThrow('Connection interrupted')
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(null)
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'request_failed', usage: null, durationMs: expect.any(Number) })
   })
 
   it.each([['missing', undefined], ['contradictory', { prompt_tokens: 10, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 11 } }]])(
@@ -83,7 +84,7 @@ describe.each(calls)('$name provider consumption custody', ({ run }) => {
       provider.create.mockResolvedValue({ choices: [], usage })
       const consumed = vi.fn(async () => undefined)
       await expect(run(async () => consumed)).rejects.toThrow('No function call')
-      expect(consumed).toHaveBeenCalledExactlyOnceWith(null)
+      expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', usage: null, durationMs: expect.any(Number) })
     })
 
   it('cannot publish parsed content after response ownership is lost', async () => {

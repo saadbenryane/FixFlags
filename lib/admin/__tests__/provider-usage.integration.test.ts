@@ -33,7 +33,7 @@ run('administrator paid probe custody', () => {
     const record = await adminProviderUsage(actor)(body.model, bound)
     const operation = await prisma.adminOperation.findFirstOrThrow({ where: { actorId: userId, status: 'RUNNING' } })
     expect(operation).toMatchObject({ action: 'AI_PROVIDER_VALIDATE', result: { usage: null, request: { bodySha256: bound.bodySha256 } } })
-    await Promise.all([record(measurement), record(measurement)])
+    await Promise.all([record({ outcome: 'response', durationMs: 5, usage: measurement }), record({ outcome: 'response', durationMs: 5, usage: measurement })])
     const done = await prisma.adminOperation.findUniqueOrThrow({ where: { id: operation.id } })
     expect(done).toMatchObject({ status: 'SUCCEEDED', result: { usage: measurement } })
     const allocation = (done.result as unknown as { budget: { keys: string[] } }).budget
@@ -45,7 +45,7 @@ run('administrator paid probe custody', () => {
   it('keeps an unanswered probe indeterminate with its conservative reservation', async () => {
     const record = await adminProviderUsage(actor)(body.model, bound)
     const operation = await prisma.adminOperation.findFirstOrThrow({ where: { actorId: userId, status: 'RUNNING' } })
-    await record(null)
+    await record({ outcome: 'request_failed', durationMs: 5, usage: null })
     const done = await prisma.adminOperation.findUniqueOrThrow({ where: { id: operation.id } })
     expect(done).toMatchObject({ status: 'INDETERMINATE', result: { usage: null, estimatedCostUsd: null } })
     const allocation = (done.result as unknown as { budget: { keys: string[]; reservedMicros: number } }).budget

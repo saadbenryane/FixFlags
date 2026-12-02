@@ -165,11 +165,10 @@ describe('provider transport attempt custody', () => {
         verificationRule: 'Fetch the original HTTPS origin and inspect the response header.' }], onAttempt: admitted }, null, null)
     expect(admitted).toHaveBeenCalledOnce()
     expect(transport).toHaveBeenCalledOnce()
-    expect(consumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      provider, api: provider === 'openai' ? 'chat.completions' : 'messages',
-      inputTokens: 10, outputTokens: 5, cacheReadTokens: 7, cacheWriteTokens: 3,
-      serviceTier: provider === 'openai' ? 'default' : 'standard',
-    }))
+    expect(consumed).toHaveBeenCalledExactlyOnceWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: expect.objectContaining({ provider, api: provider === 'openai' ? 'chat.completions' : 'messages',
+        inputTokens: 10, outputTokens: 5, cacheReadTokens: 7, cacheWriteTokens: 3,
+        serviceTier: provider === 'openai' ? 'default' : 'standard' }) })
     expect(result.output.flagPrescriptions[0]).toMatchObject({ evidence, fix: payload.flagPrescriptions[key].fix })
     const content = sent!.messages.find(message => message.role === 'user')!.content
     expect(content.every(part => part.type === 'text')).toBe(true)

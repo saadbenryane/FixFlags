@@ -171,4 +171,41 @@ JOIN audit_execution_tasks t ON t.id = e."executionId" AND t."auditId" = a.id AN
 GROUP BY 1, 2, 3, 4
 ORDER BY 5 DESC, 1, 2, 3, 4;
 
+-- Count each admitted AI request once by joining its durable settlement. A
+-- failed request and a reply with unavailable usage both leave spend unknown.
+WITH watch_audits AS (
+  SELECT DISTINCT a.id, coalesce(a."executionSpec"->>'scope', 'unclassified') AS scope
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+), provider_attempts AS (
+  SELECT a.scope, replace(admitted.event, '_provider_attempt', '') AS phase,
+         admitted.detail->>'model' AS requested_model, response."durationMs" AS provider_duration_ms,
+         CASE
+           WHEN response.id IS NULL THEN 'settlement_missing'
+           WHEN response.status = 'failed' THEN 'request_failed'
+           WHEN response.status = 'partial' THEN 'usage_unavailable'
+           WHEN jsonb_typeof(response.detail->'usage') = 'object' THEN 'usage_measured'
+           ELSE 'historical_unknown'
+         END AS outcome,
+         CASE WHEN jsonb_typeof(admitted.detail#>'{request,bodyBytes}') = 'number'
+              THEN (admitted.detail#>>'{request,bodyBytes}')::numeric END AS request_bytes,
+         CASE WHEN jsonb_typeof(response.detail->'estimatedCostUsd') = 'number'
+              THEN (response.detail->>'estimatedCostUsd')::numeric END AS estimated_cost
+  FROM watch_audits a
+  JOIN audit_pipeline_events admitted ON admitted."auditId" = a.id
+    AND admitted.event IN ('triage_provider_attempt', 'prescription_provider_attempt',
+                           'journey_planner_provider_attempt', 'journey_evaluator_provider_attempt')
+  LEFT JOIN audit_pipeline_events response ON response.id = 'provider-response:' || (admitted.detail->>'responseId')
+    AND response."auditId" = a.id AND response.event = replace(admitted.event, '_provider_attempt', '_provider_response')
+)
+SELECT scope, phase, requested_model, outcome, count(*) AS attempts,
+       count(provider_duration_ms) AS duration_samples,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY provider_duration_ms) AS provider_p95_ms,
+       sum(request_bytes) AS admitted_request_bytes, count(estimated_cost) AS priced_attempts,
+       sum(estimated_cost) AS measured_estimate_usd
+FROM provider_attempts
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4;
+
 COMMIT;

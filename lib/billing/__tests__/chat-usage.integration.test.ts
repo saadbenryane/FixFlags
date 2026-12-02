@@ -56,9 +56,9 @@ run('chat provider custody with migrated PostgreSQL', () => {
     const record = await beginChatProviderUsage(id, measurement.model, bound(measurement.model), null)
     expect(await read(id)).toMatchObject({ status: 'REQUESTED', providerUsage: {
       budget: { mode: 'provider' }, request: { maxCostUsd: null, pricing: null }, usage: null } })
-    await record(null)
+    await record({ outcome: 'request_failed', durationMs: 5, usage: null })
     expect(await getChatAllowance(user)).toMatchObject({ used: 0, reserved: 10_000 })
-    await record(measurement)
+    await record({ outcome: 'response', durationMs: 5, usage: measurement })
     expect(await read(id)).toMatchObject({ status: 'FINALIZED', providerUsage: { usage: measurement, estimatedCostUsd: null } })
     expect(await getChatAllowance(user)).toMatchObject({ used: 138, reserved: 0 })
   })
@@ -69,7 +69,7 @@ run('chat provider custody with migrated PostgreSQL', () => {
     expect(admitted.filter(result => result.status === 'fulfilled')).toHaveLength(1)
     expect(admitted.filter(result => result.status === 'rejected')).toHaveLength(1)
     const record = admitted.find(result => result.status === 'fulfilled') as PromiseFulfilledResult<Awaited<ReturnType<typeof beginChatProviderUsage>>>
-    await Promise.all([record.value(measurement), record.value(measurement), releaseChatUsage(id)])
+    await Promise.all([record.value({ outcome: 'response', durationMs: 5, usage: measurement }), record.value({ outcome: 'response', durationMs: 5, usage: measurement }), releaseChatUsage(id)])
     expect(await read(id)).toMatchObject({ status: 'FINALIZED', inputTokens: 120, outputTokens: 18,
       providerUsage: { version: 2, model: measurement.model, usage: measurement } })
     expect(((await read(id)).providerUsage as { estimatedCostUsd: number }).estimatedCostUsd).toBeCloseTo(0.0000228, 10)
@@ -86,8 +86,8 @@ run('chat provider custody with migrated PostgreSQL', () => {
     expect(await getChatAllowance(user)).toMatchObject({ used: 0, reserved: 10_000 })
     expect(await read(id)).toMatchObject({ status: 'UNKNOWN', providerUsage: { usage: null } })
     await releaseChatUsage(id)
-    await record(measurement)
-    await record(measurement)
+    await record({ outcome: 'response', durationMs: 5, usage: measurement })
+    await record({ outcome: 'response', durationMs: 5, usage: measurement })
     expect(await getChatAllowance(user)).toMatchObject({ used: 138, reserved: 0 })
   })
 
@@ -101,7 +101,7 @@ run('chat provider custody with migrated PostgreSQL', () => {
 
   it('retains unsupported processing tiers as unpriced instead of estimating a different tier', async () => {
     const id = await reserve()
-    await (await beginChatProviderUsage(id, measurement.model, bound(measurement.model), null))({ ...measurement, serviceTier: 'flex' })
+    await (await beginChatProviderUsage(id, measurement.model, bound(measurement.model), null))({ outcome: 'response', durationMs: 5, usage: { ...measurement, serviceTier: 'flex' } })
     const event = await prisma.siteLifecycleEvent.findUniqueOrThrow({ where: { idempotencyKey: `agent-usage:${id}` } })
     expect(event.properties).toMatchObject({ serviceTier: 'flex', estimatedCostUsd: null })
     expect(await getChatAllowance(user)).toMatchObject({ used: 138, reserved: 0 })
@@ -122,7 +122,7 @@ run('chat provider custody with migrated PostgreSQL', () => {
     const id = await reserve()
     const record = await beginChatProviderUsage(id, measurement.model, bound(measurement.model), null)
     vi.stubEnv('CHAT_COST_INPUT_PER_MTOK', '99')
-    await record(measurement)
+    await record({ outcome: 'response', durationMs: 5, usage: measurement })
     const row = await read(id)
     expect(row).toMatchObject({ status: 'FINALIZED', providerUsage: { transport: 'gateway',
       request: { pricing: { inputPerMtok: 2 } }, usage: measurement } })

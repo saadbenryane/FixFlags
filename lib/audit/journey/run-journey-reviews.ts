@@ -77,8 +77,9 @@ export async function runJourneyReviewsForAudit(
     const permission = aiGuard.canCall(4_000)
     if (usageUnknown || !permission.allowed) throw new Error(`Journey provider admission refused: ${usageUnknown ? 'usage unknown' : permission.reason}`)
     const record = await beginProviderUsage(auditId, phase, model, bound)
-    return async usage => {
-      await record(usage)
+    return async result => {
+      await record(result)
+      const { usage } = result
       if (usage) aiGuard.tokenBudget.record(usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0), usage.outputTokens)
       else usageUnknown = true
     }

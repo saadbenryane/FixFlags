@@ -13,10 +13,17 @@ export async function measuredProviderRequest<T>(options: {
   usage: (response: T) => LlmUsage | null
 }): Promise<{ response: T; usage: LlmUsage | null }> {
   const record = await options.onAttempt?.(options.model, boundProviderRequest(options.model, options.api, options.requestBody))
+  const startedAt = performance.now()
   let response: T
-  try { response = await options.request() } catch (error) { await record?.(null); throw error }
+  try {
+    response = await options.request()
+  } catch (error) {
+    await record?.({ outcome: 'request_failed', usage: null, durationMs: Math.round(performance.now() - startedAt) })
+    throw error
+  }
+  const durationMs = Math.round(performance.now() - startedAt)
   const usage = options.usage(response)
-  await record?.(usage)
+  await record?.({ outcome: 'response', usage, durationMs })
   return { response, usage }
 }
 
