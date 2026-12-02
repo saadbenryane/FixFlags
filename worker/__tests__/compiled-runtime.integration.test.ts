@@ -1807,7 +1807,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       }
       writeFileSync(directory + '/observations.json', JSON.stringify({ scope: 'local API-admitted Site, browser claim, compiled category repair and recurrence',
         ordinaryUrlEntry: false, loopbackRefusedByUi: true, admission: 'normal API with existing explicit local-fixture option',
-        ordinaryBrowserSignIn: true, sameEvidenceClaimed: true, defaultMonitoring: true, outcomeCompletionObservedInBrowser: true,
+        ordinaryBrowserSignIn: true, sameEvidenceClaimed: true, monitoringActiveAfterClaim: claimed.watch.interval !== null,
+        outcomeCompletionObservedInBrowser: true,
         fixtureAccount: 'ordinary verified account seeded in disposable database, not email delivery proof',
         nativeClipboardReadback: true, independentWorkerRecovery: true,
         durableRecurrenceIdentity: true, secondIndependentRecovery: true,
