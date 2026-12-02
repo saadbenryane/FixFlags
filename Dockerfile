@@ -44,16 +44,18 @@ FROM node:22-bookworm-slim
 ARG GIT_COMMIT_SHA=
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+    FIXFLAGS_WORKER_USE_TINI=1 \
     GIT_COMMIT_SHA=$GIT_COMMIT_SHA \
     NODE_ENV=production
 
-# Chromium + fonts (needed by Playwright at runtime) + openssl (needed by Prisma).
+# Chromium and fonts for Playwright, OpenSSL for Prisma, and Tini for worker process reaping.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
        chromium \
        fonts-liberation \
        ca-certificates \
        openssl \
+       tini \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

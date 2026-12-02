@@ -6,9 +6,17 @@ import { runtimeEntry } from './runtime-artifacts.mjs'
 import { createWorkerHealth } from '../lib/runtime/worker-health.mjs'
 import { superviseWorkerBrowser } from '../lib/runtime/worker-browser.mjs'
 
+const mode = process.argv[2] ?? 'web'
+if (mode === 'worker' && process.env.FIXFLAGS_WORKER_USE_TINI === '1') {
+  // Railway invokes this launcher directly. Start under a Linux reaper so
+  // exited Chromium descendants cannot accumulate between browser lifetimes.
+  const init = '/usr/bin/tini'
+  const environment = { ...process.env }
+  delete environment.FIXFLAGS_WORKER_USE_TINI
+  process.execve(init, [init, '-s', '--', process.execPath, ...process.execArgv, ...process.argv.slice(1)], environment)
+}
 loadRuntimeEnvironment(process.env.NODE_ENV || 'production')
 
-const mode = process.argv[2] ?? 'web'
 let entry
 try { entry = runtimeEntry(mode) }
 catch (error) { console.error(error.message); process.exit(1) }

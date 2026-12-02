@@ -38,6 +38,8 @@ the root Dockerfile, `/api/health/ready`, a 300-second readiness window and thre
 failure restarts. The worker explicitly starts `node scripts/runtime-start.mjs
 worker`; the Docker image starts the web runtime. The shared launcher owns process
 roles, default worker concurrency, migration admission and graceful shutdown.
+The Linux worker runs under Tini, which reaps exited Chromium descendants
+across repeated idle shutdowns.
 
 Railway normalizes its default `ON_FAILURE` policy to an omitted field. Keep
 `restartPolicyType` omitted in the authoring form and verify the effective live
