@@ -55,10 +55,26 @@ describe('Site results gate', () => {
     expect(screen.getByText(body)).toBeVisible()
     const recommendation = screen.getByText(action)
     expect(recommendation).toBeVisible()
-    expect(recommendation.compareDocumentPosition(screen.getByRole('list', { name: C.running.title(running.host) })))
+    const summary = screen.getByText(C.progressDetails)
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    expect(recommendation.compareDocumentPosition(summary))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(recommendation.compareDocumentPosition(screen.getByRole('link', { name: C.signUp })))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('keeps detailed progress available and restores focus when the active disclosure is removed', async () => {
+    const observations = [{ check: 'page-response', result: 'passed' }] as const
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...running, state: 'ready', stage: 3, observations })))
+    render(<SiteResultsGate initial={{ ...running, observations: [...observations] }} />)
+    const summary = screen.getByText(C.progressDetails)
+    fireEvent.click(summary)
+    expect(summary.closest('details')).toHaveAttribute('open')
+    expect(screen.getByRole('list', { name: C.running.title(running.host) })).toBeVisible()
+    summary.focus()
+    await act(async () => { await vi.advanceTimersByTimeAsync(SITE_RESULTS_GATE_POLL_MS) })
+    expect(screen.queryByText(C.progressDetails)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: C.ready.title(running.host) })).toHaveFocus()
   })
 
   it('only accepts bounded response facts on a matching page-response observation', () => {
@@ -204,6 +220,7 @@ describe('Site results gate', () => {
     expect(screen.getByText(C.pageResponse.httpError(503))).toBeVisible()
     const recheck = screen.getByRole('button', { name: C.recheckPage })
     expect(recheck.compareDocumentPosition(screen.getByRole('link', { name: C.signUp }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    recheck.focus()
     fireEvent.click(recheck)
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(screen.getByRole('heading', { name: C.queued.title(running.host) })).toHaveFocus()
@@ -212,6 +229,25 @@ describe('Site results gate', () => {
     expect(screen.getByText(C.pageResponse.success(200))).toBeVisible()
     expect(screen.queryByText(C.pageResponse.httpError(503))).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: C.recheckPage })).not.toBeInTheDocument()
+  })
+
+  it('keeps the visitor’s new focus when a recheck finishes admitting in the background', async () => {
+    let admitted!: (value: Response) => void
+    const fetcher = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { admitted = resolve }))
+      .mockResolvedValueOnce(Response.json({ ...running, stage: 0, queued: true }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<SiteResultsGate initial={{ ...running, state: 'failed', stage: 0, retryAuditId: 'first-check' }} />)
+    const recheck = screen.getByRole('button', { name: C.retryCheck })
+    recheck.focus()
+    fireEvent.click(recheck)
+    const sample = screen.getByRole('link', { name: C.sample })
+    sample.focus()
+    await act(async () => {
+      admitted(Response.json({ status: 'QUEUED', auditId: 'new-check', siteId: running.siteId, reused: false }))
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(screen.getByRole('heading', { name: C.queued.title(running.host) })).toBeVisible()
+    expect(sample).toHaveFocus()
   })
 
   it('retires retained observations and stops polling when access is refused', async () => {

@@ -8,16 +8,16 @@ import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
 test.use({ actionTimeout: 15_000 })
 
 // Run separately from signup so each journey exercises the one-check anonymous allowance.
-test('a signed-out visitor sees the observed server error and a next action before signup', async ({ page, baseURL }) => {
+test('a signed-out visitor can see and recheck a page failure before signup on a narrow phone', async ({ page, baseURL }) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Explicit isolated local proof only')
-  test.setTimeout(120_000)
+  test.setTimeout(190_000)
   if (!baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname)) throw new Error('Local app required')
   const runtime = JSON.parse(await readFile('.cache/customer-reliability-runtime.json', 'utf8'))
   const configured = await page.request.post(`${runtime.fixtureOrigin}/control`, {
     headers: { Authorization: `Bearer ${runtime.token}` }, data: { fixtureEnabled: true, broken: true, missingTitle: false },
   })
   expect(configured.ok()).toBe(true)
-  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setViewportSize({ width: 320, height: 480 })
   await page.goto('/')
   const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
   if (await consent.isVisible()) await consent.click()
@@ -39,4 +39,23 @@ test('a signed-out visitor sees the observed server error and a next action befo
   ]))
   expect(preview.body).not.toHaveProperty('flags')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  const originalSite = new URL(page.url()).pathname
+  const recheck = page.getByRole('button', { name: PREVIEW.recheckPage, exact: true })
+  await expect(recheck).toBeVisible({ timeout: 90_000 })
+  const restored = await page.request.post(`${runtime.fixtureOrigin}/control`, {
+    headers: { Authorization: `Bearer ${runtime.token}` }, data: { fixtureEnabled: true, broken: false, missingTitle: false },
+  })
+  expect(restored.ok()).toBe(true)
+  await recheck.focus()
+  await recheck.evaluate(control => control.scrollIntoView({ block: 'start' }))
+  const heading = page.getByRole('heading', { level: 1 })
+  await expect(heading).not.toBeInViewport()
+  await recheck.press('Enter')
+  await expect(heading).toBeFocused({ timeout: 20_000 })
+  await expect(heading).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 90_000 })
+  await expect(page.getByText(PREVIEW.pageResponse.httpError(503))).toHaveCount(0)
+  expect(new URL(page.url()).pathname).toBe(originalSite)
+  await expect(page.getByRole('link', { name: PREVIEW.signUp })).toHaveAttribute('href', `/sign-up?next=${encodeURIComponent(originalSite)}`)
 })

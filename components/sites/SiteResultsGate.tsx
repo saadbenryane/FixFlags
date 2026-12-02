@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { Route } from 'next'
-import { Check, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
@@ -55,6 +55,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const [now, setNow] = useState<number | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const retryControl = useRef<HTMLButtonElement>(null)
+  const progressControl = useRef<HTMLElement>(null)
   const restoreRetryFocus = useRef(false)
   const retryRead = useRef<(() => void) | null>(null)
   const checkRetry = useSiteAction({ scope: initial.siteId })
@@ -84,7 +85,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         if (controller.signal.aborted) return
         if (next.kind === 'access_lost') {
           stopped = true
-          restoreRetryFocus.current = document.activeElement === retryControl.current
+          restoreRetryFocus.current = document.activeElement === retryControl.current || document.activeElement === progressControl.current
           setAccessLost(true)
           return
         }
@@ -95,7 +96,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         }
         stopped = next.state !== 'running'
         failures = 0
-        restoreRetryFocus.current = document.activeElement === retryControl.current
+        restoreRetryFocus.current = document.activeElement === retryControl.current || stopped && document.activeElement === progressControl.current
         setView(next)
         setDisconnected(false)
       } catch {
@@ -130,8 +131,8 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   useEffect(() => {
     if (!restoreRetryFocus.current || disconnected && running) return
     restoreRetryFocus.current = false
-    heading.current?.focus({ preventScroll: true })
-  }, [disconnected, running])
+    heading.current?.focus()
+  }, [accessLost, disconnected, running, view])
   const elapsed = view.startedAt && now !== null ? Math.max(0, Math.floor((now - Date.parse(view.startedAt)) / 60_000)) : null
 
   const destination = `/sites/${encodeURIComponent(view.siteId)}`
@@ -152,7 +153,8 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const saveNote = view.state === 'failed' ? C.saveFailedNote
     : hasObservations ? C.saveNote : running ? C.savePendingNote : C.saveEmptyNote
 
-  async function requestPreviewRecheck(auditId: string) {
+  async function requestPreviewRecheck(auditId: string, control: HTMLButtonElement) {
+    const activationFocus = document.activeElement
     await checkRetry.submit(async signal => {
       let refusal: unknown
       try {
@@ -165,13 +167,32 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
       if (next.kind === 'results_gate' && next.retryAuditId === auditId) throw refusal ?? new SiteActionError(C.retryUnconfirmed)
       return next
     }, next => {
+      restoreRetryFocus.current = document.activeElement === control || document.activeElement === activationFocus
       if (next.kind === 'access_lost') setAccessLost(true)
       else if (next.kind === 'site_owned') window.location.reload()
       else setView(next)
-      heading.current?.focus({ preventScroll: true })
       return null
     })
   }
+
+  const progress = running ? <>
+    <ol className={styles.stages} aria-label={title}>
+      {C.stages.map((label, index) => {
+        const state = index < view.stage ? 'done' : !queued && index === view.stage ? 'active' : 'pending'
+        return <li key={label} data-state={state}>
+          <span className={styles.mark} aria-hidden="true">
+            {state === 'done' ? <Check size={14} /> : state === 'active' ? <Loader2 size={14} className={styles.spin} /> : null}
+          </span>
+          <span>{label}</span>
+          <span className="sr-only">{state === 'done' ? C.stageDone : state === 'active' ? C.stageActive : C.stagePending}</span>
+        </li>
+      })}
+    </ol>
+    <div className={styles.timing}>
+      {elapsed !== null && Number.isFinite(elapsed) ? <p>{queued ? C.requested(elapsed) : C.elapsed(elapsed)}</p> : null}
+      {!queued && view.lastActivityAt ? <p>{C.lastActivity} <time dateTime={view.lastActivityAt}>{formatEvidenceTimestamp(view.lastActivityAt)}</time></p> : null}
+    </div>
+  </> : null
 
   return <div className={styles.gate} aria-labelledby="results-gate-title">
     <section className={styles.card}>
@@ -185,7 +206,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
               const { check, result } = observation
               const { body, action } = observationCopy(observation)
               const needsAttention = result === 'attention'
-              return <li key={check}>
+              return <li key={check} data-result={result}>
                 <div className={styles.observationHeading}>
                   <h3>{C.checks[check].title}</h3>
                   <span data-attention={needsAttention}>{needsAttention ? C.attention : C.passed}</span>
@@ -200,21 +221,11 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
           ? <p className={styles.body}>{C.unconfirmedChecks(unconfirmedChecks.map(check => C.checks[check].title.toLowerCase()))}</p>
           : null}
       </div>
-      {running && <ol className={styles.stages} aria-label={title}>
-        {C.stages.map((label, index) => {
-          const state = index < view.stage ? 'done' : !queued && index === view.stage ? 'active' : 'pending'
-          return <li key={label} data-state={state}>
-            <span className={styles.mark} aria-hidden="true">
-              {state === 'done' ? <Check size={14} /> : state === 'active' ? <Loader2 size={14} className={styles.spin} /> : null}
-            </span>
-            <span>{label}</span>
-            <span className="sr-only">{state === 'done' ? C.stageDone : state === 'active' ? C.stageActive : C.stagePending}</span>
-          </li>
-        })}
-      </ol>}
+      {running && hasObservations ? <details className={styles.progress}>
+        <summary ref={progressControl}>{C.progressDetails}<ChevronDown size={16} aria-hidden="true" /></summary>
+        {progress}
+      </details> : progress}
       {running ? <div className="space-y-2 text-sm text-muted-foreground">
-        {elapsed !== null && Number.isFinite(elapsed) ? <p>{queued ? C.requested(elapsed) : C.elapsed(elapsed)}</p> : null}
-        {!queued && view.lastActivityAt ? <p>{C.lastActivity} <time dateTime={view.lastActivityAt}>{formatEvidenceTimestamp(view.lastActivityAt)}</time></p> : null}
         {!queued && elapsed !== null && elapsed >= 3 ? <p>{C.slow}</p> : null}
         {disconnected ? <div className="mt-3 space-y-2"><p role="status">{C.disconnected}</p><Button ref={retryControl} variant="outline" onClick={() => retryRead.current?.()}>{C.retry}</Button></div> : null}
       </div> : null}
@@ -225,7 +236,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
       </div> : <div className={styles.actions}>
         {retryAuditId ? <>
           <Button type="button" size="lg" aria-disabled={checkRetry.busy} aria-busy={checkRetry.busy} className="w-full"
-            onClick={() => void requestPreviewRecheck(retryAuditId)}>{checkRetry.busy ? C.retryingCheck : view.state === 'ready' ? C.recheckPage : C.retryCheck}</Button>
+            onClick={event => void requestPreviewRecheck(retryAuditId, event.currentTarget)}>{checkRetry.busy ? C.retryingCheck : view.state === 'ready' ? C.recheckPage : C.retryCheck}</Button>
           {checkRetry.error ? <p role="status" className={styles.note}>{checkRetry.error.message}</p> : null}
         </> : null}
         {offerNewCheck && <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>}

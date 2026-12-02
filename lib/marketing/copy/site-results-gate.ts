@@ -30,6 +30,7 @@ export const SITE_RESULTS_GATE = {
     saved: 'Open saved checks',
   },
   stages: ['Opening your page', 'Checking the page', 'Reviewing observations', 'Preparing your results'] as const,
+  progressDetails: 'Check progress',
   observations: 'What we observed',
   attention: 'Needs attention',
   passed: 'Observed',
