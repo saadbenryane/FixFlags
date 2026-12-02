@@ -1237,8 +1237,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
   it.skipIf(!publicEntryProof)('admits a real public URL through the homepage and claims its native evidence', async () => {
     const target = 'https://example.com/'
     if (!signupProof) {
-    await prisma.user.create({ data: { id: publicUserId, email: publicUserId + '@example.test', emailVerified: true, role: 'user' } })
-    await prisma.account.create({ data: { userId: publicUserId, accountId: publicUserId, providerId: 'credential', password: await hashPassword(password) } })
+      await prisma.user.create({ data: { id: publicUserId, email: publicUserId + '@example.test', emailVerified: true, role: 'user' } })
+      await prisma.account.create({ data: { userId: publicUserId, accountId: publicUserId, providerId: 'credential', password: await hashPassword(password) } })
     }
     const directory = 'test-results/browser/public-entry-' + userId
     mkdirSync(directory, { recursive: true })
@@ -1321,15 +1321,24 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(claimed.audit.id).toBe(auditId)
       expect(await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourceFlags)
       expect(await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })).toEqual(sourcePages)
-      expect(claimed.watch.interval).not.toBeNull()
-      expect(claimed.uptime?.enabled).toBe(true)
+      expect(claimed.watch).toMatchObject({ state: 'off', interval: null, nextRunAt: null, label: 'Not monitored' })
+      expect(claimed.uptime?.enabled ?? false).toBe(false)
+      expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: claimed.site.projectId! } })).toBeNull()
       expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisional.id } }))
         .toMatchObject({ claimedProjectId: claimed.site.projectId, primaryAuditId: auditId })
+      await page.goto('/sites/' + claimed.site.projectId + '/settings#watch')
+      await page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true }).click()
+      const setup = page.getByRole('dialog')
+      await browserExpect(setup.getByRole('combobox', { name: 'Check frequency' })).toBeEnabled()
+      await setup.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await browserExpect(setup).toBeHidden()
+      expect(await prisma.runRequest.count({ where: { projectId: claimed.site.projectId!, source: 'WATCH' } })).toBe(0)
       writeFileSync(directory + '/observations.json', JSON.stringify({ target, ordinaryUrlEntry: true,
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
         sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
-        defaultMonitoring: true, providerTransport: 'refused',
+        monitoringActiveAfterClaim: false, openedMonitoringSettingsWithoutScheduling: true,
+        providerTransport: signupProof ? 'Isolated loopback mail service' : 'External providers refused',
         fixtureAccount: signupProof ? 'ordinary browser signup, installed mail SDK with controlled loopback acceptance, native verification link and automatic sign-in'
           : 'verified account seeded locally, not signup or email delivery proof',
         signupVerificationRequired: signupProof, actualInboxDelivery: false,

@@ -101,12 +101,14 @@ describe('SiteSettingsControls Watch', () => {
     const element = (lastRunAt: string | null) => <SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings}
       watch={{ ...watch, state: 'watching', label: lastRunAt ? 'Weekly' : 'First check pending', interval: 'weekly', nextRunAt, lastRunAt }} />
     const settingsView = render(element(null))
+    expect(screen.getByRole('status')).toHaveTextContent('Monitoring. First check pending')
     expect(screen.getByText('First check pending').querySelector('i')).toHaveAttribute('data-active', 'false')
     expect(screen.getByText('Check frequency').nextElementSibling).toHaveTextContent('Weekly')
     expect(screen.queryByText('Next check')).not.toBeInTheDocument()
     expect(screen.queryByText('Last completed check')).not.toBeInTheDocument()
 
     settingsView.rerender(element('2026-11-30T09:00:00.000Z'))
+    expect(screen.getByRole('status')).toHaveTextContent('Monitoring. Weekly')
     expect(screen.getByText('Weekly').querySelector('i')).toHaveAttribute('data-active', 'true')
     expect(screen.getByText('Next check')).toBeVisible()
     expect(screen.getByText('Last completed check')).toBeVisible()

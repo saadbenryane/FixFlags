@@ -12,6 +12,7 @@ import { siteScopeCounts } from '@/lib/sites/scope-counts'
 import { siteViewerActions } from '@/lib/sites/viewer-actions'
 import type { SiteFlagSeed } from '@/lib/sites/coverage'
 import type { SiteHomeView } from '@/lib/sites/site-home'
+import { siteViewFixture } from '@/lib/sites/__tests__/site-view-fixture'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 
@@ -23,10 +24,10 @@ function render(element: ReactNode) {
 const flag = { id: 'flag-1', sourceFlagId: 'source-1', problem: 'A missing description', area: 'search',
   pageUrl: 'https://example.com/pricing', affectedPaths: ['https://example.com/pricing', 'https://example.com/about'],
   affectedPageCount: 2, priorityBand: 'other', whyItMatters: 'Explain the page', fix: 'Add a description', repairGuidance: 'ready' } as SiteFlagSeed
-function view(owner = false) {
+function view(owner = false): SiteHomeView {
   const checkedPages = [{ url: flag.affectedPaths[0], title: 'Pricing', status: 'COMPLETED', checkedAt: '2026-10-24T00:00:00Z' },
     { url: flag.affectedPaths[1], title: 'About', status: 'COMPLETED', checkedAt: '2026-10-24T00:00:00Z' }]
-  return { flags: [flag], resolvedFlags: [], checkedPages, counts: siteScopeCounts([flag], checkedPages, 2), actions: siteViewerActions(owner) } as SiteHomeView
+  return { ...siteViewFixture(), flags: [flag], checkedPages, counts: siteScopeCounts([flag], checkedPages, 2), actions: siteViewerActions(owner) }
 }
 const detail = { flag: { ...flag, checkId: null, sourceAuditId: 'audit', evidence: 'Description is absent in the rendered page.', evidenceMissing: false,
   expectedBehavior: 'A unique description is rendered.', viewport: null, supportingObservations: [], supportingEvidenceUnreadable: false,
@@ -50,7 +51,7 @@ describe('dashboard reading and handoff', () => {
 
   it('counts a shared Flag on both pages and opens it in place', () => {
     const open = vi.fn()
-    render(<SitePages siteId="site" view={view()} onOpenFlag={open} />)
+    render(<SitePages siteId="site" view={view()} onOpenFlag={open} refresh={async () => undefined} />)
     expect(screen.getAllByText('1 Flag')).toHaveLength(2)
     expect(screen.getAllByText('No screenshot recorded')).toHaveLength(2)
     const target = screen.getAllByRole('link', { name: `Open ${flag.problem}` })[1]
