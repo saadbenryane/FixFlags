@@ -14,6 +14,7 @@ import { readOutcomeIncident } from '../lib/sites/domain/outcome-incident'
 import { PUBLIC_SITE_COPY } from '../lib/marketing/copy/public-site'
 import { SITE_RESULTS_GATE as PREVIEW } from '../lib/marketing/copy/site-results-gate'
 import { NOTIFICATIONS_COPY } from '../lib/marketing/copy/notifications'
+import { MONITORING_SCHEDULE_COPY } from '../lib/marketing/copy/monitoring'
 import type { SiteHomeView } from '../lib/sites/application/queries'
 import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
 import { verifyClaimSignup } from './support/verify-claim-signup'
@@ -95,20 +96,45 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
       .toEqual({ userId, projectId, url: target })
     expect(claimed.monitoringHistory).toEqual(expect.arrayContaining([expect.objectContaining({ id: originalAuditId })]))
     expect(await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { watchInterval: true, watchNextRunAt: true } }))
-      .toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
-    await expect.poll(() => db.uptimeMonitor.findUnique({ where: { projectId }, select: { enabled: true, targetUrl: true } }))
-      .toEqual({ enabled: true, targetUrl: target })
+      .toEqual({ watchInterval: null, watchNextRunAt: null })
+    expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
+    expect(await db.runRequest.count({ where: { projectId, source: 'WATCH' } })).toBe(0)
     const outcome = await db.siteOutcome.findFirstOrThrow({ where: { projectId, kind: 'CHECKOUT', slug: 'checkout' }, include: { bindings: true } })
     expect(outcome).toMatchObject({ id: originalCheckout.id, inferenceSource: 'browser', confirmedAt: expect.any(Date),
       bindings: [expect.objectContaining({ key: 'checkout-browser-v1', required: true, config: expect.objectContaining({ startUrl: target, safety: 'stop-at-checkout' }) })] })
     const settings = await page.request.patch(`/api/sites/${projectId}/settings`, { data: { notificationLevel: 'FLAGS', notifyOnRecovery: true } })
     expect(settings.ok(), await settings.text()).toBe(true)
-    proof.claim = { siteId, projectId, originalAuditId, outcomeId: outcome.id, signupVerified: true, defaultWeeklyWatch: true, defaultUptimeEnabled: true, checkoutInferred: true }
+    proof.claim = { siteId, projectId, originalAuditId, outcomeId: outcome.id, signupVerified: true, monitoringOffBeforeConsent: true, checkoutInferred: true }
+    await page.goto(`/sites/${projectId}/settings#watch`)
+    await page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true }).click()
+    const schedule = page.getByRole('dialog')
+    await schedule.getByLabel(MONITORING_SCHEDULE_COPY.frequency).selectOption('weekly')
+    await schedule.getByRole('button', { name: MONITORING_SCHEDULE_COPY.save, exact: true }).click()
+    await expect(schedule).toBeHidden()
+    const persisted = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { watchInterval: true, watchNextRunAt: true } })
+    expect(persisted).toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
+    expect(await db.uptimeMonitor.findUnique({ where: { projectId }, select: { enabled: true, targetUrl: true } }))
+      .toEqual({ enabled: true, targetUrl: target })
+    const tickWatch = async () => {
+      const scheduled = await page.request.post(`${runtime.fixtureOrigin}/tick`, { headers: { Authorization: `Bearer ${runtime.token}` }, data: { projectId } })
+      expect(scheduled.ok(), await scheduled.text()).toBe(true)
+      return await scheduled.json() as { runId: string }
+    }
+    const signedOut = await page.request.post('/api/auth/sign-out', { headers: { Origin: baseURL }, data: {} })
+    expect(signedOut.ok(), await signedOut.text()).toBe(true)
+    expect(await db.session.count({ where: { userId } })).toBe(0)
+    const admitted = await tickWatch()
     const firstWatch = () => db.runRequest.findFirst({ where: { projectId, source: 'WATCH' }, orderBy: { requestedAt: 'asc' },
       select: { id: true, status: true, assessments: { select: { outcomeId: true, state: true } } } })
     await expect.poll(firstWatch, { timeout: 150_000, intervals: [1000] }).toMatchObject({ status: 'COMPLETED',
       assessments: expect.arrayContaining([expect.objectContaining({ outcomeId: outcome.id, state: 'CLEAR' })]) })
-    proof.automaticFirstWatch = { runId: (await firstWatch())!.id, checkoutResult: 'CLEAR' }
+    expect((await firstWatch())!.id).toBe(admitted.runId)
+    proof.firstWatchAfterOptIn = { runId: admitted.runId, cadence: 'weekly', uptimeEnabled: true, ownerSignedOut: true, checkoutResult: 'CLEAR' }
+    await page.goto(`/sign-in?next=${encodeURIComponent(`/sites/${projectId}`)}`)
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.getByRole('button', { name: AUTH.signIn.cta, exact: true }).click()
+    await page.waitForURL(url => url.pathname === `/sites/${projectId}`)
     const run = async (label: string) => {
       const response = await page.request.post(`/api/sites/${projectId}/runs`, { headers: { 'Idempotency-Key': `reliability:${nonce}:${label}` }, data: { outcomeIds: [outcome.id] } })
       expect([200, 202], await response.text()).toContain(response.status()); return response.json()
@@ -147,10 +173,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
         const changed = await page.request.post(`/api/sites/${projectId}/watch`, { data: { action } })
         expect(changed.status(), await changed.text()).toBe(200)
       }
-      // The isolated runtime owns scheduler invocation and rejects unrelated due Sites.
-      const scheduled = await page.request.post(`${runtime.fixtureOrigin}/tick`, { headers: { Authorization: `Bearer ${runtime.token}` }, data: { projectId } })
-      expect(scheduled.ok(), await scheduled.text()).toBe(true)
-      return await scheduled.json() as { runId: string }
+      return tickWatch()
     }
     await control({ broken: true, rejectCheckoutOutcomeId: outcome.id })
     const watch = await requestDueWatch()

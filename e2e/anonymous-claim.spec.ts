@@ -110,10 +110,11 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     const repair = claimed.flags[0]
     const projectId = claimed.site.projectId!
     expect(await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { watchInterval: true, watchNextRunAt: true } }))
-      .toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
-    expect(await db.uptimeMonitor.findUnique({ where: { projectId }, select: { enabled: true, targetUrl: true } }))
-      .toEqual({ enabled: true, targetUrl: new URL(claimed.site.url).href })
+      .toEqual({ watchInterval: null, watchNextRunAt: null })
+    expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
+    expect(await db.runRequest.count({ where: { projectId, source: 'WATCH' } })).toBe(0)
     await page.goto(`/sites/${projectId}/settings`)
+    await expect(page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true })).toBeVisible()
     await expect(page.getByRole('textbox', { name: SITE_SETTINGS_COPY.checkAddress.label })).toHaveValue(original.url)
     const availability = await db.siteOutcome.findUniqueOrThrow({ where: { projectId_slug: { projectId, slug: 'page-loads' } } })
     const priorityChecks = page.getByRole('region', { name: SITE_SETTINGS_COPY.priorityChecks })
@@ -161,7 +162,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
       signupVerified: true, noSessionBeforeVerification: true, verificationEmailRetried: true,
       originalAuditId, originalSiteId: siteId, canonicalProjectId: claimed.site.projectId,
       sameAuditOwned: true, publicPreviewRendered: true, historyAndTrendRetained: true, originalCaptureReadableAfterClaim: true,
-      defaultWeeklyWatch: true, defaultUptimeEnabled: true, watchUsesSubmittedPage: true,
+      claimLeavesMonitoringOff: true, submittedPageReadyToSelect: true,
       strangerSiteAndCaptureDenied: true,
       completeRepairDownloaded: true, nativeClipboardReadback: true, copyReceiptRecorded: true,
     })) })
