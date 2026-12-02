@@ -5,7 +5,7 @@ import { auditPageObservation, captureObservationScopeSchema } from './observati
 
 export const KEYBOARD_STEP_LIMIT = 80
 export const KEYBOARD_INTERACTION_LIMIT = 4
-export const KEYBOARD_FOCUS_POLICY = 'painted-properties-v11'
+export const KEYBOARD_FOCUS_POLICY = 'painted-properties-v12'
 const INTERACTION_STEP_LIMIT = 16
 const MAX_FOCUS_SETTLE_MS = 250
 const FOCUS_SETTLE_BUDGET_MS = 2_000
@@ -30,7 +30,7 @@ export type KeyboardInteraction = z.infer<typeof keyboardInteractionSchema>
 export const keyboardEvidenceSchema = z.object({
   version: z.literal(1), pageUrl: z.string().url(), collectedAt: z.string().datetime(),
   focusPolicy: z.enum(['painted-properties-v2', 'painted-properties-v3', 'painted-properties-v4', 'painted-properties-v5', 'painted-properties-v6',
-    'painted-properties-v7', 'painted-properties-v8', 'painted-properties-v9', 'painted-properties-v10', KEYBOARD_FOCUS_POLICY]).optional(),
+    'painted-properties-v7', 'painted-properties-v8', 'painted-properties-v9', 'painted-properties-v10', 'painted-properties-v11', KEYBOARD_FOCUS_POLICY]).optional(),
   scope: captureObservationScopeSchema.optional(),
   complete: z.boolean(), reason: z.string().min(1).max(160), candidateCount: z.number().int().nonnegative(),
   steps: z.array(targetSchema).max(KEYBOARD_STEP_LIMIT),
@@ -178,6 +178,19 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
       function hasPaintClip(style: CSSStyleDeclaration) {
         return style.clipPath !== 'none' || style.clip !== 'auto' || style.maskImage !== 'none'
       }
+      function runningAnimations(node: Element) {
+        return node.getAnimations().filter(animation => animation.pending || animation.playState === 'running')
+      }
+      function preservesBackdropGeometry(node: Element, style: CSSStyleDeclaration) {
+        if (style.transform === 'none') return true
+        if (style.translate !== 'none' || style.transformStyle !== 'flat' || runningAnimations(node).length) return false
+        try {
+          const matrix = new DOMMatrixReadOnly(style.transform)
+          // The measured boxes already share viewport coordinates. A settled
+          // two-dimensional translation changes position, with unit distances.
+          return matrix.is2D && matrix.a === 1 && matrix.b === 0 && matrix.c === 0 && matrix.d === 1
+        } catch { return false }
+      }
       function clippedToBorderBox(node: Element, style: CSSStyleDeclaration) {
         // A rectangular inset can leave shadow paint in rounded corners or
         // between inline fragments. Only a single square-cornered box is exact.
@@ -205,26 +218,35 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
           return x < extent(horizontal, bounds.width) && y < extent(vertical, bounds.height)
         })
       }
+      function containsFocusBand(ancestor: Element, style: CSSStyleDeclaration, bounds: DOMRect, rect: DOMRect, outset: number) {
+        return ancestor.getClientRects().length === 1 && bounds.left + parseFloat(style.borderLeftWidth) <= rect.left - outset &&
+          bounds.top + parseFloat(style.borderTopWidth) <= rect.top - outset &&
+          bounds.right - parseFloat(style.borderRightWidth) >= rect.right + outset &&
+          bounds.bottom - parseFloat(style.borderBottomWidth) >= rect.bottom + outset &&
+          !overlapsRoundedCorner(style, bounds, rect, outset)
+      }
       function uniformBackdrop(node: Element, outset: number): number[] | null {
         const rect = node.getBoundingClientRect()
         let backdrop: number[] | null = null
         for (let ancestor = parent(node); ancestor; ancestor = parent(ancestor)) {
           const surrounding = getComputedStyle(ancestor)
           if (hasPaintClip(surrounding) || parseFloat(surrounding.opacity) !== 1 || surrounding.filter !== 'none' || surrounding.backdropFilter !== 'none' ||
-            surrounding.mixBlendMode !== 'normal' || surrounding.transform !== 'none' || surrounding.rotate !== 'none' ||
+            surrounding.mixBlendMode !== 'normal' || !preservesBackdropGeometry(ancestor, surrounding) || surrounding.rotate !== 'none' ||
             surrounding.scale !== 'none' || surrounding.perspective !== 'none') return null
           const bounds = ancestor.getBoundingClientRect()
           const containsPaint = /(?:^| )(paint|strict|content)(?: |$)/.test(surrounding.contain) || surrounding.contentVisibility === 'auto'
           if ((containsPaint || surrounding.overflowX !== 'visible') && (bounds.left > rect.left - outset || bounds.right < rect.right + outset) ||
             (containsPaint || surrounding.overflowY !== 'visible') && (bounds.top > rect.top - outset || bounds.bottom < rect.bottom + outset)) return null
           if (backdrop) continue
-          if (surrounding.backgroundImage !== 'none' || surrounding.boxShadow !== 'none') return null
+          if (surrounding.backgroundImage !== 'none') return null
+          // An outer shadow cannot intersect an outline entirely inside the
+          // ancestor's border. Inset shadows can paint into that band.
+          if (surrounding.boxShadow !== 'none' &&
+            (/\binset\b/.test(surrounding.boxShadow) || !containsFocusBand(ancestor, surrounding, bounds, rect, outset))) return null
           const background = sampleColor(surrounding.backgroundColor)
           if (!background || background[3] !== 0 && background[3] !== 255) return null
           if (background[3] === 255) {
-            if (bounds.left > rect.left - outset || bounds.top > rect.top - outset ||
-              bounds.right < rect.right + outset || bounds.bottom < rect.bottom + outset ||
-              overlapsRoundedCorner(surrounding, bounds, rect, outset)) return null
+            if (surrounding.backgroundClip !== 'border-box' || !containsFocusBand(ancestor, surrounding, bounds, rect, outset)) return null
             backdrop = background
           }
         }
@@ -376,7 +398,7 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
           // conservative check for pseudo-elements without walking their subtree.
           unstable: styles.some(({ style, pseudo }) => style.animationName !== 'none' ||
             pseudo && style.transitionDuration.split(',').some(duration => parseFloat(duration) > 0)) ||
-            nodes.some(node => node.getAnimations().some(animation => animation.pending || animation.playState === 'running')),
+            nodes.some(node => runningAnimations(node).length > 0),
           truncated: descendants.truncated }
       }
       function selector(el: Element): string {
@@ -476,7 +498,10 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
         const wrapper = parent(active)
         const nodes = elements(active, 13).nodes
         if (wrapper && !wrapper.matches('html,body')) nodes.push(wrapper as HTMLElement)
-        const moving = nodes.flatMap(node => node.getAnimations().filter(animation => animation.pending || animation.playState === 'running'))
+        const moving = nodes.flatMap(runningAnimations)
+        for (let ancestor = wrapper && parent(wrapper), depth = 0; ancestor && depth < 24; ancestor = parent(ancestor), depth++) {
+          moving.push(...runningAnimations(ancestor).filter(animation => animation instanceof CSSTransition && animation.transitionProperty === 'transform'))
+        }
         if (!moving.length || moving.some(animation => {
           if (!(animation instanceof CSSTransition) || !animation.effect || animation.playbackRate <= 0) return true
           const endTime = animation.effect.getComputedTiming().endTime

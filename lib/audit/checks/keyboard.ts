@@ -6,11 +6,11 @@ import { captureObservationKey, capturePageKey } from '../browser/observation-sc
 
 export const KEYBOARD_CONTEXT_PATTERN = /^keyboard:[a-f0-9]{64}:[a-f0-9]{64}:.+$/
 
-/** Retain v3 through v10 failure targets while requiring fresh evidence under the
+/** Retain v3 through v11 failure targets while requiring fresh evidence under the
  * current paint policy. Older paint models keep their historical scopes. */
 export function currentKeyboardFocusTarget(context: string) {
   return KEYBOARD_CONTEXT_PATTERN.test(context)
-    ? context.replace(/:focus:painted-properties-v(?:[3-9]|10)$/, ':focus:' + KEYBOARD_FOCUS_POLICY)
+    ? context.replace(/:focus:painted-properties-v(?:[3-9]|1[01])$/, ':focus:' + KEYBOARD_FOCUS_POLICY)
     : context
 }
 

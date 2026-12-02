@@ -382,6 +382,41 @@ runBrowser('keyboard collector in Chromium', () => {
     expect(checked.flags.some(flag => flag.checkId === 'focus-visible-missing')).toBe(false)
   })
 
+  it.each([
+    ['translateY(0)', 'blue', '', 'styled'],
+    ['translate(6px, 8px)', 'blue', '', 'styled'],
+    ['translate(6px, 8px)', 'white', '', 'missing'],
+    ['translateY(8px)', 'blue', 'clip-path:inset(12px)', 'unknown'],
+    ['scale(.9)', 'blue', '', 'unknown'],
+    ['rotate(5deg)', 'blue', '', 'unknown'],
+  ] as const)('qualifies an outline against the actual background with %s, %s and %s', async (transform, color, extra, indicator) => {
+    await fixture(`<style>.surface{padding:25px;background:white;transform:${transform};${extra}}
+      button{outline:none;box-shadow:none}button:focus-visible{outline:3px solid ${color};outline-offset:2px}</style>
+      <div class="surface"><button id="action">Action</button></div>`)
+    expect((await collect()).steps).toMatchObject([{ selector: '#action', indicator }])
+  })
+
+  it.each([['80ms', 'styled'], ['10s', 'unknown']] as const)(
+    'qualifies a focus outline only when the %s ancestor translation settles in time', async (duration, indicator) => {
+      await fixture(`<style>.surface{padding:25px;background:white;transform:translateY(1px);transition:transform ${duration} linear}
+        .surface:focus-within{transform:translateY(8px)}button{outline:none;box-shadow:none}
+        button:focus-visible{outline:3px solid blue;outline-offset:2px}</style>
+        <div class="surface"><div><button id="action">Action</button></div></div>`)
+      expect((await collect()).steps).toMatchObject([{ selector: '#action', indicator }])
+    })
+
+  it.each([
+    ['0 0 14px black', '24px', 'blue', 'styled'],
+    ['0 0 14px black', '24px', 'white', 'missing'],
+    ['0 0 14px black', '0', 'blue', 'unknown'],
+    ['inset 0 0 14px black', '24px', 'blue', 'unknown'],
+  ] as const)('qualifies focus inside a shadowed surface only when it can observe the backdrop (%s, %s, %s)', async (shadow, padding, color, indicator) => {
+    await fixture(`<style>body{padding:20px}.surface{display:inline-block;padding:${padding};background:white;box-shadow:${shadow}}
+      button{outline:none;box-shadow:none}button:focus-visible{outline:3px solid ${color};outline-offset:2px}</style>
+      <div class="surface"><button id="action">Action</button></div>`)
+    expect((await collect()).steps).toMatchObject([{ selector: '#action', indicator }])
+  })
+
   it('requires a distinguishable outer shadow ring before certifying keyboard focus repair', async () => {
     const render = (ring: string, background: string) => `<style>body{padding:20px;background:${background}}
       button{outline:none;box-shadow:none}button:focus-visible{box-shadow:${ring}}</style><button id="action">Action</button>`

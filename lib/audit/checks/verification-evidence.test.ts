@@ -17,7 +17,8 @@ describe('repair evidence candidate scopes', () => {
   it('loads fresh keyboard hit evidence for a historical painted focus finding', () => {
     const prefix = 'keyboard:' + 'a'.repeat(64) + ':' + 'b'.repeat(64) + ':page_load'
     expect(verificationContexts([[{ context: prefix + ':focus:painted-properties-v3' },
-      { context: prefix + ':focus:painted-properties-v4' }, { context: prefix + ':focus:painted-properties-v10' }, { context: prefix }]])).toEqual({
+      { context: prefix + ':focus:painted-properties-v4' }, { context: prefix + ':focus:painted-properties-v10' },
+      { context: prefix + ':focus:painted-properties-v11' }, { context: prefix }]])).toEqual({
       exact: [prefix + ':focus:' + KEYBOARD_FOCUS_POLICY, prefix], consoleWindows: [],
     })
   })
