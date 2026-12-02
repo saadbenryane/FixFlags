@@ -9,8 +9,7 @@ import { browserDevicesForCheck } from './collection-requirements'
 import { corridorEvidenceSource } from '../checks/corridor-contract'
 import { usesPublicPreview } from '../checks/preview-contract'
 import { DESTINATION_CONTENT_CHECKS } from '../checks/flow-destination-content'
-
-const isFieldInpCheck = (id: string) => id === 'inp-critical' || id === 'inp-poor'
+import { isFieldInpCheck } from '../crux'
 
 /** Admission and execution share public behavior policy. Frozen scope retains
  * responsibility even when a queued category has not created task rows yet. */

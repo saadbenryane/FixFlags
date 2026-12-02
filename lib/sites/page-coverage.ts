@@ -6,16 +6,18 @@ import { CHECK_ASSERTIONS } from '@/lib/audit/checks/definitions'
 import { readCheckReceipt, recordedCheckVersion } from '@/lib/audit/checks/receipt'
 import { destinationContext } from '@/lib/audit/checks/destination-evidence'
 import { matchesRecordedVerifierTask } from '@/lib/improvements/verifier-scope'
+import { isFieldInpCheck } from '@/lib/audit/crux'
 
 export type PageCoverage = { pagesReached: number; pagesExpected: number; complete: boolean }
 export type PageCoverageExecution = { targetKey: string; workKind?: string | null; pageUrl?: string | null; status?: string; detail?: unknown; taskId?: string | null }
 type PageScope = { executionSpec: unknown; pages: readonly { url?: string }[]; executions?: readonly PageCoverageExecution[] }
 export type PageObservationScope = { auditId: string; pages: readonly string[] }
-type LabAssertions = Readonly<Record<string, ReadonlyArray<readonly [id: string, version: number]>>>
+type VersionedChecks = ReadonlyArray<readonly [id: string, version: number]>
+type LabAssertions = Readonly<Record<string, VersionedChecks>>
 export type RecordedPageEvidenceScope = PageObservationScope & {
   search: boolean; securityTransport: boolean; accessibility?: { automated: boolean; keyboard: boolean }; tracking?: boolean;
   conversion?: ReadonlyMap<string, readonly string[]>;
-  performance?: { desktop: LabAssertions; mobile: LabAssertions };
+  performance?: { desktop: LabAssertions; mobile: LabAssertions; field?: VersionedChecks };
 }
 
 function pageUrls(input: PageScope, spec: ExecutionSpec | null): string[] {
@@ -61,8 +63,9 @@ export function recordedPageEvidenceScope(audit: { id: string; executionSpec?: u
       return definition.area === 'performance' && checks.length ? [[key, checks] as const] : []
     }))
   const desktop = labAssertions('performance'), mobile = labAssertions('mobile')
-  const performance = (!spec.category || spec.category.area === 'performance') && (Object.keys(desktop).length || Object.keys(mobile).length)
-    ? { desktop, mobile } : undefined
+  const field = Object.entries(spec.checks).filter(([id]) => isFieldInpCheck(id))
+  const performance = (!spec.category || spec.category.area === 'performance') && (Object.keys(desktop).length || Object.keys(mobile).length || field.length)
+    ? { desktop, mobile, ...(field.length ? { field } : {}) } : undefined
   if (!search && !securityTransport && !accessibility && !tracking && !conversion && !performance) return undefined
   return { auditId: audit.id, search, securityTransport, accessibility, tracking, ...(conversion ? { conversion } : {}),
     ...(performance ? { performance } : {}), pages: pageUrls({

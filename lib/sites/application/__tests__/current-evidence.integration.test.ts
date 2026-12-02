@@ -54,6 +54,11 @@ function securityObservation(auditId: string, pageUrl: string, collectedAt: Date
     execution: { auditId, taskId, checkVersion: 1, source: 'http', collectedAt: collectedAt.toISOString() } }
 }
 
+async function grantWatchCadence(userId: string, interval: 'daily' | 'hourly') {
+  await prisma.entitlementGrant.create({ data: { userId, operationId: 'freshness-fixture-' + randomUUID(),
+    grantedBy: 'local-fixture-operator', allowedWatchIntervals: [interval], expiresAt: new Date(Date.now() + 60 * 60_000) } })
+}
+
 const run = process.env.DEFAULT_MONITORING_DB_REQUIRED === 'true' ? describe : describe.skip
 run('current Site evidence publication in PostgreSQL', () => {
   let userId: string, projectId: string, auditId: string, runId: string
@@ -917,11 +922,14 @@ run('current Site evidence publication in PostgreSQL', () => {
       expect(await prisma.auditVerificationReceipt.findMany({ where: { auditId }, orderBy: { id: 'asc' } })).toEqual(before)
     })
 
-  it.each(['both devices', 'missing mobile', 'another run', 'field instead of lab', 'wrong check version', 'desktop only'] as const)(
-    'projects Performance from admitted lab receipts (%s)', async mode => {
+  it.each(['both devices', 'missing mobile', 'another run', 'field instead of lab', 'wrong check version', 'desktop only',
+    'lab without visitor data', 'field only', 'field only without receipt'] as const)(
+    'projects Performance from admitted lab and visitor receipts (%s)', async mode => {
       const root = 'https://example.com/', linked = root + 'pricing'
       const audit = await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })
-      const checks = mode === 'desktop only' ? { 'lcp-poor': 1 } : { 'lcp-poor': 1, 'mobile-lcp-poor': 1 }
+      const fieldOnlyScope = mode === 'field only' || mode === 'field only without receipt'
+      const checks = fieldOnlyScope ? { 'inp-poor': 1 } : mode === 'desktop only' ? { 'lcp-poor': 1 }
+        : { 'lcp-poor': 1, 'mobile-lcp-poor': 1, ...(mode === 'lab without visitor data' ? { 'inp-poor': 1 } : {}) }
       const executionSpec = { ...(audit.executionSpec as Prisma.JsonObject), checks, monitoringPages: [root, linked] }
       await prisma.$transaction([
         prisma.audit.update({ where: { id: auditId }, data: { executionSpec, evidenceCoverage: { desktopPageSpeed: true,
@@ -931,7 +939,7 @@ run('current Site evidence publication in PostgreSQL', () => {
       ])
       for (const pageUrl of [root, linked]) for (const strategy of ['desktop', 'mobile'] as const) {
         const peerMobile = pageUrl === linked && strategy === 'mobile'
-        if (strategy === 'mobile' && mode === 'desktop only' || peerMobile && mode === 'missing mobile') continue
+        if (fieldOnlyScope || strategy === 'mobile' && mode === 'desktop only' || peerMobile && mode === 'missing mobile') continue
         const fieldOnly = peerMobile && mode === 'field instead of lab'
         const checkModule = strategy === 'desktop' || fieldOnly ? 'performance' : 'mobile'
         const measurement = healthyDesktopPs({ strategy, diagnostics: { measurement: pageSpeedMeasurementFixture(pageUrl, strategy) } })
@@ -948,9 +956,20 @@ run('current Site evidence publication in PostgreSQL', () => {
               source: 'pagespeed-' + strategy, collectedAt: audit.completedAt!.toISOString() },
           } } })
       }
+      if (mode === 'field only' || mode === 'lab without visitor data') for (const pageUrl of [root, linked]) {
+        const measured = mode === 'field only'
+        await prisma.auditVerificationReceipt.create({ data: { auditId, targetKey: 'module:performance',
+          scopeKey: 'page:' + pageUrl + ':inp-mobile', pageUrl, source: 'DETERMINISTIC', status: 'COMPLETED', detail: {
+            kind: 'site-module-check', version: 1, module: 'performance', pageUrl, applicable: true, complete: measured, passed: measured,
+            assertions: [{ key: 'inp', name: 'Mobile responsiveness', expected: 'At most 200ms',
+              observed: measured ? '150ms' : 'No current visitor data', complete: measured, passed: measured, disposition: 'observed' }],
+            execution: { auditId, taskId: 'field-' + pageUrl, checkVersion: 1, checkVersions: { 'inp-poor': 1 },
+              source: 'pagespeed-mobile', collectedAt: audit.completedAt!.toISOString() },
+          } } })
+      }
       await persistFlagDiffSummary(null, auditId)
       const home = (await loadSiteHome(projectId, { ownerEvidence: true }))!
-      const complete = mode === 'both devices' || mode === 'desktop only'
+      const complete = mode === 'both devices' || mode === 'desktop only' || mode === 'field only'
       const card = home.cards.find(item => item.id === 'performance')!
       expect(card).toMatchObject({ state: complete ? 'healthy' : 'unknown', incompleteReason: complete ? null : expect.any(String) })
       if (complete) {
@@ -958,8 +977,12 @@ run('current Site evidence publication in PostgreSQL', () => {
         const performance = projectCurrentSiteEvidence({ audit: published, prior: null, categories: [], flags: [], now: new Date() })
           .coverage.find(fact => fact.area === 'performance')
         expect(performance?.label).toBe(mode === 'both devices' ? SITE_BOARD_COPY.healthyEvidence.performance.both.answer
-          : SITE_BOARD_COPY.healthyEvidence.performance.desktop.answer)
+          : mode === 'field only' ? 'Mobile visitor responsiveness measured' : SITE_BOARD_COPY.healthyEvidence.performance.desktop.answer)
       }
+      if (mode === 'lab without visitor data') expect(card).toMatchObject({
+        answer: SITE_BOARD_COPY.healthyEvidence.performance.both.answer,
+        detail: 'The speed test recorded results. Visitor responsiveness data is missing for at least one checked page.',
+      })
       expect(home.presentation.result.state).toBe(complete ? 'clear' : 'could_not_verify')
       expect((await loadSiteSummaries(userId))[0].presentation.result).toEqual(home.presentation.result)
       expect(await getOwnedRun(userId, runId)).toMatchObject({ result: complete ? 'CLEAR' : 'COULD_NOT_VERIFY' })
@@ -1230,6 +1253,7 @@ run('current Site evidence publication in PostgreSQL', () => {
     expect((await loadSiteHome(projectId, { ownerEvidence: true }))?.presentation.result.state).toBe('clear')
     expect((await loadSiteSummaries(userId))[0].presentation.result.state).toBe('clear')
 
+    await grantWatchCadence(userId, 'daily')
     expect(await setProjectWatch({ projectId, userId, interval: 'daily' })).toMatchObject({ ok: true })
     const home = (await loadSiteHome(projectId, { ownerEvidence: true }))!
     expect(home.presentation.result.state).toBe('stale')
@@ -1358,6 +1382,7 @@ run('current Site evidence publication in PostgreSQL', () => {
     expect((await loadSiteSummaries(userId))[0].presentation.result.state).toBe('clear')
     expect((await summary())?.text).toContain(NOTIFICATIONS_COPY.summary.quiet)
 
+    await grantWatchCadence(userId, 'hourly')
     expect(await setProjectWatch({ projectId, userId, interval: 'hourly' })).toMatchObject({ ok: true })
     const currentUntil = new Date(assessedAt.getTime() + 13 * 3600_000).toISOString()
     const home = await loadSiteHome(projectId, { ownerEvidence: true })

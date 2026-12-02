@@ -179,9 +179,8 @@ function pageCheckEvidence(modules: RecordedModule[], checkModule: string, asses
   return { complete, passed: complete && expected.every(page => page?.passed) }
 }
 
-/** Lab receipts bind a checked page and device. Field INP has a separate
- * observation even though it shares the desktop module name. */
-function performanceLabEvidence(modules: RecordedModule[], scope?: RecordedPageEvidenceScope) {
+/** Each admitted device and visitor measurement needs its own page-bound evidence. */
+function performanceEvidence(modules: RecordedModule[], scope?: RecordedPageEvidenceScope) {
   const required = scope?.performance
   if (!required) return undefined
   const device = (strategy: 'desktop' | 'mobile') => {
@@ -196,8 +195,27 @@ function performanceLabEvidence(modules: RecordedModule[], scope?: RecordedPageE
     }, scope)
   }
   const desktop = device('desktop'), mobile = device('mobile')
-  return { complete: (desktop?.complete ?? true) && (mobile?.complete ?? true),
-    passed: (desktop?.passed ?? true) && (mobile?.passed ?? true), desktop, mobile }
+  const fieldChecks = required.field
+  const field = fieldChecks?.length ? pageCheckEvidence(modules, 'performance', receipt => {
+    if (receipt.execution?.source !== 'pagespeed-mobile') return undefined
+    const observed = fieldChecks.every(([id, version]) => recordedCheckVersion(receipt, id) === version)
+      ? receipt.assertions.find(item => item.key === 'inp' && item.complete === true && item.disposition === 'observed') : undefined
+    const complete = receipt.applicable && !receipt.failed && Boolean(observed)
+    return { complete, passed: complete && observed?.passed === true }
+  }, scope) : undefined
+  const measured = [desktop, mobile, field].filter(result => result !== undefined)
+  return { complete: measured.length > 0 && measured.every(result => result.complete),
+    passed: measured.length > 0 && measured.every(result => result.passed), desktop, mobile, field }
+}
+
+function recordedPerformanceSummary(performance: NonNullable<ReturnType<typeof performanceEvidence>>, incomplete: boolean) {
+  const desktop = performance.desktop?.complete === true, mobile = performance.mobile?.complete === true
+  const copy = SITE_BOARD_COPY.healthyEvidence.performance
+  if (desktop || mobile) return {
+    label: (desktop && mobile ? copy.both : mobile ? copy.mobile : copy.desktop).answer,
+    detail: performance.field?.complete === false ? copy.fieldUnavailable : copy.partial,
+  }
+  if (performance.field?.complete) return { label: copy.field.answer, detail: incomplete ? copy.partial : copy.field.detail }
 }
 
 /** Connection and resource assertions must come from the same public receipt. */
@@ -390,7 +408,7 @@ function areaEvidence(
   const evidenced = new Set<SiteCardArea>()
   const evidence = parseEvidence(evidenceCoverage)
 
-  const performance = performanceLabEvidence(modules, pageScope)
+  const performance = performanceEvidence(modules, pageScope)
   if (performance?.passed ?? Boolean(evidence.desktopPageSpeed || evidence.mobilePageSpeed)) evidenced.add('performance')
   if (evidence.metadata) evidenced.add('search')
   const conversion = pageScope?.conversion ? conversionJourneyEvidence(modules, pageScope, pageScope.conversion) : undefined
@@ -550,6 +568,17 @@ export function buildCoverageFacts(input: {
       return { area, state: 'unknown', label: stale ? SITE_BOARD_COPY.checkOutOfDate : tracking.label,
         detail: stale ? SITE_BOARD_COPY.checkOutOfDateDetail : tracking.detail,
         checkedAt, openFlagCount: 0, evidenced: false, stale, incompleteReason }
+    }
+
+    if (area === 'performance' && input.auditStatus === 'COMPLETED' && performance && (knownGap || !performance.desktop && !performance.mobile)) {
+      const summary = recordedPerformanceSummary(performance, Boolean(knownGap))
+      if (summary) {
+        const stale = siteCoverageIsStale(checkedAt, input.now, input.coverageMaxAgeMs)
+        return { area, state: knownGap || stale || !performance.passed ? 'unknown' : 'healthy',
+          label: stale ? SITE_BOARD_COPY.checkOutOfDate : summary.label,
+          detail: stale ? SITE_BOARD_COPY.checkOutOfDateDetail : summary.detail,
+          checkedAt, openFlagCount: 0, evidenced: evidenced.has(area), stale, incompleteReason }
+      }
     }
 
     if (incompleteReason || incompleteAreas.has(area)) {

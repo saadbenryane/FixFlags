@@ -6,6 +6,10 @@ const metricNames = {
 } as const
 export type CruxMetric = keyof typeof metricNames
 
+export function isFieldInpCheck(id: string): boolean {
+  return id === 'inp-critical' || id === 'inp-poor'
+}
+
 /** Historical single-cohort records retain their original, possibly unknown scope. */
 const legacyMetricsSchema = z.object({
   lcp: z.number().finite().nullable(), cls: z.number().finite().nullable(), fcp: z.number().finite().nullable(),

@@ -197,6 +197,12 @@ export const SITE_BOARD_COPY = {
         answer: 'Desktop + mobile measured',
         detail: 'Page speed evidence completed on both viewports',
       },
+      field: {
+        answer: 'Mobile visitor responsiveness measured',
+        detail: 'Visitor data covers the page or the wider website, as shown in the recorded checks.',
+      },
+      fieldUnavailable: 'The speed test recorded results. Visitor responsiveness data is missing for at least one checked page.',
+      partial: 'Some performance measurements remain unavailable.',
     },
     uptime: {
       answer: 'Page reached',
