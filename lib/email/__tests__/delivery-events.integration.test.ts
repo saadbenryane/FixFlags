@@ -32,6 +32,17 @@ run('provider delivery facts and recovery', () => {
     await acceptEmailProviderEvent(id, payload, new Date(at.getTime() + 1000))
     return { id, payload }
   }
+
+  it('retains verification delivery evidence outside the notification history', async () => {
+    const input = await fixture()
+    await recordEmailAcceptance({ ...input, channel: 'verification', sourceId: input.userId })
+    const delivered = await event(input, 'email.delivered', input.acceptedAt)
+    expect(await prisma.emailProviderEvent.findUniqueOrThrow({ where: { id: delivered.id } }))
+      .toMatchObject({ processedAt: expect.any(Date) })
+    const receipt = await prisma.emailDelivery.findUniqueOrThrow({ where: { providerId: input.providerId } })
+    expect(receipt).toMatchObject({ userId: input.userId, sourceId: input.userId, channel: 'verification', deliveredAt: input.acceptedAt })
+    expect(await loadEmailDeliveryHistory(input.userId)).toEqual([])
+  })
   async function acceptedUptime() {
     const original = await fixture(), current = await fixture()
     const project = await prisma.project.create({ data: { userId: original.userId, name: 'Historical uptime alert',

@@ -103,9 +103,12 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
   const localMailSecret = 'whsec_' + Buffer.from('compiled-local-delivery-fixture-key').toString('base64')
   const mailRecipient = userId + '@notification-fixture.fixflags.dev'
   const mailProviderId = randomUUID(), earlyEventId = randomUUID()
+  const verificationProviderId = randomUUID(), verificationEventId = randomUUID()
   const mailRequests: Array<{ key: string | undefined; body: Record<string, unknown> }> = []
+  let refusedVerificationRequests = 0
   const bridgeHolds: Array<{ id: string | number; closed: boolean }> = []
   let earlyEventStatus: number | undefined
+  let verificationEventStatus: number | undefined
   const server = createServer((request, response) => {
     if (cliProof && request.url === '/bridge/api/mcp' && request.method === 'POST') {
       let body = ''
@@ -159,7 +162,20 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           if (Buffer.byteLength(raw) > 65_536) { response.writeHead(413).end(); return }
         }
         const key = request.headers['idempotency-key']
-        mailRequests.push({ key: Array.isArray(key) ? key[0] : key, body: JSON.parse(raw) })
+        const body: Record<string, unknown> = JSON.parse(raw)
+        mailRequests.push({ key: Array.isArray(key) ? key[0] : key, body })
+        const verification = signupProof && [body.to].flat().includes(mailRecipient) &&
+          typeof body.text === 'string' && body.text.includes('/api/auth/verify-email?')
+        if (verification && refusedVerificationRequests < 2) {
+          refusedVerificationRequests++
+          response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({
+            name: 'application_error', message: 'Controlled provider refusal', statusCode: 503,
+          }))
+          return
+        }
+        if (verification) {
+          verificationEventStatus = (await deliveryEvent('email.delivered', verificationEventId, true, verificationProviderId)).status
+        }
         if (notificationProof && mailRequests.length === 1) {
           earlyEventStatus = (await deliveryEvent('email.delivered', earlyEventId)).status
           // Model acceptance with a lost response, without replacing SDK calls.
@@ -167,7 +183,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           request.socket.destroy(); return
         }
         response.setHeader('content-type', 'application/json')
-        response.end(JSON.stringify({ id: signupProof ? randomUUID() : mailProviderId }))
+        response.end(JSON.stringify({ id: verification ? verificationProviderId : mailProviderId }))
       })().catch(error => { output += '\nLocal mail fixture: ' + String(error); response.writeHead(500).end() })
       return
     }
@@ -368,7 +384,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       const client = await queue.client; await queue.close(); client.disconnect()
     }
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()))
-    await prisma.emailProviderEvent.deleteMany({ where: { providerId: mailProviderId } })
+    await prisma.emailProviderEvent.deleteMany({ where: { providerId: { in: [mailProviderId, verificationProviderId] } } })
     await prisma.emailSuppression.deleteMany({ where: { recipientHash: createHash('sha256').update(mailRecipient).digest('hex') } })
     await prisma.user.deleteMany({ where: { id: { in: [userId, browserUserId, publicUserId, ...fixtureUsers] } } }); await prisma.$disconnect(); vi.unstubAllEnvs()
     if (existsSync(providerRefusal)) unlinkSync(providerRefusal)
@@ -398,9 +414,9 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     expect(response.ok, JSON.stringify(payload) + '\n' + output).toBe(true)
     return payload
   }
-  async function deliveryEvent(type: string, id = randomUUID(), validSignature = true) {
+  async function deliveryEvent(type: string, id = randomUUID(), validSignature = true, providerId = mailProviderId) {
     const payload = JSON.stringify({ type, created_at: new Date().toISOString(), data: {
-      email_id: mailProviderId, from: 'FixFlags <local-sender@fixture.fixflags.dev>', to: [mailRecipient],
+      email_id: providerId, from: 'FixFlags <local-sender@fixture.fixflags.dev>', to: [mailRecipient],
     } })
     const timestamp = String(Math.floor(Date.now() / 1000))
     const signature = createHmac('sha256', Buffer.from(localMailSecret.slice(6), 'base64'))
@@ -1405,9 +1421,22 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         const messages = () => mailRequests.filter(request => [request.body.to].flat().includes(mailRecipient) &&
           typeof request.body.text === 'string' && request.body.text.includes('/api/auth/verify-email?'))
         await vi.waitFor(() => expect(messages()).toHaveLength(1))
+        expect(await prisma.emailDelivery.count({ where: { userId: account.id, channel: 'verification' } })).toBe(0)
+        await page.getByRole('button', { name: AUTH.emailVerification.resend, exact: true }).click()
+        await browserExpect(page.getByRole('status', { name: AUTH.emailVerification.title }).getByRole('alert'))
+          .toHaveText(AUTH.emailVerification.error)
+        await browserExpect(page.getByText(AUTH.emailVerification.resent, { exact: true })).toBeHidden()
+        expect(refusedVerificationRequests).toBe(2)
+        expect(await prisma.session.count({ where: { userId: account.id } })).toBe(0)
         await page.getByRole('button', { name: AUTH.emailVerification.resend, exact: true }).click()
         await browserExpect(page.getByText(AUTH.emailVerification.resent, { exact: true })).toBeVisible()
-        await vi.waitFor(() => expect(messages()).toHaveLength(2))
+        await vi.waitFor(() => expect(messages()).toHaveLength(3))
+        expect(verificationEventStatus).toBe(200)
+        expect(messages().at(-1)?.key).toMatch(/^verification-[a-f0-9]{64}$/)
+        expect(await prisma.emailDelivery.findUniqueOrThrow({ where: { providerId: verificationProviderId } })).toMatchObject({
+          userId: account.id, sourceId: account.id, channel: 'verification', deliveredAt: expect.any(Date),
+          recipientHash: createHash('sha256').update(mailRecipient).digest('hex'),
+        })
         const link = new URL((messages().at(-1)!.body.text as string).match(/https?:\/\/\S+/)![0])
         expect(link.origin).toBe(webOrigin)
         expect(link.pathname).toBe('/api/auth/verify-email')
@@ -1444,6 +1473,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         fixtureAccount: signupProof ? 'ordinary browser signup, installed mail SDK with controlled loopback acceptance, native verification link and automatic sign-in'
           : 'verified account seeded locally, not signup or email delivery proof',
         signupVerificationRequired: signupProof, actualInboxDelivery: false,
+        verificationRecoveredAfterRefusals: signupProof && refusedVerificationRequests === 2,
+        verificationDeliveryReceiptProjected: signupProof && verificationEventStatus === 200,
         externalRepairVerified: false, productionChanged: false }, null, 2))
     } finally {
       await page.screenshot({ path: directory + '/last-state.png', fullPage: true }).catch(() => {})

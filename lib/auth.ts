@@ -6,6 +6,8 @@ import { passkey } from '@better-auth/passkey'
 import { prisma } from './db'
 import { getEnv } from './env'
 import { resend } from '@/lib/email/client'
+import { FROM_EMAIL } from '@/lib/email/from'
+import { sendVerificationEmail } from '@/lib/email/verification'
 import { emailButtonStyle, emailLayout, escapeEmailHtml } from '@/lib/email/layout'
 import { NOTIFICATION_EMAIL_COPY } from '@/lib/marketing/copy/notification-emails'
 import { deleteUserProductData } from '@/lib/account/cleanup'
@@ -18,8 +20,6 @@ import {
   isGoogleOAuthConfigured,
   isGithubOAuthConfigured,
 } from '@/lib/auth/env'
-
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? `${BRAND.name} <${BRAND.supportEmail}>`
 
 const createAuth = () => betterAuth({
   appName: BRAND.name,
@@ -75,18 +75,7 @@ const createAuth = () => betterAuth({
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      if (!resend) throw new Error('Email verification is not configured')
-      const { data, error } = await resend.emails.send({
-        from: FROM_EMAIL,
-        to: user.email,
-        subject: NOTIFICATION_EMAIL_COPY.verification.subject,
-        html: emailLayout(`<p>${NOTIFICATION_EMAIL_COPY.verification.body}</p><p><a href="${escapeEmailHtml(url)}" style="${emailButtonStyle}">${NOTIFICATION_EMAIL_COPY.verification.action}</a></p>`),
-        text: `${NOTIFICATION_EMAIL_COPY.verification.body}\n\n${NOTIFICATION_EMAIL_COPY.verification.action}: ${url}`,
-      })
-      if (error) throw new Error(error.message)
-      if (!data?.id) throw new Error('Email provider did not confirm acceptance')
-    },
+    sendVerificationEmail,
   },
   socialProviders: {
     ...(isGoogleOAuthConfigured() && {
