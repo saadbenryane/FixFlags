@@ -56,6 +56,7 @@ import { AuditLimitError } from '@/lib/audit/create-audit'
 import { SITE_URL } from '@/lib/marketing/copy/brand'
 import { ANALYTICS_CONSENT_COOKIE } from '@/lib/analytics/consent'
 import { enforceRateLimit, recordRateLimit } from '@/lib/security/rate-limit'
+import { AuditUrlError } from '@/lib/audit/url'
 
 function makeUser(overrides: Record<string, unknown> = {}) {
   return {
@@ -132,6 +133,14 @@ describe('POST /api/checks - billing gating enforcement', () => {
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code: 'HTTP_400' })
     expect(checkAndPlan).not.toHaveBeenCalled()
+  })
+
+  it('reports a temporary DNS lookup outage as a retryable service interruption', async () => {
+    const message = 'Domain lookup is temporarily unavailable. Try again shortly.'
+    checkAndPlan.mockRejectedValueOnce(new AuditUrlError(message, 'DNS_UNAVAILABLE'))
+    const response = await POST(postReq())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'DNS_UNAVAILABLE', action: 'retry', message })
   })
 
   it('passes the supplied browser route into shared admission without replacing it with its document', async () => {

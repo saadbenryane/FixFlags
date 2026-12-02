@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const queueAdd = vi.hoisted(() => vi.fn(async () => ({ id: 'queued' })))
 const projectState = vi.hoisted(() => ({ id: '' }))
 
+vi.mock('@/lib/audit/url', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/audit/url')>()
+  return { ...actual, assertPublicNavigationUrl: vi.fn(actual.assertPublicNavigationUrl) }
+})
 vi.mock('@/lib/queue/client', () => ({
   getAuditQueue: () => ({ add: queueAdd }),
 }))
@@ -31,6 +35,7 @@ vi.mock('@/lib/audit/usage', () => ({
 }))
 
 import { createAndEnqueueAudit } from '@/lib/audit/create-audit'
+import { assertPublicNavigationUrl, AuditUrlError } from '@/lib/audit/url'
 import { prisma } from '@/lib/db'
 
 const runPostgres =
@@ -225,6 +230,27 @@ runPostgres('visitor-owned anonymous reuse PostgreSQL boundary', () => {
     expect(trackAnonymousAuditId.mock.calls).toEqual([[audit.id], [audit.id], [audit.id]])
     expect(await prisma.audit.count({ where: { url } })).toBe(1)
     expect(await prisma.siteLifecycleEvent.count({ where: { idempotencyKey: key } })).toBe(1)
+  })
+
+  it('opens only the same browser’s retained check while destination lookup is unavailable', async () => {
+    const command = { admission: { kind: 'new-check' } as const, url, visitorKey }
+    const first = await createAndEnqueueAudit(command)
+    await prisma.audit.update({ where: { id: first.auditId }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    const lookup = vi.mocked(assertPublicNavigationUrl)
+    const unavailable = new AuditUrlError('Domain lookup is temporarily unavailable. Try again shortly.', 'DNS_UNAVAILABLE')
+    lookup.mockClear()
+    lookup.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable)
+    try {
+      const replay = await createAndEnqueueAudit(command)
+      expect(replay).toEqual({ ...first, status: 'COMPLETED', reused: true })
+      expect(lookup).not.toHaveBeenCalled()
+      await expect(createAndEnqueueAudit({ ...command, url: landingUrl })).rejects.toBe(unavailable)
+      await expect(createAndEnqueueAudit({ ...command, visitorKey: visitorKey + '-other' })).rejects.toBe(unavailable)
+      expect(queueAdd).toHaveBeenCalledOnce()
+      expect(await prisma.audit.count({ where: { url: { in: [url, landingUrl] } } })).toBe(1)
+    } finally {
+      lookup.mockReset()
+    }
   })
 
   it.each(['COMPLETED', 'CHECKING'] as const)('reuses the same visitor’s %s scan and refreshes claim access', async status => {

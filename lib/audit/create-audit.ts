@@ -7,7 +7,7 @@ import { prisma } from '@/lib/db'
 import { dispatchAudit } from './dispatch'
 import { buildExecutionSpec } from '@/lib/sites/application/execution-spec'
 import { resolveAuditAdmission, type AuditAdmission } from './admission'
-import type { SiteRecord } from '@/lib/sites/types'
+import { encodeSiteId } from '@/lib/sites/types'
 import { AuditStatus, Prisma } from '@prisma/client'
 import {
   hasUnlimitedScans,
@@ -17,7 +17,7 @@ import {
 import { resolveIncludeAiForNewAudit } from '@/lib/audit/ai-report-entitlement'
 import { hasRevokedSubscriptionStatus } from '@/lib/auth/entitlements'
 import { wouldBlockNewCheckWithCredits } from '@/lib/billing/credits'
-import { assertPublicNavigationUrl } from '@/lib/audit/url'
+import { assertPublicNavigationUrl, normalizeAuditNavigationUrl } from '@/lib/audit/url'
 import type { AuditAttribution } from '@/lib/leads/attribution'
 import type { UsageLimitAction, UsageLimitCode } from '@/lib/audit/check-limit'
 import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
@@ -203,12 +203,53 @@ async function resolveStoredReviewDepth(options: {
   return reviewDepthForPlan((user?.plan ?? 'FREE') as Plan)
 }
 
+async function lockAnonymousCheckSite(tx: Prisma.TransactionClient, visitorKey: string, url: string) {
+  const canonicalHost = canonicalProductHost(url)
+  const lock = `fixflags:anon-site-admission:${visitorKey}:${canonicalHost}`
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))
+  `
+  return tx.provisionalSite.findUnique({
+    where: { sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost } },
+    select: { id: true, primaryAuditId: true, claimedProjectId: true },
+  })
+}
+
+async function reusableAnonymousCheck(tx: Prisma.TransactionClient,
+  site: Awaited<ReturnType<typeof lockAnonymousCheckSite>>, url: string): Promise<CreateAuditResult | null> {
+  if (!site?.primaryAuditId || site.claimedProjectId) return null
+  const windowStart = new Date(Date.now() - ANON_URL_REUSE_WINDOW_MS)
+  const audit = await tx.audit.findFirst({
+    where: {
+      id: site.primaryAuditId, userId: null, projectId: null, url,
+      AND: [
+        { status: { not: 'FAILED' } },
+        { OR: [
+          { status: { notIn: ['COMPLETED', 'FAILED'] }, createdAt: { gte: windowStart } },
+          { status: 'COMPLETED', completedAt: { gte: windowStart } },
+        ] },
+      ],
+    },
+    select: { id: true, status: true, parentId: true },
+  })
+  if (!audit) return null
+  return { auditId: audit.id, status: audit.status, parentId: audit.parentId, reused: true,
+    siteId: encodeSiteId({ kind: 'provisional', provisionalSiteId: site.id }) }
+}
+
+async function continueAdmittedAudit(audit: CreateAuditResult, anonymousClaim: boolean) {
+  if (anonymousClaim) await trackAnonymousAuditId(audit.auditId)
+  // Recover a pending delivery after an interrupted response. The durable
+  // dispatch claim also fences already sent work.
+  if (audit.status === 'QUEUED') await dispatchAudit(audit.auditId)
+  return audit
+}
+
 export async function createAndEnqueueAudit(
   input: CreateAuditOptions
 ): Promise<CreateAuditResult> {
   if (input.admission?.kind === 'site-run' && !input.userId) throw new ParentAuditError('Site run admission requires its owner.', 400)
   const options = { ...input, ...resolveAuditAdmission(input.admission) }
-  const url = (await assertPublicNavigationUrl(options.url)).toString()
   const attribution = options.attribution
   const userId = options.userId ?? null
 
@@ -226,6 +267,18 @@ export async function createAndEnqueueAudit(
   // browser's board for the host was already saved, start a new visitor so this
   // check gets its own board instead of the claimed one.
   let visitorKey = options.visitorKey ?? (isAnonTeaser ? await resolveVisitorKey() : '')
+
+  if (isAnonTeaser && visitorKey && !options.scanAccess) {
+    const normalized = normalizeAuditNavigationUrl(options.url)
+    if (normalized.ok) {
+      const retained = await executionTransaction(async tx =>
+        reusableAnonymousCheck(tx, await lockAnonymousCheckSite(tx, visitorKey, normalized.url), normalized.url))
+      if (retained) return continueAdmittedAudit(retained, true)
+    }
+  }
+  // Opening the visitor's exact admitted check needs no destination lookup.
+  // New work still passes the full public destination check outside DB locks.
+  const url = (await assertPublicNavigationUrl(options.url)).toString()
 
   const recordedRepair = input.admission?.kind === 'site-run' && input.admission.executionSpec.scope === 'DIAGNOSTIC' &&
     input.admission.executionSpec.verificationTarget?.kind === 'DIAGNOSTIC' &&
@@ -310,14 +363,7 @@ export async function createAndEnqueueAudit(
       : {}),
   }
 
-  let audit: {
-    id: string
-    status: AuditStatus
-    reused: boolean
-    parentId: string | null
-    site: SiteRecord
-    admittedOutcomeIds?: string[]
-  }
+  let audit: CreateAuditResult
   async function packageAudit(tx: Prisma.TransactionClient, row: { id: string; status: AuditStatus; reused: boolean; parentId: string | null;
     admittedOutcomeIds?: string[] }) {
     if (options.runRequestAdmission) {
@@ -345,7 +391,10 @@ export async function createAndEnqueueAudit(
         },
       }, tx)
     }
-    return { ...row, site }
+    return {
+      auditId: row.id, status: row.status, reused: row.reused, parentId: row.parentId, siteId: site.siteId,
+      ...(row.admittedOutcomeIds ? { admittedOutcomeIds: row.admittedOutcomeIds } : {}),
+    }
   }
   const isWatchReview = options.recheckTrigger === 'WATCH'
   if (userId) {
@@ -621,25 +670,7 @@ export async function createAndEnqueueAudit(
   } else {
     const admit = previewRetry ? productTransaction : executionTransaction
     audit = await admit(async (tx) => {
-      const canonicalHost = canonicalProductHost(url)
-      await tx.$executeRaw`
-        SELECT pg_advisory_xact_lock(
-          hashtextextended(${`fixflags:anon-site-admission:${visitorKey}:${canonicalHost}`}, 0)
-        )
-      `
-      const windowStart = new Date(Date.now() - ANON_URL_REUSE_WINDOW_MS)
-      // Reuse must be scoped to what THIS visitor already owns. Matching on the
-      // URL alone handed a stranger's scan to a first-time visitor, who then had
-      // no claim cookie for it and so signed up to an empty account.
-      //
-      // The board identifies who owns the latest review. Its hostname groups
-      // pages, while the review's submitted URL identifies the evidence to reuse.
-      const ownedSite = await tx.provisionalSite.findUnique({
-        where: {
-          sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost },
-        },
-        select: { primaryAuditId: true, claimedProjectId: true },
-      })
+      const ownedSite = await lockAnonymousCheckSite(tx, visitorKey, url)
       if (previewRetry) {
         if (!visitorKey || !ownedSite || ownedSite.claimedProjectId) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
         const root = await tx.audit.findFirst({ where: { ...publicPreviewRoot, id: options.parentId, url,
@@ -659,31 +690,10 @@ export async function createAndEnqueueAudit(
       if (!previewRetry && ownedSite?.claimedProjectId) {
         visitorKey = await rotateVisitorKey()
       }
-      const ownedAuditId = ownedSite?.claimedProjectId ? null : ownedSite?.primaryAuditId
-      if (!previewRetry && ownedAuditId) {
-        const owned = await tx.audit.findFirst({
-          where: {
-            id: ownedAuditId,
-            userId: null,
-            url,
-            AND: [
-              { status: { not: 'FAILED' } },
-              {
-                OR: [
-                  { status: { notIn: ['COMPLETED', 'FAILED'] }, createdAt: { gte: windowStart } },
-                  { status: 'COMPLETED', completedAt: { gte: windowStart } },
-                ],
-              },
-            ],
-          },
-          select: { id: true, status: true, parentId: true },
-        })
-        if (owned) {
-          return packageAudit(tx, { ...owned, reused: true })
-        }
-      }
-
       if (!previewRetry) {
+        // Another request may have admitted this check during DNS validation.
+        const retained = await reusableAnonymousCheck(tx, ownedSite, url)
+        if (retained) return retained
         const anonCheck = await checkAnonymousAuditAllowed()
         if (!anonCheck.allowed) throw new AuditLimitError(anonCheck.code ?? 'AUTH_REQUIRED', {
           action: anonCheck.action ?? 'signup', message: anonCheck.error, anonymousLimit: 'visitor',
@@ -710,23 +720,5 @@ export async function createAndEnqueueAudit(
     })
   }
 
-  if (!userId && (!options.parentId || options.retryParent)) {
-    // Claimed before the reuse return: reuse is now scoped to this visitor's
-    // own board, so the audit is always theirs to claim. Without this, a
-    // returning visitor signed up to an account that did not contain their Site.
-    await trackAnonymousAuditId(audit.id)
-  }
-
-  // A repeated request can resume a due pending dispatch after an interrupted
-  // response. The existing dispatch claim also fences work already sent.
-  if (audit.status === 'QUEUED') await dispatchAudit(audit.id)
-
-  return {
-    auditId: audit.id,
-    status: audit.status,
-    reused: audit.reused,
-    parentId: audit.parentId,
-    siteId: audit.site.siteId,
-    ...(audit.admittedOutcomeIds ? { admittedOutcomeIds: audit.admittedOutcomeIds } : {}),
-  }
+  return continueAdmittedAudit(audit, !userId && (!options.parentId || Boolean(options.retryParent)))
 }

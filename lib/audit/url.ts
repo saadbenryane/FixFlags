@@ -83,11 +83,8 @@ export function normalizeAuditUrl(raw: string): PublicUrlResult { return normali
 /** A customer-supplied navigation can select a different rendered application state. */
 export function normalizeAuditNavigationUrl(raw: string): PublicUrlResult { return normalizePublicUrl(raw, true) }
 
-/**
- * URL rejected before enqueue (bad format, unresolvable domain, private
- * network). User-correctable: routes surface the message with a 400 instead
- * of the generic 500.
- */
+/** Public destination refusal, including DNS failures. Temporary lookup
+ * interruptions are retryable. Invalid and unavailable destinations stay distinct. */
 export class AuditUrlError extends Error {
   constructor(message: string, public readonly code: 'UNSAFE_DESTINATION' | 'DNS_NOT_FOUND' | 'DNS_UNAVAILABLE' = 'UNSAFE_DESTINATION') {
     super(message)

@@ -55,6 +55,7 @@ export function handleRouteError(err: unknown, fallback = 'Something went wrong'
   }
 
   if (err instanceof AuditUrlError) {
+    if (err.code === 'DNS_UNAVAILABLE') return apiError(err.message, 503, { code: err.code, action: 'retry', requestId })
     return apiError(err.message, 400, { code: 'INVALID_URL', requestId })
   }
 

@@ -74,7 +74,7 @@ vi.mock('@/lib/db', () => {
       findUnique: async ({ where }: ProvisionalWhere) => {
         mocks.state.provisionalFindUniqueArgs = where
         const row = mocks.state.provisional.get(provisionalKey(where))
-        return row ? { primaryAuditId: row.primaryAuditId } : null
+        return row ? { id: where.sessionKey_canonicalHost.sessionKey, primaryAuditId: row.primaryAuditId } : null
       },
       upsert: async ({ where, create, update }: ProvisionalUpsert) => {
         mocks.state.provisionalUpsertArgs = where
@@ -135,7 +135,8 @@ vi.mock('@/lib/audit/ai-report-entitlement', () => ({
   resolveIncludeAiForNewAudit: vi.fn(async () => false),
 }))
 
-vi.mock('@/lib/audit/url', () => ({
+vi.mock('@/lib/audit/url', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/audit/url')>(),
   assertPublicNavigationUrl: vi.fn(async (url: string) => new URL(url)),
 }))
 

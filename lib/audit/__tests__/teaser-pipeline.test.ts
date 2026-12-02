@@ -60,9 +60,11 @@ vi.mock('@/lib/billing/deep-review-limit', () => ({
 vi.mock('@/lib/billing/credits', () => ({
   wouldBlockNewCheckWithCredits: vi.fn(async () => ({ allowed: true })),
 }))
-vi.mock('@/lib/audit/url', () => ({
+vi.mock('@/lib/audit/url', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/audit/url')>(),
   assertPublicNavigationUrl: vi.fn(async (url: string) => new URL(url)),
 }))
+vi.mock('@/lib/analytics/site-events', () => ({ createSiteLifecycleEvent: vi.fn(async () => undefined) }))
 vi.mock('@/lib/audit/scan-access', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/audit/scan-access')>(),
   encryptScanAccess: vi.fn((value: unknown) => JSON.stringify(value)),

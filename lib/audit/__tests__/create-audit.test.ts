@@ -340,6 +340,7 @@ describe('createAndEnqueueAudit', () => {
   it('reuses the visitor’s own completed scan of the same URL without enqueueing again', async () => {
     // The visitor already owns a board for this host from a recent scan.
     prismaMock.provisionalSite.findUnique.mockResolvedValueOnce({
+      id: 'existing-visitor-site',
       primaryAuditId: 'recent-public',
     })
     prismaMock.audit.findFirst.mockResolvedValueOnce({
@@ -357,7 +358,7 @@ describe('createAndEnqueueAudit', () => {
       status: 'COMPLETED',
       reused: true,
       parentId: null,
-      siteId: 'project-1',
+      siteId: 'p_existing-visitor-site',
     })
     expect(prismaMock.audit.create).not.toHaveBeenCalled()
     expect(queueAdd).not.toHaveBeenCalled()
@@ -370,10 +371,13 @@ describe('createAndEnqueueAudit', () => {
     expect(prismaMock.audit.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'recent-public', userId: null }),
     }))
+    expect(assertPublicNavigationUrl).not.toHaveBeenCalled()
+    expect(ensureSiteForAudit).not.toHaveBeenCalled()
   })
 
   it('reuses the visitor’s own in-progress scan of the same URL', async () => {
     prismaMock.provisionalSite.findUnique.mockResolvedValueOnce({
+      id: 'existing-visitor-site',
       primaryAuditId: 'live-public',
     })
     prismaMock.audit.findFirst.mockResolvedValueOnce({
@@ -390,14 +394,15 @@ describe('createAndEnqueueAudit', () => {
       status: 'CHECKING',
       reused: true,
       parentId: null,
-      siteId: 'project-1',
+      siteId: 'p_existing-visitor-site',
     })
     expect(queueAdd).not.toHaveBeenCalled()
     expect(trackAnonymousAuditId).toHaveBeenCalledWith('live-public')
   })
 
   it('starts a new board when this browser’s site for the website was already claimed', async () => {
-    prismaMock.provisionalSite.findUnique.mockResolvedValueOnce({
+    prismaMock.provisionalSite.findUnique.mockResolvedValue({
+      id: 'claimed-visitor-site',
       primaryAuditId: 'claimed-scan',
       claimedProjectId: 'someone-elses-project',
     })
