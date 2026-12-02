@@ -44,6 +44,8 @@ Queue reservations and workers enforce the same stored deadline. Expired work re
 
 The read-only [Watch operations query](../ops/watch-observation-audit.sql) reports the task and delivery states at expiry, the previous machine error when available, and the number of tasks with no worker claim. Use these fields to distinguish work pending in PostgreSQL, work sent to the queue, and work that started. Older records may have fewer facts. Keep those unknowns in the incident record.
 
+On December 2, the compiled worker resumed the same browser task after its original lease expired. Another Site finished while that lease was still active. The compiled uptime runtime confirmed an outage with two HTTP 503 observations in the same slot and independently recorded an HTTP 200 recovery in the next ten-minute slot. Both rehearsals used disposable services and the real schedule. [Browser interruption receipt](../test-results/runtime/production-744336a3/native-interruption-observations.json) · [Uptime receipt](../test-results/runtime/production-744336a3/natural-uptime-observations.json)
+
 ## PostgreSQL storage pressure
 
 Compare Railway volume usage and its growth trend with the database's relation sizes before choosing a cleanup. When PostgreSQL accepts connections, run `psql -X -f ops/postgres-storage-audit.sql` inside an approved environment using its existing connection configuration. The read-only report shows table, index and TOAST bytes, estimated live and dead rows, vacuum timestamps, and retained WAL due to replication slots. Run again with `-v deep=true` on a restored copy to count event and task payloads, including exact same-generation duplicates. It emits no evidence payloads or customer records.

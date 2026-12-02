@@ -67,6 +67,8 @@ const operationsProof = process.env.COMPILED_OPERATIONS_REQUIRED === 'true'
 const settingsProof = process.env.COMPILED_SETTINGS_REQUIRED === 'true'
 const browserProof = authProof || process.env.COMPILED_BROWSER_REQUIRED === 'true'
 const webProof = settingsProof || operationsProof || cliProof || sharedWatchProof || notificationProof || publicEntryProof || browserProof || process.env.COMPILED_WEB_REQUIRED === 'true'
+const uptimeOutageProofMs = 120_000
+const uptimeRecoveryProofMs = UPTIME_INTERVAL_MS + 90_000
 const run = webProof || interruptionProof || uptimeProof || watchProof || process.env.COMPILED_WORKER_REQUIRED === 'true' ? describe : describe.skip
 run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' against disposable services', () => {
   const userId = 'compiled-worker-' + randomUUID(), projectId = userId + '-site'
@@ -77,6 +79,12 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
   let workerHealthOrigin = ''
   let workerEnvironment: NodeJS.ProcessEnv
   let interruptionGateOpen = false, interruptionRequests = 0
+  const heldInterruptionResponses = new Set<() => void>()
+  function openInterruptionGate() {
+    interruptionGateOpen = true
+    for (const send of heldInterruptionResponses) send()
+    heldInterruptionResponses.clear()
+  }
   let sharedWatchGateOpen = true
   const heldWatchResponses: Array<() => void> = []
   let firstWatchPageReady: Promise<void> | undefined
@@ -129,7 +137,12 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     }
     if (interruptionProof && request.url === '/interruption-gate.js') {
       interruptionRequests++
-      if (interruptionGateOpen) response.writeHead(200, { 'content-type': 'application/javascript' }).end('void 0')
+      const send = () => { response.writeHead(200, { 'content-type': 'application/javascript' }).end('void 0') }
+      if (interruptionGateOpen) send()
+      else {
+        heldInterruptionResponses.add(send)
+        response.once('close', () => heldInterruptionResponses.delete(send))
+      }
       // An actual browser waits on this script until its worker is killed.
       // The closed browser connection releases the held response naturally.
       return
@@ -329,6 +342,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     }
   }, 60_000)
   afterAll(async () => {
+    openInterruptionGate()
     if (worker && !existsSync(workerBootGate)) writeFileSync(workerBootGate, 'stop')
     if (web && web.exitCode === null && web.signalCode === null) {
       const stopped = new Promise<void>(resolve => web!.once('exit', () => resolve()))
@@ -415,12 +429,19 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     const admission = { projectId, userId, scope: 'CATEGORY' as const, categoryArea: 'accessibility' as const,
       source: 'WEB' as const, outcomeIds: [], idempotencyKey: 'interrupted-native-browser' }
     const source = await requestSiteRun(admission)
-    await vi.waitFor(async () => {
+    // The browser resource can claim either desktop or mobile collection first.
+    const interrupted = await vi.waitFor(async () => {
       expect(interruptionRequests).toBeGreaterThan(0)
-      expect(await prisma.auditExecutionTask.findFirst({ where: { auditId: source.auditId!, targetKey: 'task:p0:browser', workKind: 'browser', pageUrl: interruptedUrl } }))
-        .toMatchObject({ workState: 'RUNNING', workAttempts: 1, workGeneration: 1, workToken: expect.any(String) })
+      const task = await prisma.auditExecutionTask.findFirst({ where: { auditId: source.auditId!, workKind: 'browser',
+        pageUrl: interruptedUrl, workState: 'RUNNING', workAttempts: 1, workGeneration: 1, workToken: { not: null } },
+      orderBy: { workLeaseUntil: 'asc' } })
+      expect(task, output).not.toBeNull()
+      return task!
     }, { timeout: 15_000, interval: 50 })
-    const interrupted = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: source.auditId!, targetKey: 'task:p0:browser', workKind: 'browser', pageUrl: interruptedUrl } })
+    const device = taskInputSchema.parse(interrupted.workInput).device ?? 'desktop'
+    const capturedEvidence = device === 'mobile'
+      ? { snapshot: { mobileAccessibility: { evidence: { scope: { pageUrl: interruptedUrl, finalUrl: interruptedUrl } } } } }
+      : { metadata: { title: 'Compiled worker fixture' } }
     const deadPid = Number(readFileSync(workerPidFile, 'utf8'))
     expect(Number.isSafeInteger(deadPid) && deadPid > 1).toBe(true)
     const processes = localProcesses(), owned = new Set([worker!.pid!])
@@ -441,7 +462,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: interrupted.id } })).toMatchObject({
       workState: 'RUNNING', workToken: interrupted.workToken, workGeneration: interrupted.workGeneration,
       workLeaseUntil: interrupted.workLeaseUntil, workResult: null })
-    interruptionGateOpen = true
+    openInterruptionGate()
     const directory = 'test-results/runtime/compiled-interruption-' + userId
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'interrupted-worker.log'), output)
@@ -484,7 +505,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(worker!.exitCode, output).toBeNull()
       expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: interrupted.id } }), output)
         .toMatchObject({ workState: 'COMPLETED', workAttempts: 2, workGeneration: 2,
-          workResult: { kind: 'browser', data: { metadata: { title: 'Compiled worker fixture' } } } })
+          workResult: { kind: 'browser', data: capturedEvidence } })
     }, { timeout: 130_000, interval: 500 })
     await complete(source.auditId!)
     expect(await requestSiteRun(admission)).toMatchObject({ runId: source.runId, auditId: source.auditId, reused: true })
@@ -503,6 +524,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     writeFileSync(join(directory, 'receipt.json'), JSON.stringify({
       scope: 'Compiled worker death during native browser navigation and natural lease recovery',
       deadPid, newPid, releasedBrowserPids: browserPids, runId: source.runId, auditId: source.auditId, taskId: interrupted.id,
+      targetKey: interrupted.targetKey, device,
       originalLeaseUntil: interrupted.workLeaseUntil, siblingCompletedAt: new Date(siblingCompletedAt).toISOString(),
       attempts: recovered.workAttempts, generation: recovered.workGeneration, interruptionRequests,
       realProvidersUsed: false, productionChanged: false, clocksOrLeasesAdvanced: false,
@@ -521,7 +543,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(worker?.exitCode, output).toBeNull()
       const monitor = await prisma.uptimeMonitor.findUnique({ where: { projectId: site.id } })
       expect(monitor, output).toMatchObject({ enabled: true, state: 'offline' })
-    }, { timeout: 120_000, interval: 1000 })
+    }, { timeout: uptimeOutageProofMs, interval: 1000 })
     const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.id } })
     const incident = await prisma.uptimeIncident.findFirstOrThrow({ where: { monitorId: monitor.id, recoveredAt: null } })
     const failed = await prisma.uptimeProbe.findMany({ where: { monitorId: monitor.id }, orderBy: { observedAt: 'asc' } })
@@ -538,7 +560,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(worker?.exitCode, output).toBeNull()
       expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { id: monitor.id } })).toMatchObject({ state: 'online' })
       expect((await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })).recoveredAt).not.toBeNull()
-    }, { timeout: UPTIME_INTERVAL_MS + 90_000, interval: 1000 })
+    }, { timeout: uptimeRecoveryProofMs, interval: 1000 })
     const recovered = await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })
     const probes = await prisma.uptimeProbe.findMany({ where: { monitorId: monitor.id }, orderBy: { observedAt: 'asc' } })
     expect(probes).toHaveLength(3)
@@ -564,7 +586,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       transport: 'Public-scope URL and controlled DNS resolution, with native fetch routed only to the local HTTP target',
     }, null, 2))
     writeFileSync(join(directory, 'worker.log'), output)
-  }, 540_000)
+  }, uptimeOutageProofMs + uptimeRecoveryProofMs + 10_000)
 
   it.skipIf(!watchProof)('collects native Flags on the first opted-in Watch slot and leaves an unconfigured Site alone', async () => {
     async function createUnmonitoredSite(path: string) {
