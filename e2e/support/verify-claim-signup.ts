@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import { AUTH } from '../../lib/marketing/copy/auth'
 import { NOTIFICATION_EMAIL_COPY } from '../../lib/marketing/copy/notification-emails'
 
-type Message = { to: string | string[]; subject: string; text: string }
+type Message = { id: string; to: string | string[]; subject: string; text: string }
 
 export async function verifyClaimSignup(input: {
   page: Page; db: PrismaClient; email: string; password: string; origin: string
@@ -25,10 +25,19 @@ export async function verifyClaimSignup(input: {
     message.subject === NOTIFICATION_EMAIL_COPY.verification.subject &&
     (Array.isArray(message.to) ? message.to.includes(email) : message.to === email))
   await expect.poll(async () => (await verificationMessages()).length).toBe(1)
+  const [first] = await verificationMessages()
+  const accepted = await db.emailDelivery.findUniqueOrThrow({ where: { providerId: first.id } })
+  expect(accepted).toMatchObject({ channel: 'verification', userId: user.id, sourceId: user.id, deliveredAt: null })
+  // A token issued in the same second can produce the same link and provider idempotency key.
+  const firstAcceptanceSecond = Math.floor(accepted.acceptedAt.getTime() / 1000)
+  await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(firstAcceptanceSecond)
   await page.getByRole('button', { name: AUTH.emailVerification.resend, exact: true }).click()
   await expect(page.getByText(AUTH.emailVerification.resent, { exact: true })).toBeVisible()
   await expect.poll(async () => (await verificationMessages()).length).toBe(2)
   const [, resent] = await verificationMessages()
+  expect(resent.id).not.toBe(first.id)
+  expect(await db.emailDelivery.findUniqueOrThrow({ where: { providerId: resent.id } }))
+    .toMatchObject({ channel: 'verification', userId: user.id, sourceId: user.id, deliveredAt: null })
   const link = resent.text.match(/https?:\/\/\S+/)?.[0]
   if (!link) throw new Error('Controlled verification email had no link')
   const verificationUrl = new URL(link)
