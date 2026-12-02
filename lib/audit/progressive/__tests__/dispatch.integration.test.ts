@@ -1,7 +1,9 @@
 import { TASK_QUEUES } from '../queues'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import type { Audit } from '@prisma/client'
+import type { Browser, BrowserContext } from 'playwright'
 import { Queue, Worker } from 'bullmq'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
@@ -20,6 +22,7 @@ import * as deliveryWindow from '../delivery-window'
 import { taskDeliveryWindow, DELIVERY_RECHECK_MS } from '../queues'
 import { safeFetchDocument } from '../../url'
 import { publicHttpCapacity } from '../capacity'
+import { openAuditContext } from '@/lib/audit/browser/context-lifetime'
 import { commitObservation, nextObservationBatch, observationArtifact, observationBatchStart, OBSERVATION_TARGET, OBSERVATION_COHORT_TARGET } from '../observation-progress'
 import { commitFindings, recordedTaskFindings } from '../results'
 import { recordedPageEvidence } from '../lifecycle'
@@ -965,6 +968,40 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'task_observation_committed' } })).toBe(0)
     await prisma.auditExecutionTask.update({ where: { id: task.id }, data: { workRecoveryUntil: new Date(0) } })
     await reconcileTasks(audit.id)
+  })
+
+  it('records confirmed browser occupancy before committing a retry after an earlier capture deadline', async () => {
+    const { audit, tasks: [task] } = await admission(['bindings'])
+    let release!: () => void
+    const closeConfirmation = new Promise<void>(resolve => { release = resolve })
+    const context = new EventEmitter()
+    const nativeClose = vi.fn(async () => { await closeConfirmation; context.emit('close') })
+    const nativeContext = Object.assign(context, { close: nativeClose }) as unknown as BrowserContext
+    const browser = Object.assign(new EventEmitter(), { isConnected: () => true,
+      newContext: async () => nativeContext, contexts: () => [nativeContext] }) as unknown as Browser
+    const handler: TaskHandler = { kind: 'bindings', replay: 'protected', timeoutMs: 5000,
+      validateResult: () => {}, reconcile: async () => true,
+      async evaluate(context) {
+        const setup = new Promise<never>((_, reject) => nativeContext.once('close', () => reject(new Error('Setup stopped'))))
+        await openAuditContext(browser, {}, { deadline: Date.now() + 30, signal: context.signal,
+          meter: currentExecutionOwnership()?.browserCapacityMeter }, async () => setup)
+        throw new Error('The controlled capture did not time out')
+      },
+    }
+    const executing = executeTask({ auditId: audit.id, taskId: task.id, generation: 1 }, new Map([['bindings', handler]]))
+    try {
+      await vi.waitFor(() => expect(nativeClose).toHaveBeenCalledOnce())
+      expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } }))
+        .toMatchObject({ workState: 'RUNNING', browserCapacityMs: 0, browserMeteredGenerations: 0 })
+    } finally {
+      release()
+      await executing
+    }
+    const recorded = await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: task.id } })
+    expect(recorded)
+      .toMatchObject({ workState: 'RETRY_WAIT', workAttempts: 1, workGeneration: 1,
+        workResult: null, browserMeteredGenerations: 1 })
+    expect(recorded.browserCapacityMs).toBeGreaterThan(0)
   })
 
   it('continues one durable task across bounded deliveries without completing dependents or consuming later retry allowance', async () => {

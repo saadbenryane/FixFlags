@@ -56,6 +56,8 @@ export async function openAuditContext<T>(
   const recordRelease = lifetime.meter?.reserve()
 
   let context: BrowserContext | undefined, released = false, stopped: Error | undefined
+  let reportCleanup!: () => void
+  const cleanupObserved = new Promise<void>(resolve => { reportCleanup = resolve })
   let rejectStopped!: (error: Error) => void
   const cancelled = new Promise<never>((_, reject) => { rejectStopped = reject })
   const stop = (error: Error) => { stopped ??= error; rejectStopped(stopped) }
@@ -71,6 +73,7 @@ export async function openAuditContext<T>(
     browser.off('disconnected', onDisconnected)
     recordRelease?.()
     release()
+    reportCleanup()
   }
   const onDisconnected = () => { stop(new Error('Audit browser disconnected')); releaseOnce() }
   let closing: Promise<void> | undefined
@@ -85,6 +88,7 @@ export async function openAuditContext<T>(
         logger.warn('Native browser context closure was not confirmed', { contextId: owner.contextId, scope: owner.scope, ...lifetime.owner })
         // A failed close cannot free a live native resource or close other Sites.
         if (!browser.isConnected()) releaseOnce()
+        else reportCleanup()
       })
     }
   }
@@ -127,5 +131,19 @@ export async function openAuditContext<T>(
     }
   })()
   try { return await Promise.race([opening, cancelled]) }
-  catch (error) { closeContext(); throw error }
+  catch (error) {
+    closeContext()
+    // A capture's setup deadline can expire while its owning task still has
+    // time to observe physical cleanup. Keep that measurement with the task.
+    // Unallocated contexts and cancelled tasks still return immediately.
+    const taskSignal = lifetime.signal
+    if (context && !released && lifetime.meter && taskSignal && !taskSignal.aborted) {
+      let stopWaiting!: () => void
+      const taskEnded = new Promise<void>(resolve => { stopWaiting = resolve })
+      taskSignal.addEventListener('abort', stopWaiting, { once: true })
+      try { await Promise.race([cleanupObserved, taskEnded]) }
+      finally { taskSignal.removeEventListener('abort', stopWaiting) }
+    }
+    throw error
+  }
 }

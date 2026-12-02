@@ -86,6 +86,42 @@ describe('physical browser context lifetime', () => {
     expect(browserCapacity.running).toBe(starting)
   })
 
+  it.each([false, true])('observes an allocated context closing inside the task budget (task cancelled: %s)', async taskCancelled => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
+    const task = new AbortController(), context = controlledContext(), meter = createBrowserCapacityMeter()
+    const browser = controlledBrowser(async () => context as unknown as BrowserContext)
+    const setup = deferred<never>(), close = deferred<void>()
+    browser.contexts.mockReturnValue([context as unknown as BrowserContext])
+    context.nativeClose.mockReturnValue(close.promise)
+    let settled = false
+    const capture = openAuditContext(browser as unknown as Browser, {}, { deadline: Date.now() + 50, signal: task.signal, meter },
+      async () => setup.promise).catch(error => error).finally(() => { settled = true })
+    try {
+      await vi.advanceTimersByTimeAsync(60)
+      expect(context.nativeClose).toHaveBeenCalledOnce()
+      expect(settled).toBe(false)
+      expect(meter.snapshot()).toEqual({ occupiedMs: 0, complete: false })
+      // A repeated close acknowledgement cannot substitute for physical removal.
+      close.resolve()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(settled).toBe(false)
+      if (taskCancelled) {
+        task.abort(new Error('Task budget expired'))
+        await vi.advanceTimersByTimeAsync(0)
+        expect(settled).toBe(true)
+        expect(meter.snapshot()).toEqual({ occupiedMs: 0, complete: false })
+      }
+    } finally {
+      browser.contexts.mockReturnValue([])
+      context.emit('close')
+      close.resolve()
+      setup.reject(new Error('Controlled setup ended'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(await capture).toMatchObject({ code: 'AUDIT_TIMEOUT' })
+    expect(meter.snapshot()).toEqual({ occupiedMs: 70, complete: true })
+  })
+
   it('does not allocate an already expired capture', async () => {
     const browser = controlledBrowser(async () => controlledContext() as unknown as BrowserContext)
     const result = await createAuditPage(browser as unknown as Browser, target, { ...options(), deadline: Date.now() - 1 }).catch(error => error)
@@ -95,6 +131,9 @@ describe('physical browser context lifetime', () => {
 
   it('does not close the shared browser or release a live context when isolated cleanup fails', async () => {
     vi.useFakeTimers()
+    const meter = createBrowserCapacityMeter(), task = new AbortController()
+    vi.spyOn(executions, 'currentExecutionOwnership').mockReturnValue({ auditId: 'fixture', token: 'fixture', generation: 1,
+      signal: task.signal, browserCapacityMeter: meter })
     const context = controlledContext(), browser = controlledBrowser(async () => context as unknown as BrowserContext)
     context.nativeClose.mockRejectedValue(new Error('Controlled close failure'))
     const starting = browserCapacity.running
@@ -103,6 +142,7 @@ describe('physical browser context lifetime', () => {
       expect(result.message).toBe('Controlled page setup failure')
       expect(browser.close).not.toHaveBeenCalled()
       expect(browserCapacity.running).toBe(starting + 1)
+      expect(meter.snapshot().complete).toBe(false)
     } finally { context.emit('close') }
     expect(browserCapacity.running).toBe(starting)
   })
