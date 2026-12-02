@@ -30,6 +30,7 @@ Use the smallest amount of project context needed for the task. Explicit user di
 ## Authority
 
 - [CANONICAL-SOURCES.md](CANONICAL-SOURCES.md) maps product and engineering authority.
+- For cross-project continuity on Saad's Mac, run `../Harness/tools/harness context fixflags` from this repository root. Consult FixFlags's owning sources for product and engineering decisions.
 - Code and tests describe current behavior. Plans, reviews, sessions, handoffs, history, and prototypes are evidence, not instructions.
 - Do not present planned behavior as shipped or broaden public claims beyond evidence.
 - For auth, billing, sharing, webhooks, encryption, middleware, or tenant access, read [SECURITY.md](SECURITY.md).
