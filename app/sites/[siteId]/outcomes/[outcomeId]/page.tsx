@@ -66,6 +66,10 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
               <p className="text-sm font-medium text-muted-foreground">{OUTCOME_DETAIL_COPY.state}</p>
               <p className="mt-1 text-2xl font-semibold" role="status">{firstCheck ? PAGE_CHECK_COPY.notChecked : <OutcomeStateLabel state={outcome.state} validUntil={outcome.validUntil} running={outcome.running} enabled={outcome.enabled} />}</p>
               <p className="mt-2 text-sm text-muted-foreground">{firstCheck ? PAGE_CHECK_COPY.firstCheck[firstCheck] : outcome.summary}</p>
+              {firstCheck && firstCheck !== 'watching' ? <Link href={`/sites/${encodeURIComponent(home.site.siteId)}/settings#watch` as Route}
+                className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
+                {firstCheck === 'off' ? PAGE_CHECK_COPY.schedule : PAGE_CHECK_COPY.manageSchedule}
+              </Link> : null}
               {!firstCheck && outcome.recoveryAction && !outcome.running ? <p className="mt-3 text-sm font-medium">{outcome.recoveryAction}</p> : null}
               <p className="mt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">{OUTCOME_DETAIL_COPY.expectedResult}</p>
               <p className="mt-1 text-sm">{outcome.expectation ?? 'No customer result has been confirmed yet.'}</p>
@@ -83,10 +87,6 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
             </div>
             <div className="flex min-w-0 flex-col items-start gap-3">
               <SiteOutcomeActions siteId={home.site.siteId} initial={outcome} initialView={home} />
-              {firstCheck && firstCheck !== 'watching' ? <Link href={`/sites/${encodeURIComponent(home.site.siteId)}/settings#watch` as Route}
-                className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
-                {firstCheck === 'off' ? PAGE_CHECK_COPY.schedule : PAGE_CHECK_COPY.manageSchedule}
-              </Link> : null}
             </div>
           </div>
         </section>

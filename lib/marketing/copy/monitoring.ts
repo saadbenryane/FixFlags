@@ -60,7 +60,7 @@ export const MONITORING_COPY = {
     manageChecks: 'Manage priority checks',
     notChecked: 'Not checked yet',
     firstCheck: {
-      off: 'Set a schedule to keep checking this page.',
+      off: 'This page has no monitoring schedule.',
       watching: 'This page is on your monitoring schedule. Its first check hasn’t finished yet.',
       paused: 'Scheduled checks are paused.',
       quota: 'Scheduled checks have reached your plan limit.',
