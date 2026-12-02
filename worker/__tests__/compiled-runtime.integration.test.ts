@@ -30,8 +30,11 @@ import { AUTH } from '@/lib/marketing/copy/auth'
 import { ensureReleasePasswordAccount } from '@/lib/release/fixture-authentication'
 import { repairBriefSchema } from '@/lib/sites/repair-brief-contract'
 import { MCP_PROTOCOL_VERSION, MCP_TOOLS } from '@/lib/mcp/tool-manifest'
+import { MCP_IS_DISCOVERABLE } from '@/lib/mcp/discoverability'
 import { NOTIFICATIONS_COPY } from '@/lib/marketing/copy/notifications'
 import { APP_NAV_COPY } from '@/lib/marketing/copy/navigation'
+import { SITE_SETTINGS_COPY } from '@/lib/marketing/copy/site-settings'
+import { ANALYTICS_CONSENT_COPY } from '@/lib/marketing/copy/legal'
 import { processDueProjectWatches } from '@/lib/audit/project-watch'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
 import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
@@ -1380,6 +1383,11 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         ? route.abort('blockedbyclient') : route.continue()
     })
     const page = await context.newPage()
+    async function toggleTheme() {
+      await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+      await page.getByRole('button', { name: 'Toggle theme', exact: true }).click()
+      await page.keyboard.press('Escape')
+    }
     const runtimeErrors: string[] = []
     page.on('pageerror', error => runtimeErrors.push(error.message))
     const accessibility: Array<{ surface: string; theme: string; width: number; failures: string[]; approvedContrastCount: number }> = []
@@ -1399,22 +1407,23 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       await page.getByRole('textbox', { name: 'Website URL' }).first().fill(url)
       await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first().click()
       await browserExpect(page.getByText(AUDIT_ERRORS.urlLocalhost, { exact: true })).toBeVisible()
-      const consent = page.getByRole('dialog', { name: 'Choose your analytics settings' })
-      if (await consent.isVisible()) await consent.getByRole('button', { name: 'Only necessary', exact: true }).click()
+      const consent = page.getByRole('dialog', { name: ANALYTICS_CONSENT_COPY.title })
+      if (await consent.isVisible()) await consent.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true }).click()
       // Production input correctly refuses loopback. Existing explicit local
       // admission supports the fixture without weakening that customer policy.
       const admitted = await browserHttp('/api/checks', { url, source: 'homepage' })
       expect(admitted.siteId).toEqual(expect.any(String))
       const provisionalId = admitted.siteId
       await page.goto('/sites/' + provisionalId)
-      const visitor = siteHomeViewSchema.parse(await browserHttp('/api/sites/' + provisionalId))
-      expect(visitor.actions.ownership).toBe('provisional')
-      const initialAuditId = visitor.audit.id!
+      const readPreview = async () => readSitePreview(await browserHttp('/api/sites/' + provisionalId), provisionalId)
+      expect(await readPreview()).toMatchObject({ kind: 'results_gate', continuation: 'sign_in' })
+      const initialAuditId = admitted.reportId as string
+      expect(initialAuditId).toEqual(expect.any(String))
       await vi.waitFor(async () => {
         expect(await prisma.audit.findUniqueOrThrow({ where: { id: initialAuditId } })).toMatchObject({ status: 'COMPLETED' })
       }, { timeout: 90_000, interval: 250 })
-      const publicResult = siteHomeViewSchema.parse(await browserHttp('/api/sites/' + provisionalId))
-      expect(publicResult.flags.every(flag => !flag.fix)).toBe(true)
+      expect(await readPreview()).toMatchObject({ kind: 'results_gate', state: 'ready',
+        observations: expect.arrayContaining([{ check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } }]) })
       await page.goto('/sign-in?next=' + encodeURIComponent('/sites/' + provisionalId))
       await page.getByLabel('Email', { exact: true }).fill(browserUserId + '@example.test')
       await page.getByLabel('Password', { exact: true }).fill(password)
@@ -1426,11 +1435,11 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(claimed.actions.ownership).toBe('owner')
       expect(claimed.audit.id).toBe(initialAuditId)
       const claimedProjectId = claimed.site.projectId!
-      expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: visitor.site.provisionalSiteId! } }))
+      expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId.slice(2) } }))
         .toMatchObject({ claimedProjectId, primaryAuditId: initialAuditId })
       expect(claimedProjectId).not.toBe(projectId)
-      expect(claimed.watch.interval).not.toBeNull()
-      expect(claimed.uptime?.enabled).toBe(true)
+      expect(claimed.watch).toMatchObject({ state: 'off', interval: null, nextRunAt: null })
+      expect(claimed.uptime?.enabled ?? false).toBe(false)
       expect(claimed.cards.find(card => card.id === 'performance')?.state).toBe('unknown')
       // Seed a competing lease between the last Site read and the actual POST.
       // Both checks use the real API, Site refresh and independent verification.
@@ -1447,7 +1456,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       const availability = claimed.outcomes.find(outcome => outcome.kind === 'AVAILABILITY' && outcome.bindings.some(binding => binding.required))!
       expect(availability).toBeTruthy()
       await page.goto(`/sites/${claimedProjectId}/outcomes/${availability.id}`)
-      const outcomeCheck = page.getByRole('button', { name: SITE_BOARD_COPY.verifyFix, exact: true })
+      const outcomeCheck = page.getByRole('button', { name: SITE_ACTION_COPY.outcome.verify, exact: true })
       await browserExpect(outcomeCheck).toBeEnabled({ timeout: 40_000 })
       const outcomePath = `${webOrigin}/api/sites/${claimedProjectId}/outcomes/${availability.id}/verify`
       const releaseOutcomeLease = await competeOnSubmission(outcomePath, 'browser-competing-outcome-run')
@@ -1481,7 +1490,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       await browserExpect(copy).toBeVisible()
       const prepared = await browserHttp('/api/sites/' + claimedProjectId + '/flags/' + flag.id + '/fix', { action: 'prepare' })
       writeFileSync(directory + '/repair-task.txt', prepared.prompt)
-      expect(prepared.prompt).toContain('Recorded scan: ' + webOrigin + '/report/' + initialAuditId)
+      expect(prepared.prompt).toContain('Source scan: ' + initialAuditId)
+      expect(prepared.prompt).toContain('Recorded scan: ' + webOrigin + '/sites/' + claimedProjectId + '?view=timeline#timeline')
       const briefUrl = new URL(prepared.prompt.match(/^Agent-readable repair JSON: (.+)$/m)![1])
       expect(briefUrl.origin).toBe(webOrigin)
       const brief = repairBriefSchema.parse(await browserHttp(briefUrl.pathname + briefUrl.search))
@@ -1573,8 +1583,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: proof.taskId! } }))
         .toMatchObject({ auditId: verification.verificationAuditId, workState: 'COMPLETED' })
 
-      // Default monitoring can legitimately win admission after a repair.
-      // Observe real settlement instead of disabling it or bypassing its lease.
+      // Wait for the original repair to settle before starting an independent check.
       await vi.waitFor(async () => {
         expect(siteHomeViewSchema.parse(await browserHttp('/api/sites/' + claimedProjectId)).activeRuns).toEqual([])
       }, { timeout: 40_000, interval: 250 })
@@ -1626,7 +1635,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           await page.setViewportSize({ width: 1280, height: 900 })
           await page.keyboard.press('Escape')
           await browserExpect(page.getByRole('dialog')).toHaveCount(0)
-          await page.getByRole('button', { name: 'Toggle theme', exact: true }).click()
+          await toggleTheme()
           await browserExpect(page.locator('html')).toHaveClass(/\bdark\b/)
           await page.goto('/sites/' + claimedProjectId + '?flag=' + panel.flag.id)
           await browserExpect(page.getByRole('dialog')).toBeVisible()
@@ -1641,27 +1650,30 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       }
       await page.keyboard.press('Escape')
       await browserExpect(dialog).toHaveCount(0)
-      await page.getByRole('button', { name: 'Toggle theme', exact: true }).click()
+      await toggleTheme()
       await browserExpect(page.locator('html')).not.toHaveClass(/\bdark\b/)
       for (const theme of ['light', 'dark']) {
         if (theme === 'dark') {
           await page.setViewportSize({ width: 1280, height: 900 })
-          await page.getByRole('button', { name: 'Toggle theme', exact: true }).click()
+          await toggleTheme()
           await browserExpect(page.locator('html')).toHaveClass(/\bdark\b/)
         }
-        for (const surface of ['Overview', 'Pages', 'Timeline', 'Integrations', 'Settings']) {
+        for (const surface of ['Overview', 'Pages', 'Timeline', 'Settings']) {
           await page.setViewportSize({ width: 1280, height: 900 })
           const destination = page.getByRole('navigation', { name: 'Site', exact: true }).getByRole('link', { name: surface, exact: true })
           await destination.click()
           await browserExpect(destination).toHaveAttribute('aria-current', 'page')
           await browserExpect(page.getByRole('heading', { level: 1 })).toBeVisible()
+          if (surface === 'Settings') {
+            const integrations = page.getByRole('region', { name: 'Integrations', exact: true })
+            if (!await integrations.isVisible()) await page.getByText(SITE_SETTINGS_COPY.advanced, { exact: true }).click()
+            await browserExpect(integrations).toBeVisible()
+          }
           for (const width of [1280, 768, 375, 320]) await inspectSurface(surface.toLowerCase(), theme, width)
         }
       }
-      // The launch gate is part of the candidate. Component checks exercise the
-      // unreleased setup; this compiled journey proves it remains undiscoverable.
-      const gatedSetup = await page.goto('/dashboard/mcp-setup?builder=codex')
-      expect(gatedSetup?.status()).toBe(404)
+      const mcpSetup = await page.goto('/dashboard/mcp-setup?builder=codex')
+      expect(mcpSetup?.status()).toBe(MCP_IS_DISCOVERABLE ? 200 : 404)
       expect(accessibility.flatMap(sample => sample.failures)).toEqual([])
       expect(runtimeErrors).toEqual([])
       // Observe this compiled page on local infrastructure. These are lab
