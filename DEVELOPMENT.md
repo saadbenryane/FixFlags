@@ -174,6 +174,10 @@ Untried PageSpeed work precedes retries, with primary pages first within each
 attempt group. Delivery reconciliation restores this ordering for jobs still
 waiting in Redis. Requests already running keep their slots.
 
+Progressive cost estimates count PageSpeed requests from saved measurements and
+observed provider failures. Replayed receipts count once per task and attempt.
+If any claimed attempt lacks transport evidence, the estimate stays unpriced.
+
 ### Quality
 
 Continuous monitoring should check both `/api/health/ready` for runtime prerequisites

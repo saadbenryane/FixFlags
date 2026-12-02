@@ -110,7 +110,7 @@ export default async function AdminAuditDetailPage({
                 </p>
                 <p className="text-muted-foreground">Model: {audit.runCost.llmModel ?? '-'}</p>
                 <p className="text-muted-foreground">
-                  Duration: {(audit.runCost.durationMs / 1000).toFixed(1)}s · PageSpeed calls:{' '}
+                  Duration {(audit.runCost.durationMs / 1000).toFixed(1)}s · Recorded PageSpeed requests{' '}
                   {audit.runCost.pagespeedCalls}
                 </p>
               </>

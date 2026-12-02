@@ -83,6 +83,36 @@ run('prescription custody in PostgreSQL', () => {
     else expect(recorded.estimatedCostUsd).toBeNull()
   })
 
+  it.each([true, false])('counts observed PageSpeed attempts once and leaves missing traffic unpriced: %s', async complete => {
+    const f = await fixture('judge')
+    await prisma.audit.update({ where: { id: f.audit.id }, data: { executionSpec: { version: 1,
+      engine: 'progressive-v1', scope: 'SITE', targetUrl: f.audit.url, environment: 'production', checks: {}, outcomes: [], verificationTarget: null } } })
+    await prisma.auditExecutionTask.update({ where: { id: f.task.id }, data: { workAttempts: 1, browserMeteredGenerations: 1,
+      browserCapacityMs: 1750, status: 'COMPLETED', workState: 'COMPLETED' } })
+    const desktop = await prisma.auditExecutionTask.create({ data: { auditId: f.audit.id, targetKey: 'task:desktop-speed', source: 'EXECUTION',
+      workKind: 'pagespeed', workAttempts: 2, workGeneration: 2, browserMeteredGenerations: 2, status: 'COMPLETED', workState: 'COMPLETED',
+      workInput: { device: 'desktop' }, workResult: { version: 1, kind: 'pagespeed', data: { desktop: { score: 85 } } } } })
+    const mobile = await prisma.auditExecutionTask.create({ data: { auditId: f.audit.id, targetKey: 'task:mobile-speed', source: 'EXECUTION',
+      workKind: 'pagespeed', workAttempts: 1, workGeneration: 1, browserMeteredGenerations: 1, status: 'FAILED', workState: 'BLOCKED',
+      workInput: { device: 'mobile' } } })
+    const timeout = { auditId: f.audit.id, traceId: f.audit.id, executionId: desktop.id, attempt: 1, stage: 'checking',
+      event: 'provider_attempt_observed', status: 'partial', detail: { version: 1, device: 'desktop',
+        failure: { code: 'PROVIDER_UNAVAILABLE', retryable: true }, diagnostic: { kind: 'request_deadline' } } }
+    const refused = { ...timeout, executionId: mobile.id, detail: { version: 1, device: 'mobile',
+      failure: { code: 'PROVIDER_REFUSED', retryable: false }, diagnostic: { kind: 'http_response', status: 403 } } }
+    await prisma.auditPipelineEvent.createMany({ data: [timeout, timeout, { ...timeout, attempt: 3 },
+      { ...refused, executionId: f.task.id }, ...(complete ? [refused] : [])] })
+
+    const metrics = { durationMs: 60_000, pagespeedCalls: 1, llmModel: 'none', llmInputTokens: 0, llmOutputTokens: 0 }
+    await persistAuditRunCost(f.audit.id, { ...metrics, phase: 'triage' })
+    await persistAuditRunCost(f.audit.id, { ...metrics, pagespeedCalls: 0, phase: 'prescription' })
+    const cost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } })
+    expect(cost).toMatchObject({ pagespeedCalls: complete ? 3 : 2, browserCapacityComplete: true,
+      pricingBasis: complete ? 'CONFIGURED_ESTIMATE' : 'UNPRICED' })
+    if (complete) expect(cost.estimatedCostUsd?.toNumber()).toBeCloseTo(computeInfraOverheadUsd(3, 1750), 6)
+    else expect(cost.estimatedCostUsd).toBeNull()
+  })
+
   it.each(['COMPLETED', 'BLOCKED'] as const)('preserves an unrelated analysis failure when guidance settles as %s', async workState => {
     const f = await fixture()
     const failure = { failureCode: 'FINALIZATION_INCOMPLETE' as const, failureStage: 'finalizing',

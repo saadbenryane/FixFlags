@@ -124,6 +124,38 @@ async function readBrowserCapacity(tx: Prisma.TransactionClient, auditId: string
   return { browserCapacityMs: measured ? usage.observedMs : null, browserCapacityComplete: Boolean(measured && usage.complete) }
 }
 
+/** A valid result proves its last request. A failed request needs its own
+ * observation. A claimed task alone cannot prove that transport started. */
+async function readPageSpeedAttempts(tx: Prisma.TransactionClient, auditId: string) {
+  const [usage] = await tx.$queryRaw<Array<{ calls: number; complete: boolean }>>`
+    WITH tasks AS MATERIALIZED (
+      SELECT id, "workAttempts" AS attempts, "workState" AS state,
+        COALESCE("workInput"->>'device', 'desktop') AS device,
+        "workResult" AS result
+      FROM audit_execution_tasks
+      WHERE "auditId" = ${auditId} AND "workKind" = 'pagespeed'
+    ), observed AS (
+      SELECT id AS task_id, attempts AS attempt FROM tasks
+      WHERE state = 'COMPLETED' AND attempts > 0 AND result->>'kind' = 'pagespeed'
+        AND result->'version' = '1'::jsonb AND jsonb_typeof(result->'data'->device) = 'object'
+      UNION
+      SELECT t.id, e.attempt FROM tasks t JOIN audit_pipeline_events e ON e."executionId" = t.id
+      WHERE e."auditId" = ${auditId} AND e.event = 'provider_attempt_observed' AND e.attempt BETWEEN 1 AND t.attempts
+        AND e.detail->'version' = '1'::jsonb AND e.detail->>'device' = t.device
+        AND (e.detail#>>'{diagnostic,kind}' IN ('request_deadline', 'connection_failed', 'response_stream_failed', 'http_response')
+          OR e.detail#>>'{failure,code}' IN ('PROVIDER_QUOTA', 'PROVIDER_REFUSED', 'PROVIDER_RESPONSE_INVALID',
+            'MEASUREMENT_INCOMPLETE', 'MEASUREMENT_AUTHENTICATION_REDIRECT'))
+    ), counted AS (
+      SELECT t.id, t.attempts, t.state, count(o.attempt) AS calls
+      FROM tasks t LEFT JOIN observed o ON o.task_id = t.id GROUP BY t.id, t.attempts, t.state
+    )
+    SELECT COALESCE(SUM(calls), 0)::int AS calls,
+      count(*) FILTER (WHERE calls = attempts AND state IN ('COMPLETED', 'BLOCKED', 'EXHAUSTED')) = count(*) AS complete
+    FROM counted
+  `
+  return usage
+}
+
 export async function persistAuditRunCost(
   auditId: string,
   metrics: AuditRunCostMetrics,
@@ -163,14 +195,15 @@ export async function persistAuditRunCost(
 
     const totalLlmCost = prior.costUsd === null || own.costUsd === null ? null : prior.costUsd + own.costUsd
     const durationMs = Math.max(existing?.durationMs ?? 0, metrics.durationMs)
-    const pagespeedCalls = Math.max(existing?.pagespeedCalls ?? 0, metrics.pagespeedCalls)
+    const pageSpeed = progressive ? await readPageSpeedAttempts(tx, auditId)
+      : { calls: Math.max(existing?.pagespeedCalls ?? 0, metrics.pagespeedCalls), complete: true }
     const browser = progressive
       ? prescription && existing ? { browserCapacityMs: existing.browserCapacityMs, browserCapacityComplete: existing.browserCapacityComplete }
         : await readBrowserCapacity(tx, auditId)
       : { browserCapacityMs: null, browserCapacityComplete: false }
     const pricedCapacityMs = progressive ? browser.browserCapacityComplete ? browser.browserCapacityMs : null : durationMs
-    const estimatedCostUsd = totalLlmCost === null || pricedCapacityMs === null ? null
-      : totalLlmCost + computeInfraOverheadUsd(pagespeedCalls, pricedCapacityMs)
+    const estimatedCostUsd = totalLlmCost === null || pricedCapacityMs === null || !pageSpeed.complete ? null
+      : totalLlmCost + computeInfraOverheadUsd(pageSpeed.calls, pricedCapacityMs)
     const cumulative = {
       durationMs,
       ...browser,
@@ -178,7 +211,7 @@ export async function persistAuditRunCost(
       llmOutputTokens: prior.outputTokens + own.outputTokens,
       llmModel: [prior.model, own.model].filter(Boolean).join(',') || null,
       llmCostUsd: decimalCost(totalLlmCost),
-      pagespeedCalls,
+      pagespeedCalls: pageSpeed.calls,
       estimatedCostUsd: decimalCost(estimatedCostUsd),
       pricingBasis: (estimatedCostUsd === null ? 'UNPRICED' : 'CONFIGURED_ESTIMATE') as CostPricingBasis,
     }

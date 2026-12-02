@@ -6919,6 +6919,8 @@ run('migrated progressive execution', () => {
         const task = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: run.auditId!, workKind: 'pagespeed' } })
         expect(task).toMatchObject({ workState: ending === 'retried' ? 'COMPLETED' : ending === 'exhausted' ? 'EXHAUSTED' : 'BLOCKED',
           workAttempts: ending === 'terminal' ? 1 : 2 })
+        expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: run.auditId! } }))
+          .toMatchObject({ pagespeedCalls: ending === 'terminal' ? 1 : 2 })
         if (ending === 'refused' || ending === 'exhausted') {
           const attempt = await prisma.auditPipelineEvent.findFirstOrThrow({ where: { auditId: run.auditId!,
             executionId: task.id, event: 'provider_attempt_observed', attempt: 2 } })
