@@ -7,7 +7,7 @@ import type {
   SubscriptionLifecycleType,
   SubscriptionStatus,
 } from '@prisma/client'
-import { setStripeUsagePeriod } from '@/lib/billing/usage-period'
+import { lockUserUsagePeriod, stripeUsagePeriodChanges } from '@/lib/billing/usage-period'
 import { refundPurchasedCredit } from '@/lib/billing/credits'
 import { notifyAdminPaymentFailed, notifyUserPaymentFailed } from '@/lib/billing/notify'
 import { markWaitlistConverted } from '@/lib/billing/waitlist'
@@ -55,11 +55,12 @@ async function resolveSubscriptionUser(
 ) {
   const metadataUserId = subscription.metadata?.userId
   if (metadataUserId) {
-    const user = await tx.user.findUnique({ where: { id: metadataUserId } })
+    const user = await tx.user.findUnique({ where: { id: metadataUserId }, select: { id: true } })
     if (user) return user
   }
   return tx.user.findFirst({
     where: { stripeCustomerId: subscription.customer as string },
+    select: { id: true },
   })
 }
 
@@ -83,14 +84,25 @@ async function processSubscription(
   siteQuantity: number
   stale: boolean
 }> {
-  const user = await resolveSubscriptionUser(tx, subscription)
-  if (!user) throw new Error(`No user found for Stripe subscription ${subscription.id}`)
+  const identity = await resolveSubscriptionUser(tx, subscription)
+  if (!identity) throw new Error(`No user found for Stripe subscription ${subscription.id}`)
+  // Read chronology and current entitlements after earlier writers settle.
+  await lockUserUsagePeriod(tx, identity.id)
+  const user = await tx.user.findUniqueOrThrow({ where: { id: identity.id } })
 
   const priceIds = resolvePriceIds(subscription)
   const siteQuantity = subscription.items.data
     .filter((item) => planFromPriceId(item.price.id))
     .reduce((total, item) => total + Math.max(1, item.quantity ?? 1), 0)
-  if (user.stripeSubscriptionEventAt && user.stripeSubscriptionEventAt >= eventOccurredAt) {
+  const sameSubscription = user.stripeSubscriptionId === subscription.id
+  const wasCanceled = sameSubscription && user.subscriptionStatus === 'CANCELED'
+  const cancellation = subscription.status === 'canceled'
+  const previousEventTime = user.stripeSubscriptionEventAt?.getTime()
+  const eventTime = eventOccurredAt.getTime()
+  const sameSecondCancellation = sameSubscription && cancellation && !wasCanceled && previousEventTime === eventTime
+  const alreadyApplied = previousEventTime !== undefined && previousEventTime >= eventTime
+  // Stripe event times have second precision. Cancellation is terminal for this subscription ID.
+  if ((wasCanceled && !cancellation) || (alreadyApplied && !sameSecondCancellation)) {
     return {
       userId: user.id,
       email: user.email,
@@ -125,23 +137,13 @@ async function processSubscription(
       ? null
       : priceIds.find((id) => planFromPriceId(id) === effectivePlan) ?? user.stripePriceId
 
-  await setStripeUsagePeriod(tx, {
-    userId: user.id,
-    plan: effectivePlan,
-    status,
-    priceId: entitlementPriceId,
-    start: periodStart,
-    end: periodEnd,
-  })
   await tx.user.update({
     where: { id: user.id },
     data: {
+      ...stripeUsagePeriodChanges(user, { plan: effectivePlan, status, priceId: entitlementPriceId, start: periodStart, end: periodEnd }),
       stripeCustomerId: subscription.customer as string,
       stripeSubscriptionId: subscription.id,
       stripePriceId: priceIds[0] ?? null,
-      stripeCurrentPeriodStart: periodStart,
-      stripeCurrentPeriodEnd: periodEnd,
-      subscriptionStatus: status,
       licensedSiteQuantity: effectivePlan === 'FREE' ? 0 : siteQuantity,
       stripeSubscriptionEventAt: eventOccurredAt,
     },
@@ -263,6 +265,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event, rawBody: st
   }
   await prisma.$transaction(async (tx) => {
     const eventOccurredAt = new Date(event.created * 1000)
+    // Concurrent delivery of the same signed event must observe its receipt before applying effects.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fixflags:stripe-event:${event.id}`}, 0))`
     const alreadyProcessed = await tx.processedStripeEvent.findUnique({
       where: { id: event.id },
     })

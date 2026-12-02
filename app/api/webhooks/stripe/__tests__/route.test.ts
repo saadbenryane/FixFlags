@@ -8,7 +8,7 @@ const {
   mockUserFindUnique,
   mockUserFindFirst,
   mockUserUpdate,
-  mockSetStripeUsagePeriod,
+  mockStripeUsagePeriodChanges,
   mockCreditFindUnique,
   mockCreditUpdate,
   mockCreditDeleteMany,
@@ -24,7 +24,7 @@ const {
   mockUserFindUnique: vi.fn(),
   mockUserFindFirst: vi.fn(),
   mockUserUpdate: vi.fn(),
-  mockSetStripeUsagePeriod: vi.fn(),
+  mockStripeUsagePeriodChanges: vi.fn(),
   mockCreditFindUnique: vi.fn(),
   mockCreditUpdate: vi.fn(),
   mockCreditDeleteMany: vi.fn(),
@@ -71,6 +71,7 @@ vi.mock('@/lib/db', () => ({
         },
         user: {
           findUnique: mockUserFindUnique,
+          findUniqueOrThrow: mockUserFindUnique,
           findFirst: mockUserFindFirst,
           update: mockUserUpdate,
         },
@@ -102,8 +103,9 @@ vi.mock('@/lib/stripe', () => ({
   },
 }))
 
-vi.mock('@/lib/billing/usage-period', () => ({
-  setStripeUsagePeriod: mockSetStripeUsagePeriod,
+vi.mock('@/lib/billing/usage-period', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/usage-period')>(),
+  stripeUsagePeriodChanges: mockStripeUsagePeriodChanges,
 }))
 
 vi.mock('@/lib/billing/credits', () => ({
@@ -170,7 +172,7 @@ beforeEach(() => {
   mockUserFindUnique.mockResolvedValue(baseUser)
   mockUserFindFirst.mockResolvedValue(baseUser)
   mockUserUpdate.mockResolvedValue({})
-  mockSetStripeUsagePeriod.mockResolvedValue(undefined)
+  mockStripeUsagePeriodChanges.mockReturnValue({})
   mockNotify.mockResolvedValue(undefined)
 })
 
@@ -207,7 +209,7 @@ describe('POST /api/webhooks/stripe', () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.replay).toBe(true)
-    expect(mockSetStripeUsagePeriod).not.toHaveBeenCalled()
+    expect(mockStripeUsagePeriodChanges).not.toHaveBeenCalled()
   })
 
   it('marks a same-payload replay discovered inside the transaction', async () => {
@@ -228,7 +230,7 @@ describe('POST /api/webhooks/stripe', () => {
 
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ received: true, replay: true })
-    expect(mockSetStripeUsagePeriod).not.toHaveBeenCalled()
+    expect(mockStripeUsagePeriodChanges).not.toHaveBeenCalled()
     expect(mockCreateProcessed).not.toHaveBeenCalled()
   })
 
@@ -250,7 +252,7 @@ describe('POST /api/webhooks/stripe', () => {
 
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ message: 'Payload hash mismatch' })
-    expect(mockSetStripeUsagePeriod).not.toHaveBeenCalled()
+    expect(mockStripeUsagePeriodChanges).not.toHaveBeenCalled()
     expect(mockCreateProcessed).not.toHaveBeenCalled()
   })
 
@@ -265,9 +267,9 @@ describe('POST /api/webhooks/stripe', () => {
     mockConstructEvent.mockReturnValue(event)
     const res = await POST(makeRequest(body, signBody(body)))
     expect(res.status).toBe(200)
-    expect(mockSetStripeUsagePeriod).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ userId: 'user_1', plan: 'BUILDER', status: 'ACTIVE' })
+    expect(mockStripeUsagePeriodChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user_1' }),
+      expect.objectContaining({ plan: 'BUILDER', status: 'ACTIVE' })
     )
     expect(mockUserUpdate).toHaveBeenCalled()
     expect(mockUserUpdate).toHaveBeenCalledWith(expect.objectContaining({
@@ -306,10 +308,9 @@ describe('POST /api/webhooks/stripe', () => {
     const res = await POST(makeRequest(body, signBody(body)))
 
     expect(res.status).toBe(200)
-    expect(mockSetStripeUsagePeriod).toHaveBeenCalledWith(
-      expect.anything(),
+    expect(mockStripeUsagePeriodChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user_1' }),
       expect.objectContaining({
-        userId: 'user_1',
         plan: 'TEAM',
         status: 'ACTIVE',
         priceId: 'price_legacy_studio',
@@ -339,7 +340,7 @@ describe('POST /api/webhooks/stripe', () => {
     const res = await POST(makeRequest(body, signBody(body)))
 
     expect(res.status).toBe(200)
-    expect(mockSetStripeUsagePeriod).not.toHaveBeenCalled()
+    expect(mockStripeUsagePeriodChanges).not.toHaveBeenCalled()
     expect(mockUserUpdate).not.toHaveBeenCalled()
     expect(mockCreateLifecycle).toHaveBeenCalledWith({
       data: expect.objectContaining({ stale: true, plan: 'BUILDER', siteQuantity: 3 }),
@@ -360,9 +361,9 @@ describe('POST /api/webhooks/stripe', () => {
     const res = await POST(makeRequest(body, signBody(body)))
     expect(res.status).toBe(200)
     expect(mockSubscriptionsRetrieve).toHaveBeenCalledWith('sub_1')
-    expect(mockSetStripeUsagePeriod).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ userId: 'user_1', plan: 'FREE', status: 'PAST_DUE' })
+    expect(mockStripeUsagePeriodChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user_1' }),
+      expect.objectContaining({ plan: 'FREE', status: 'PAST_DUE' })
     )
     expect(mockNotify).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user_1', subscriptionId: 'sub_1' })

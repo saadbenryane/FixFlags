@@ -3,7 +3,7 @@ import {
   calendarMonthUtc,
   expectedUsagePeriod,
   rollUserUsagePeriod,
-  setStripeUsagePeriod,
+  stripeUsagePeriodChanges,
 } from '@/lib/billing/usage-period'
 
 const JAN_START = new Date('2026-01-01T00:00:00.000Z')
@@ -87,12 +87,10 @@ describe('monthly usage periods', () => {
     expect(tx.user.update).not.toHaveBeenCalled()
   })
 
-  it('aligns a paid account to a new Stripe period and resets once', async () => {
-    const tx = txFor(user({ plan: 'BUILDER' }))
+  it('aligns a paid account to a new Stripe period and resets once', () => {
     const start = new Date('2026-02-10T12:30:00.000Z')
     const end = new Date('2026-03-10T12:30:00.000Z')
-    await setStripeUsagePeriod(tx as never, {
-      userId: 'user-1',
+    const changes = stripeUsagePeriodChanges(user({ plan: 'BUILDER' }) as never, {
       plan: 'BUILDER',
       status: 'ACTIVE',
       priceId: null,
@@ -100,35 +98,29 @@ describe('monthly usage periods', () => {
       end,
     })
 
-    expect(tx.user.update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
-      data: expect.objectContaining({
-        plan: 'BUILDER',
-        usagePeriodStart: start,
-        usagePeriodEnd: end,
-        auditsLimit: 30,
-        deepReviewsLimit: -1,
-        auditsUsed: 0,
-        deepReviewsUsed: 0,
-      }),
+    expect(changes).toMatchObject({
+      plan: 'BUILDER',
+      usagePeriodStart: start,
+      usagePeriodEnd: end,
+      auditsLimit: 30,
+      deepReviewsLimit: -1,
+      auditsUsed: 0,
+      deepReviewsUsed: 0,
     })
   })
 
-  it('keeps the allowance sold with a configured legacy price on renewal', async () => {
+  it('keeps the allowance sold with a configured legacy price on renewal', () => {
     vi.stubEnv('STRIPE_LEGACY_BUILDER_PRICE_IDS', 'price_legacy_pro')
-    const tx = txFor(
-      user({
-        plan: 'BUILDER',
-        stripePriceId: 'price_legacy_pro',
-        auditsLimit: 25,
-        deepReviewsLimit: 4,
-      })
-    )
+    const current = user({
+      plan: 'BUILDER',
+      stripePriceId: 'price_legacy_pro',
+      auditsLimit: 25,
+      deepReviewsLimit: 4,
+    })
     const start = new Date('2026-02-10T12:30:00.000Z')
     const end = new Date('2026-03-10T12:30:00.000Z')
 
-    await setStripeUsagePeriod(tx as never, {
-      userId: 'user-1',
+    const changes = stripeUsagePeriodChanges(current as never, {
       plan: 'BUILDER',
       status: 'ACTIVE',
       priceId: 'price_legacy_pro',
@@ -136,10 +128,7 @@ describe('monthly usage periods', () => {
       end,
     })
 
-    expect(tx.user.update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
-      data: expect.objectContaining({ auditsLimit: 25, deepReviewsLimit: -1 }),
-    })
+    expect(changes).toMatchObject({ auditsLimit: 25, deepReviewsLimit: -1 })
     vi.unstubAllEnvs()
   })
 

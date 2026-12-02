@@ -94,6 +94,10 @@ function usageLimits(
   }
 }
 
+export async function lockUserUsagePeriod(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fixflags:usage-period:${userId}`}, 0))`
+}
+
 /**
  * Roll both usage pools under a transaction-scoped user lock. Every admission
  * and completion path calls this before reading counters, so a month boundary
@@ -105,9 +109,7 @@ export async function rollUserUsagePeriod(
   now = new Date()
 ): Promise<UsagePeriodUser | null> {
   if (typeof tx.$executeRaw === 'function') {
-    await tx.$executeRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`fixflags:usage-period:${userId}`}, 0))
-    `
+    await lockUserUsagePeriod(tx, userId)
   }
 
   const user = await tx.user.findUnique({ where: { id: userId } })
@@ -165,11 +167,10 @@ export async function refreshUserUsagePeriod(
   }
 }
 
-/** Exact Stripe bounds are persisted before normal rolling so paid usage follows renewal. */
-export async function setStripeUsagePeriod(
-  tx: Prisma.TransactionClient,
+/** Build allowance and counter changes from the user read under the usage lock. */
+export function stripeUsagePeriodChanges(
+  current: UsagePeriodUser,
   input: {
-    userId: string
     plan: Plan
     status: SubscriptionStatus
     priceId: string | null
@@ -177,13 +178,7 @@ export async function setStripeUsagePeriod(
     end: Date | null
   },
   now = new Date()
-): Promise<void> {
-  await tx.$executeRaw`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`fixflags:usage-period:${input.userId}`}, 0))
-  `
-  const current = await tx.user.findUnique({ where: { id: input.userId } })
-  if (!current) return
-
+) {
   const livePaid =
     input.plan !== 'FREE' &&
     (input.status === 'ACTIVE' || input.status === 'TRIALING') &&
@@ -197,18 +192,15 @@ export async function setStripeUsagePeriod(
     !sameInstant(current.usagePeriodEnd, period.end)
   const { auditLimit, deepReviewLimit } = usageLimits(current, input.plan, input.priceId)
 
-  await tx.user.update({
-    where: { id: input.userId },
-    data: {
-      plan: input.plan,
-      subscriptionStatus: input.status,
-      stripeCurrentPeriodStart: input.start,
-      stripeCurrentPeriodEnd: input.end,
-      usagePeriodStart: period.start,
-      usagePeriodEnd: period.end,
-      auditsLimit: auditLimit,
-      deepReviewsLimit: deepReviewLimit,
-      ...(periodChanged ? { auditsUsed: 0, deepReviewsUsed: 0 } : {}),
-    },
-  })
+  return {
+    plan: input.plan,
+    subscriptionStatus: input.status,
+    stripeCurrentPeriodStart: input.start,
+    stripeCurrentPeriodEnd: input.end,
+    usagePeriodStart: period.start,
+    usagePeriodEnd: period.end,
+    auditsLimit: auditLimit,
+    deepReviewsLimit: deepReviewLimit,
+    ...(periodChanged ? { auditsUsed: 0, deepReviewsUsed: 0 } : {}),
+  }
 }
