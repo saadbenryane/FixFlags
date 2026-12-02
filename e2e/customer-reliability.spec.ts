@@ -107,7 +107,10 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     const settings = await page.request.patch(`/api/sites/${projectId}/settings`, { data: { notificationLevel: 'FLAGS', notifyOnRecovery: true } })
     expect(settings.ok(), await settings.text()).toBe(true)
     proof.claim = { siteId, projectId, originalAuditId, outcomeId: outcome.id, signupVerified: true, monitoringOffBeforeConsent: true, checkoutInferred: true }
-    await page.goto(`/sites/${projectId}/settings#watch`)
+    await page.goto(`/sites/${projectId}`)
+    await page.getByRole('button', { name: 'Monitoring: Not monitored', exact: true }).click()
+    await page.getByRole('region', { name: 'Monitoring' }).getByRole('link', { name: SITE_BOARD_COPY.watchSetup }).click()
+    await expect(page).toHaveURL(url => url.pathname === `/sites/${projectId}/settings` && url.hash === '#watch')
     await page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true }).click()
     const schedule = page.getByRole('dialog')
     await schedule.getByLabel(MONITORING_SCHEDULE_COPY.frequency).selectOption('weekly')
@@ -421,7 +424,21 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     const final = await control(); proof.observedRequests = final.requests
     expect(final.requests.some((request: { path: string; status: number }) => request.path.endsWith('/checkout') && request.status === 503)).toBe(true)
     expect(final.requests.some((request: { path: string; status: number }) => request.path.endsWith('/checkout') && request.status === 200)).toBe(true)
-    proof.continuedMonitoring = (await db.project.findUnique({ where: { id: projectId } }))!.watchNextRunAt
+    const active = await db.project.findUniqueOrThrow({ where: { id: projectId } })
+    proof.continuedMonitoring = active.watchNextRunAt
+    await page.goto(`/sites/${projectId}/settings#watch`)
+    await page.getByRole('button', { name: MONITORING_SCHEDULE_COPY.edit }).click()
+    await schedule.getByLabel(MONITORING_SCHEDULE_COPY.frequency).selectOption('off')
+    await expect(schedule.getByText(MONITORING_SCHEDULE_COPY.scheduleOff)).toBeVisible()
+    await schedule.getByRole('button', { name: MONITORING_SCHEDULE_COPY.save, exact: true }).click()
+    await expect(schedule).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Monitoring: Not monitored', exact: true })).toBeVisible()
+    await expect(page.getByText('Last completed check', { exact: true })).toBeVisible()
+    expect(await db.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({
+      watchInterval: null, watchNextRunAt: null, watchLastError: null, watchLastRunAt: active.watchLastRunAt,
+    })
+    expect(await db.uptimeMonitor.findUniqueOrThrow({ where: { projectId } })).toMatchObject({ enabled: false })
+    proof.monitoringTurnedOff = { scheduled: false, uptimeEnabled: false, lastCompletedCheck: active.watchLastRunAt }
   } finally {
     await writeFile(`${output}/run-${nonce}-proof.json`, JSON.stringify(proof, null, 2))
     if (proof.recovery || !proof.checkoutBaseline) await writeFile(`${output}/real-path-proof.json`, JSON.stringify(proof, null, 2))

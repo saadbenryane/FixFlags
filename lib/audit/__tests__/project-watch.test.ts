@@ -338,7 +338,7 @@ describe('Product Watch', () => {
     expect(mocks.projectUpdateMany).not.toHaveBeenCalled()
   })
 
-  it('pauses the schedule and returns Outcomes to manual freshness', async () => {
+  it('turns off the schedule, clears its current failure state and returns Outcomes to manual freshness', async () => {
     const result = await setProjectWatch({
       projectId: 'project-1',
       userId: 'user-1',
@@ -349,8 +349,10 @@ describe('Product Watch', () => {
     expect(mocks.projectUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'project-1' }),
       data: expect.objectContaining({
+        watchInterval: null,
         watchNextRunAt: null,
-        watchLastError: 'Paused. This Site is not on a check schedule.',
+        watchConsecutiveFailures: 0,
+        watchLastError: null,
       }),
     }))
     expect(mocks.projectUpdateMany.mock.calls[0][0].data.watchInterval).toBeNull()

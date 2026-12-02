@@ -70,6 +70,17 @@ function mockOptions(save: (url: string, options?: RequestInit) => unknown) {
 }
 
 describe('SiteSettingsControls Watch', () => {
+  it('retains the completed check without surfacing past schedule errors when monitoring is off', () => {
+    const { watch, settings } = siteViewFixture()
+    const lastError = 'The scheduled check did not finish. FixFlags will try again.'
+    render(<SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings} watch={{ ...watch,
+      lastError, lastRunAt: '2026-11-30T09:00:00.000Z',
+    }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Monitoring. Not monitored')
+    expect(screen.getByText('Last completed check').nextElementSibling).toHaveTextContent('9:00 AM UTC')
+    expect(screen.queryByText(lastError)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set up monitoring' })).toBeVisible()
+  })
   it('opens schedule setup without starting monitoring until the owner saves', async () => {
     const fetchMock = mockOptions(() => respond({ ok: true, interval: 'weekly' }))
     vi.stubGlobal('fetch', fetchMock)

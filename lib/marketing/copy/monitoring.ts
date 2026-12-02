@@ -104,6 +104,7 @@ export const MONITORING_SCHEDULE_COPY = {
   invalid: (maximum = 365) => `Choose a whole number between 1 and ${maximum.toLocaleString('en-US')}.`,
   unavailable: 'This schedule is not available on your plan.',
   paused: 'Scheduled checks are paused.',
+  scheduleOff: 'No scheduled checks.',
   cancel: 'Cancel', saving: 'Saving…', updateSample: 'Update sample schedule', save: 'Save schedule', edit: 'Edit schedule',
   loadFailed: 'Could not load available schedules.',
   saveFailed: 'Could not save this schedule.',

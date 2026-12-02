@@ -51,6 +51,7 @@ export function SiteSettingsControls({
   const [removalOpen, setRemovalOpen] = useState(false)
   const removalOpener = useRef<HTMLElement | null>(null)
   const paused = watch.state === 'paused'
+  const needsAttention = watch.state === 'delayed' || watch.state === 'quota'
   const firstCheckPending = watchFirstCheckPending(watch.state, watch.lastRunAt)
   useEffect(() => {
     const hash = window.location.hash
@@ -114,12 +115,12 @@ export function SiteSettingsControls({
     <div className="flex w-full max-w-3xl flex-col gap-4">
       {websiteName !== undefined ? <SiteIdentitySettingsPanel siteId={siteId} name={websiteName} observation={initial.observedSiteName} onRefresh={onRefresh} /> : null}
       <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
-        attention={watch.state === 'delayed' || watch.state === 'quota'}
+        attention={needsAttention}
         pendingCadence={firstCheckPending ? scheduleLabel(scheduleFromWatch(watch.interval, watch.everyMinutes)) : null}
         nextCheck={firstCheckPending ? null : formatEvidenceTimestamp(watch.reviewRecovery ? watch.reviewRecovery.priorityCheckAt : watch.nextRunAt)}
         reviewRetry={formatEvidenceTimestamp(watch.reviewRecovery?.retryAt)}
         lastCheck={watch.lastRunAt ? formatEvidenceTimestamp(watch.lastRunAt) : null}
-        lastError={watch.lastError} busy={busy} onEdit={() => setScheduleOpen(true)} onPause={value => void setMonitoringPaused(value)}
+        lastError={needsAttention ? watch.lastError : null} busy={busy} onEdit={() => setScheduleOpen(true)} onPause={value => void setMonitoringPaused(value)}
         addressForm={websiteAddress ? <SiteCheckAddressForm siteId={siteId} address={websiteAddress} onRefresh={onRefresh} /> : null}
         coverage={priorityChecks ? <SiteMonitoringCoverage siteId={siteId} checks={priorityChecks} /> : null}
         notice={alertNotice ? <div className="mt-3"><Callout variant="warning">

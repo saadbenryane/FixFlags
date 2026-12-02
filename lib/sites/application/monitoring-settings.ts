@@ -74,8 +74,7 @@ export async function setProjectWatch(input: { projectId: string; userId: string
       })
     } else {
       data = { watchPausedAt: project.watchPausedAt ?? now, watchInterval: null, watchEveryMinutes: null, watchNextRunAt: null, watchLeaseUntil: null,
-        watchBroadRetryAt: null, watchBroadFailureCount: 0,
-        watchLastError: WATCH_MESSAGES.paused }
+        watchBroadRetryAt: null, watchBroadFailureCount: 0, watchConsecutiveFailures: 0, watchLastError: null }
     }
     const changed = await tx.project.updateMany({
       where: { ...owner, watchInterval: project.watchInterval, watchEveryMinutes: project.watchEveryMinutes ?? null,

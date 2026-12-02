@@ -31,16 +31,13 @@ export function watchBoardState(input: {
   consecutiveFailures: number
   now: Date
 }): WatchBoardState {
-  const nextRunAt = input.nextRunAt
+  const { interval, nextRunAt, pausedAt, consecutiveFailures, now } = input
+  if (!interval) return 'off'
+  if (pausedAt) return 'paused'
   const error = input.lastError ?? ''
-  const quota = allowanceMessages.has(error)
-
-  if (input.interval && input.pausedAt) return 'paused'
-  if (quota && input.interval) return 'quota'
-  if (input.interval && !nextRunAt) return 'delayed'
-  if (input.consecutiveFailures > 0 || (error && input.interval && nextRunAt)) return 'delayed'
-  if (input.interval && nextRunAt) return monitoringIsOverdue(nextRunAt, input.now) ? 'delayed' : 'watching'
-  return 'off'
+  if (allowanceMessages.has(error)) return 'quota'
+  if (!nextRunAt || consecutiveFailures > 0 || error) return 'delayed'
+  return monitoringIsOverdue(nextRunAt, now) ? 'delayed' : 'watching'
 }
 
 export function watchBoardLabel(state: WatchBoardState, interval: WatchInterval | null, everyMinutes?: number | null): string {

@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { watchBoardState, watchIsCovered, watchBoardLabel, watchReviewRecovery } from '@/lib/sites/watch-state'
 
 describe('watch board truth', () => {
+  it('uses the absence of a schedule even when a removed schedule left failures behind', () => {
+    const state = watchBoardState({ interval: null, nextRunAt: null, pausedAt: new Date('2026-11-30T09:00:00Z'),
+      lastError: 'Paused. This Site is not on a check schedule.', consecutiveFailures: 3,
+      now: new Date('2026-11-30T10:00:00Z') })
+    expect(state).toBe('off')
+    expect(watchBoardLabel(state, null)).toBe('Not monitored')
+  })
   it('shows a priority check only for an eligible slot before the full review retry is due', () => {
     const now = new Date('2026-11-30T09:00:00Z'), retryAt = new Date('2026-11-30T12:00:00Z'), nextRunAt = new Date('2026-11-30T10:00:00Z')
     const input = { state: 'delayed' as const, now, retryAt, nextRunAt, hasPriorityChecks: true }
