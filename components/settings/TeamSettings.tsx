@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field } from '@/components/ui/form-field'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { InteractiveSelect } from '@/components/ui/interactive-controls'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { TEAM_ERRORS, TEAM_ROLE_DESCRIPTIONS, TEAM_ROLE_LABELS, TEAM_SETTINGS as C } from '@/lib/marketing/copy/teams'
 import type { TeamPanel, TeamSettings as TeamSettingsData } from '@/lib/teams/service'
@@ -22,15 +22,6 @@ async function teamRequest<T>(path: string, init: RequestInit): Promise<T> {
 }
 
 const dateFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
-
-function RoleSelect({ id, value, onChange, disabled }: { id?: string; value: Role; onChange: (role: Role) => void; disabled?: boolean }) {
-  return <Select value={value} onValueChange={next => onChange(next as Role)} disabled={disabled}>
-    <SelectTrigger id={id} className="h-11 w-full sm:w-40"><SelectValue /></SelectTrigger>
-    <SelectContent>
-      {(['MEMBER', 'ADMIN'] as const).map(role => <SelectItem key={role} value={role}>{TEAM_ROLE_LABELS[role]}</SelectItem>)}
-    </SelectContent>
-  </Select>
-}
 
 function CopyLink({ link }: { link: string }) {
   const [copied, setCopied] = useState(false)
@@ -151,7 +142,11 @@ function ManagedTeam({ panel, viewerId, onChange }: { panel: TeamPanel; viewerId
             {field => <Input {...field} type="email" required autoComplete="off" placeholder={C.emailPlaceholder} value={email} onChange={event => setEmail(event.target.value)} />}
           </Field>
           <Field label={C.roleLabel}>
-            {field => <RoleSelect id={field.id} value={role} onChange={setRole} disabled={busy !== null} />}
+            {field => <InteractiveSelect {...field} value={role} disabled={busy !== null}
+              className="min-h-11 w-full rounded-control border border-border bg-background px-3 py-2 text-sm max-sm:text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 sm:w-40"
+              onChange={({ currentTarget }) => setRole(currentTarget.value === 'ADMIN' ? 'ADMIN' : 'MEMBER')}>
+              {(['MEMBER', 'ADMIN'] as const).map(option => <option key={option} value={option}>{TEAM_ROLE_LABELS[option]}</option>)}
+            </InteractiveSelect>}
           </Field>
           <Button type="submit" disabled={busy !== null || !email.trim()}>{C.inviteSubmit}</Button>
         </div>
