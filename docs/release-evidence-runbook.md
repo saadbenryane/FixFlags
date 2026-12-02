@@ -48,7 +48,15 @@ The read-only [Watch operations query](../ops/watch-observation-audit.sql) repor
 
 Compare Railway volume usage and its growth trend with the database's relation sizes before choosing a cleanup. When PostgreSQL accepts connections, run `psql -X -f ops/postgres-storage-audit.sql` inside an approved environment using its existing connection configuration. The read-only report shows table, index and TOAST bytes, estimated live and dead rows, vacuum timestamps, and retained WAL due to replication slots. Run again with `-v deep=true` on a restored copy to count event and task payloads, including exact same-generation duplicates. It emits no evidence payloads or customer records.
 
-Review `railway metrics --service Postgres --volume --since 7d` for growth. Use 70% as the initial investigation threshold and 85% as the urgent threshold. Escalate earlier when the recent rate projects exhaustion within three days. Route alerts to the approved operator outside FixFlags and verify delivery before relying on them. [Railway observability monitors](https://docs.railway.com/observability#monitors)
+Run the read-only check from an authenticated Railway CLI session with access to the production project. Use the project's UUID for `FIXFLAGS_RAILWAY_PROJECT_ID`.
+
+```sh
+npm --silent run ops:postgres-volume -- "$FIXFLAGS_RAILWAY_PROJECT_ID"
+```
+
+The check reads the attached volume's capacity and recent disk usage from Railway. It runs without FixFlags, PostgreSQL or Redis access. Its JSON status and exit code are `ok` (0), `warning` (1), `urgent` (2) or `unknown` (3). Investigate at 70% and treat 85% as urgent. A current growth estimate also makes the check urgent if it projects a full disk within 72 hours. This estimate requires at least 12 hours of uninterrupted positive disk readings within the last 24 hours. A missing, stale or unconfirmed reading reports `unknown`. Investigate persistent telemetry loss. Review the seven-day Railway disk history before deciding how to recover space. [Railway volume metrics](https://docs.railway.com/observability/metrics)
+
+On December 2 the live check reported 3,681.6 MB used of 5,000 MB (73.6%, `warning`) while pointed at unreachable PostgreSQL and Redis addresses. Railway recorded the sample at 04:48 UTC. Automatic delivery to an operator is still open. Route alerts outside FixFlags and verify delivery before relying on them. [Railway observability monitors](https://docs.railway.com/observability#monitors)
 
 If Postgres cannot start because the volume is full, SQL deletes and vacuum are unavailable. Preserve the database-managed files and WAL. Check for an approved recovery point and provider-supported capacity recovery. Ordinary vacuum makes space reusable inside the database. Scheduled run-data retention uses ordinary vacuum and reports database bytes as a share of the configured cap. This metric excludes other filesystem usage, including separately retained archives and WAL. Use the provider volume metric and filesystem reading for headroom. A table rewrite needs working space, a tested recovery point, and a maintenance window.
 

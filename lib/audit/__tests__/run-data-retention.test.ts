@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/db', () => ({ prisma: {} }))
-import { runDataRetention, storageCapBytes, storagePressure, type RetentionDatabase } from '../run-data-retention'
+import { storagePressure } from '@/lib/health/storage-pressure'
+import { runDataRetention, storageCapBytes, type RetentionDatabase } from '../run-data-retention'
 
 type Call = { sql: string; values: unknown[] }
 type Rule = 'expired' | 'progress' | 'markup'

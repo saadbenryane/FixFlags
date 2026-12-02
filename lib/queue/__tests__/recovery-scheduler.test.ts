@@ -18,7 +18,7 @@ vi.mock('@/lib/growth/issue-rollup', () => ({ runIssueRollup: async () => ({}) }
 vi.mock('@/lib/growth/gsc-pull', () => ({ runGscPull: async () => {} }))
 vi.mock('@/lib/growth/ga-pull', () => ({ runGaPull: async () => {} }))
 vi.mock('@/lib/signals/product-signals', () => ({ deleteExpiredProductSignals: async () => 0 }))
-vi.mock('@/lib/audit/run-data-retention', () => ({ runDataRetention: mocks.retention, storagePressure: (ratio: number) => ratio >= 0.85 ? 'urgent' : ratio >= 0.7 ? 'warning' : 'ok' }))
+vi.mock('@/lib/audit/run-data-retention', () => ({ runDataRetention: mocks.retention }))
 vi.mock('@/lib/sites/application/run-leases', () => ({ recoverExpiredSiteRuns: mocks.runs }))
 vi.mock('@/lib/sites/application/run-requests', () => ({ reconcileOutcomeRunsForAudit: async () => {} }))
 vi.mock('@/lib/audit/dispatch', () => ({ dispatchPendingAudits: mocks.dispatch }))

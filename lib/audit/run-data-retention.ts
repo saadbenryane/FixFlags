@@ -145,8 +145,3 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
   return { expiredEvents: expired, progressEvents: progress, compactedMarkup: markup, vacuumed, complete,
     databaseBytesBefore, databaseBytesAfter, storageCapBytes: cap, databaseToVolumeCapRatio: cap > 0 ? databaseBytesAfter / cap : 0 }
 }
-
-/** 70% starts an investigation and 85% is urgent, as in the storage runbook. */
-export function storagePressure(ratio: number): 'ok' | 'warning' | 'urgent' {
-  return ratio >= 0.85 ? 'urgent' : ratio >= 0.7 ? 'warning' : 'ok'
-}
