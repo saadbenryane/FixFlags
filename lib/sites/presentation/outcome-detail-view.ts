@@ -1,13 +1,13 @@
 import { recordedBindingEvaluator } from '../domain/outcome-evaluation'
 import type { Prisma } from '@prisma/client'
-import type { SiteOutcomeView, OutcomeViewSource } from './outcome-view'
+import type { RecordedOutcomeView, SiteOutcomeView, OutcomeViewSource } from './outcome-view'
 import { OUTCOME_DETAIL_COPY } from '@/lib/marketing/copy/workspace'
 import { bindingEvidenceIsComparable, recordedBindingVersion, type CurrentBindingRevision } from '../domain/assessment-comparability'
 import { readExecutionSpec } from '../domain/execution-spec'
 import { availabilityCouldNotVerifyRecovery, checkoutCouldNotVerifyRecovery, currentOutcomeState,
   customerBindingResult, outcomeStatusLabel, staleOutcomeRecovery } from '../outcome-state'
 
-export type SiteOutcomeDetailView = Omit<SiteOutcomeView, 'bindings'> & {
+export type SiteOutcomeDetailView = Omit<RecordedOutcomeView, 'bindings'> & {
   bindings: Array<SiteOutcomeView['bindings'][number] & {
     latestEvidence: {
       disposition: string
@@ -38,7 +38,7 @@ export type OutcomeDetailFacts = {
     runSelections: Array<{ runRequest: { id: string; status: string; requestedAt: Date; errorMessage: string | null; auditId: string | null } }>
     bindingAttempts: Array<{ id: string; bindingKey: string; disposition: string; reason: string; createdAt: Date; auditId: string }>
   }
-  view: SiteOutcomeView
+  view: RecordedOutcomeView
   revisions: CurrentBindingRevision[]
   executions: Array<{ id: string; bindingKey: string; bindingVersion: number | null; mechanism: string | null;
     auditId: string; createdAt: Date; disposition: string; reason: string; detail: Prisma.JsonValue | null;
@@ -155,7 +155,9 @@ export function projectOutcomeDetail({ row, view, revisions, executions, lastSuc
           ? view.kind === 'CHECKOUT'
             ? checkoutCouldNotVerifyRecovery(checkoutReason)
             : view.kind === 'AVAILABILITY'
-              ? availabilityCouldNotVerifyRecovery(availabilityBinding ? latestByKey.get(availabilityBinding.key)?.reason : null)
+              ? view.latestRunId || view.lastVerifiedAt
+                ? availabilityCouldNotVerifyRecovery(availabilityBinding ? latestByKey.get(availabilityBinding.key)?.reason : null)
+                : null
               : 'Review the method or fixture, then verify again.'
           : null
 

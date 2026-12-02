@@ -7575,7 +7575,12 @@ run('migrated progressive execution', () => {
           checks: {}, outcomes: [], verificationTarget: null },
         pages: { create: { url: pageUrl, normalizedUrl: pageUrl, role: 'linked', position: 0, status: 'COMPLETED' } },
       } })
-      const other = (await watchRecordedPage({ site: (await loadSiteRecord(projectId))!, auditId: source.id, pageUrl }))!
+      const site = (await loadSiteRecord(projectId))!
+      const other = (await watchRecordedPage({ site, auditId: source.id, pageUrl }))!
+      expect(await loadSiteOutcomeDetail(site, other.id)).toMatchObject({ availabilityPageUrl: pageUrl,
+        latestRunId: null, lastVerifiedAt: null, recoveryAction: null })
+      expect((await loadSiteHome(projectId, { ownerEvidence: true }))?.watch).toMatchObject({ state: 'watching',
+        priorityChecks: expect.arrayContaining([expect.objectContaining({ id: other.id })]) })
       await prisma.project.update({ where: { id: projectId }, data: { watchBroadRetryAt: new Date(startedAt.getTime() + 3_600_000) } })
       const ids: string[] = []
       for (const rootFails of [true, false]) {
@@ -7592,6 +7597,9 @@ run('migrated progressive execution', () => {
         await vi.waitFor(async () => {
           expect(await prisma.audit.findUnique({ where: { id: run.auditId! } })).toMatchObject({ improvementProjectedAt: expect.any(Date) })
         }, { timeout: 15_000, interval: 100 })
+        expect(await loadSiteOutcomeDetail(site, other.id)).toMatchObject({ state: rootFails ? 'CLEAR' : 'FLAG', availabilityPageUrl: pageUrl,
+          bindings: [expect.objectContaining({ latestEvidence: expect.objectContaining({ auditId: run.auditId,
+            disposition: rootFails ? 'SUCCEEDED' : 'FAILED' }) })] })
       }
       const first = await prisma.flag.findFirstOrThrow({ where: { auditId: ids[0], checkId: 'outcome-availability-failed' }, include: { improvementOccurrence: true } })
       const second = await prisma.flag.findFirstOrThrow({ where: { auditId: ids[1], checkId: 'outcome-availability-failed' }, include: { improvementOccurrence: true } })

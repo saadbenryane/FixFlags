@@ -7,6 +7,7 @@ import { useSiteDetailRefresh } from '@/hooks/useSiteDetailRefresh'
 import { outcomeRelatedFlags } from '@/lib/sites/outcome-state'
 import { hasRepairGuidance } from '@/lib/improvements/repair-guidance'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { firstPageCheckSchedule } from '@/lib/sites/watch-state'
 import { useSharedSiteResource } from './SiteResourceBoundary'
 import { VerifyOutcomeButton } from './VerifyOutcomeButton'
 import { OutcomeEnabledControl, type OutcomeEnabledReceipt } from './OutcomeEnabledControl'
@@ -24,7 +25,7 @@ function detailRevision(view: SiteHomeView, outcome: SiteOutcomeView) {
     outcome.id, outcome.name, outcome.slug, outcome.description, outcome.inferenceSource, outcome.confirmedAt,
     outcome.pageIds, outcome.kind, outcome.criticality, outcome.enabled, outcome.running, outcome.state, outcome.summary, outcome.expectation,
     outcome.environment, outcome.staleAfterMinutes, outcome.lastVerifiedAt, outcome.validUntil, outcome.latestRunId,
-    outcome.flagId, outcome.coverage, outcome.pageUrls,
+    outcome.flagId, outcome.coverage, outcome.pageUrls, firstPageCheckSchedule(outcome, view.watch),
     outcome.bindings.map(binding => [binding.key, binding.required, binding.scope, binding.mechanism, binding.version])
       .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
     related.map(flag => [flag.id, flag.problem, flag.checkId, flag.status, hasRepairGuidance(flag.fix), flag.repairGuidance])

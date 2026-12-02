@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
 import { OUTCOME_DETAIL_COPY } from '@/lib/marketing/copy/workspace'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import OutcomeDetailPage from '../page'
 
 const OBSERVED = '2026-09-23T22:57:11.000Z'
@@ -139,6 +140,42 @@ describe('Outcome proof card', () => {
     expect(screen.queryByText('Browser journey')).not.toBeInTheDocument()
     expect(screen.queryByText('Safe form')).not.toBeInTheDocument()
     expect(screen.queryByText('Custom signal')).not.toBeInTheDocument()
+  })
+
+  it.each(['off', 'watching', 'paused', 'quota', 'delayed'] as const)(
+    'explains the first result for a saved page with monitoring %s', async state => {
+      const home = await mocks.loadSiteHome()
+      mocks.loadSiteHome.mockResolvedValue({ ...home, watch: { state, priorityChecks: [{ id: 'outcome-1' }] } })
+      const outcome = await mocks.loadSiteOutcomeDetail()
+      const target = 'https://example.com/checkout?language=fr'
+      mocks.loadSiteOutcomeDetail.mockResolvedValue({ ...outcome, state: 'COULD_NOT_VERIFY', summary: 'Not verified yet.',
+        recoveryAction: 'Verify again.', lastVerifiedAt: null, lastSuccessfulVerificationAt: null, latestRunId: null,
+        availabilityPageUrl: target, bindings: [], timeline: [] })
+      render(await OutcomeDetailPage({ params: Promise.resolve({ siteId: 'site-1', outcomeId: 'outcome-1' }) }))
+
+      const copy = MONITORING_COPY.pageWatch
+      expect(screen.getByRole('status')).toHaveTextContent(copy.notChecked)
+      expect(screen.getByRole('link', { name: `Open ${target}` })).toHaveAttribute('href', target)
+      expect(screen.getByText(copy.firstCheck[state])).toBeVisible()
+      expect(screen.queryByText('Verify again.')).not.toBeInTheDocument()
+      if (state === 'watching') expect(screen.queryByRole('link', { name: /schedule/i })).not.toBeInTheDocument()
+      else expect(screen.getByRole('link', { name: state === 'off' ? copy.schedule : copy.manageSchedule }))
+        .toHaveAttribute('href', '/sites/site-1/settings#watch')
+    },
+  )
+
+  it('keeps an inconclusive page check distinct from one that has never run', async () => {
+    const home = await mocks.loadSiteHome()
+    mocks.loadSiteHome.mockResolvedValue({ ...home, watch: { state: 'watching', priorityChecks: [{ id: 'outcome-1' }] } })
+    const outcome = await mocks.loadSiteOutcomeDetail()
+    mocks.loadSiteOutcomeDetail.mockResolvedValue({ ...outcome, state: 'COULD_NOT_VERIFY', summary: 'The request did not complete.',
+      recoveryAction: 'Verify again.', latestRunId: 'run-1', lastSuccessfulVerificationAt: null,
+      bindings: [], timeline: [] })
+    render(await OutcomeDetailPage({ params: Promise.resolve({ siteId: 'site-1', outcomeId: 'outcome-1' }) }))
+
+    expect(screen.queryByText(MONITORING_COPY.pageWatch.notChecked)).not.toBeInTheDocument()
+    expect(screen.getByText('The request did not complete.')).toBeVisible()
+    expect(screen.getByText('Verify again.')).toBeVisible()
   })
 
   it('keeps every composed read on the exact Site record authorized for this request', async () => {

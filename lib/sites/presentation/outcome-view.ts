@@ -59,11 +59,13 @@ export type SiteOutcomeView = {
   running: boolean
 }
 
+export type RecordedOutcomeView = SiteOutcomeView & { availabilityPageUrl?: string }
+
 export function projectOutcomeView(row: OutcomeViewSource, context: {
   bindingRevisions: CurrentBindingRevision[]
   pageUrls: string[]
   now: Date
-}): SiteOutcomeView & { availabilityPageUrl?: string } {
+}): RecordedOutcomeView {
   const pageIds = row.pages.map((p) => p.pageId)
   const latest = row.assessments[0] ?? null
   const current = currentOutcomeAssessment({ assessment: latest, bindings: context.bindingRevisions,

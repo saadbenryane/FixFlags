@@ -256,6 +256,21 @@ it('refreshes changed related Flags once and acknowledges the returned server ba
   expect(routeRefresh).toHaveBeenCalledOnce()
 })
 
+it('refreshes a saved page’s first-check guidance when its schedule changes', async () => {
+  const initial = viewFixture()
+  initial.outcomes[0] = { ...initial.outcomes[0], kind: 'AVAILABILITY', lastVerifiedAt: null }
+  initial.watch = { ...initial.watch, state: 'off', priorityChecks: [{ id: initial.outcomes[0].id, name: 'Page opens' }] }
+  let current = initial
+  vi.stubGlobal('EventSource', undefined)
+  const fetcher = vi.fn(async () => Response.json(current))
+  vi.stubGlobal('fetch', fetcher)
+  show(initial)
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+  current = { ...initial, watch: { ...initial.watch, state: 'watching' } }
+  fireEvent.click(screen.getByRole('button', { name: 'Read current Site' }))
+  await waitFor(() => expect(routeRefresh).toHaveBeenCalledOnce())
+})
+
 it('waits for a usable source before refreshing changed Outcome evidence', async () => {
   const initial = viewFixture()
   let current = initial

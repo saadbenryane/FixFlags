@@ -16,8 +16,12 @@ import { SitePromptCopyButton } from '@/components/sites/SitePromptCopyButton'
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { hasRepairGuidance } from '@/lib/improvements/repair-guidance'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import { SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
 import { siteDetailContextHref, siteDetailReturnDestination, type SiteDetailOriginParams } from '@/lib/sites/workspace-location'
+import { firstPageCheckSchedule } from '@/lib/sites/watch-state'
+
+const PAGE_CHECK_COPY = MONITORING_COPY.pageWatch
 
 export default async function OutcomeDetailPage({ params, searchParams }: {
   params: Promise<{ siteId: string; outcomeId: string }>
@@ -35,6 +39,8 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
   const relatedFlags = outcomeRelatedFlags(home.flags, home.resolvedFlags, outcome)
   const lastVerified = formatEvidenceTimestamp(outcome.lastVerifiedAt)
   const lastSuccessful = formatEvidenceTimestamp(outcome.lastSuccessfulVerificationAt)
+  const firstCheck = access.decision.role === 'owner' ? firstPageCheckSchedule(outcome, home.watch) : null
+  const relatedPages = outcome.pageUrls.filter(url => url !== outcome.availabilityPageUrl)
 
   return (
     <SiteShell
@@ -55,18 +61,20 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
         <section className="rounded-card bg-muted/20 p-5 sm:p-6">
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
             <div className="min-w-0">
+              {outcome.availabilityPageUrl ? <RecordedPageLink url={outcome.availabilityPageUrl}
+                className="mb-2 inline-flex min-h-11 max-w-full items-center gap-1.5 break-all rounded-control text-sm underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" /> : null}
               <p className="text-sm font-medium text-muted-foreground">{OUTCOME_DETAIL_COPY.state}</p>
-              <p className="mt-1 text-2xl font-semibold" role="status"><OutcomeStateLabel state={outcome.state} validUntil={outcome.validUntil} running={outcome.running} enabled={outcome.enabled} /></p>
-              <p className="mt-2 text-sm text-muted-foreground">{outcome.summary}</p>
-              {outcome.recoveryAction && !outcome.running ? <p className="mt-3 text-sm font-medium">{outcome.recoveryAction}</p> : null}
+              <p className="mt-1 text-2xl font-semibold" role="status">{firstCheck ? PAGE_CHECK_COPY.notChecked : <OutcomeStateLabel state={outcome.state} validUntil={outcome.validUntil} running={outcome.running} enabled={outcome.enabled} />}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{firstCheck ? PAGE_CHECK_COPY.firstCheck[firstCheck] : outcome.summary}</p>
+              {!firstCheck && outcome.recoveryAction && !outcome.running ? <p className="mt-3 text-sm font-medium">{outcome.recoveryAction}</p> : null}
               <p className="mt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">{OUTCOME_DETAIL_COPY.expectedResult}</p>
               <p className="mt-1 text-sm">{outcome.expectation ?? 'No customer result has been confirmed yet.'}</p>
               <p className="mt-3 text-xs text-muted-foreground">{outcomeCoverageLabel(outcome.environment, outcome.bindings)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              {firstCheck ? null : <p className="mt-1 text-xs text-muted-foreground">
                 {lastVerified
                   ? <>{outcome.state === 'COULD_NOT_VERIFY' ? 'Last attempted' : 'Last verified'} <time dateTime={outcome.lastVerifiedAt ?? undefined}>{lastVerified}</time></>
                   : OUTCOME_DETAIL_COPY.neverVerified}
-              </p>
+              </p>}
               {outcome.lastSuccessfulVerificationAt !== outcome.lastVerifiedAt ? <p className="mt-1 text-xs text-muted-foreground">
                 {OUTCOME_DETAIL_COPY.lastSuccessfulVerification}: {lastSuccessful
                   ? <time dateTime={outcome.lastSuccessfulVerificationAt ?? undefined}>{lastSuccessful}</time>
@@ -75,11 +83,15 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
             </div>
             <div className="flex min-w-0 flex-col items-start gap-3">
               <SiteOutcomeActions siteId={home.site.siteId} initial={outcome} initialView={home} />
+              {firstCheck && firstCheck !== 'watching' ? <Link href={`/sites/${encodeURIComponent(home.site.siteId)}/settings#watch` as Route}
+                className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
+                {firstCheck === 'off' ? PAGE_CHECK_COPY.schedule : PAGE_CHECK_COPY.manageSchedule}
+              </Link> : null}
             </div>
           </div>
         </section>
 
-        {outcome.limitation && outcome.limitation !== outcome.summary ? (
+        {!firstCheck && outcome.limitation && outcome.limitation !== outcome.summary ? (
           <section className="rounded-card bg-muted/20 p-5" aria-labelledby="outcome-limitation-heading">
             <h2 id="outcome-limitation-heading" className="text-lg font-semibold">{OUTCOME_DETAIL_COPY.limitationHeading}</h2>
             <p className="mt-2 text-sm text-muted-foreground">{outcome.limitation}</p>
@@ -138,11 +150,11 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
           )}
         </section>
 
-        {outcome.pageUrls.length > 0 ? (
+        {relatedPages.length > 0 ? (
           <section aria-labelledby="outcome-pages-heading">
             <h2 id="outcome-pages-heading" className="text-lg font-semibold">{OUTCOME_DETAIL_COPY.pagesHeading}</h2>
             <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-              {outcome.pageUrls.map((url) => <li key={url} className="break-all"><RecordedPageLink url={url}
+              {relatedPages.map((url) => <li key={url} className="break-all"><RecordedPageLink url={url}
                 className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" /></li>)}
             </ul>
           </section>

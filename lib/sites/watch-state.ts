@@ -63,6 +63,14 @@ export function watchFirstCheckPending(state: WatchBoardState, lastRunAt: Date |
   return state === 'watching' && lastRunAt === null
 }
 
+/** A Site schedule can be healthy before a newly selected page has any result. */
+export function firstPageCheckSchedule(outcome: {
+  id: string; kind: string; enabled: boolean; running: boolean; latestRunId: string | null; lastVerifiedAt: string | null
+}, watch: { state: WatchBoardState; priorityChecks?: Array<{ id: string }> }): WatchBoardState | null {
+  if (outcome.kind !== 'AVAILABILITY' || !outcome.enabled || outcome.running || outcome.latestRunId || outcome.lastVerifiedAt) return null
+  return watch.priorityChecks?.some(check => check.id === outcome.id) ? watch.state : null
+}
+
 export function waitingForFullReview(error: string | null, retryAt?: Date | null): boolean {
   return error === WATCH_MESSAGES.broadRetryPending && Boolean(retryAt)
 }
