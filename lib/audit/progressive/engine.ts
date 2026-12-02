@@ -24,6 +24,7 @@ import { claimProgressiveRecovery, selectProgressiveRecovery } from './recovery-
 import { isBrowserEvidenceKey } from './collection-requirements'
 import { classifyJudgeProviderFailure, isRetryableJudgeError, JudgeProviderError } from '../judge'
 import { createBrowserCapacityMeter } from '../browser/capacity-meter'
+import { SITEMAP_STRUCTURE_VERSION } from '../search/contracts'
 
 /** A cooperative deadline also has an enforced boundary. Late continuations
  * lose write authority, while the engine retains authority to record failure. */
@@ -510,11 +511,13 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
         status: { notIn: ['COMPLETED', 'FAILED'] } }, data: { status: 'FINALIZING' } })
       await recordProgress(tx, job.auditId, { taskId: task.id, kind: handler.kind, state: 'RUNNING' })
     })
+      const input = taskInputSchema.parse(task.workInput)
       const requiredKeys = ['finalize', 'discovery', 'cross-page', 'bindings'].includes(handler.kind) ? []
         : handler.kind === 'judge' ? task.workDependencies.filter(key => isBrowserEvidenceKey(key) || key.endsWith(':captures')) : task.workDependencies
-      // Dependencies supply observations and their terminal classification.
-      // PageSpeed needs only the HTTP destination, not page HTML or metadata.
-      // Leave malformed shapes intact for the existing artifact validation.
+      // Transfer the parts of a collection needed by the consumer. Indexing
+      // uses the current sitemap URL inventory; older structures still need
+      // their original documents to rebuild it.
+      const indexing = handler.kind === 'search' && input.module === 'search-indexing'
       const tasks = requiredKeys.length ? await prisma.$queryRaw<TaskDependency[]>`
         SELECT "id", "auditId", "targetKey", "workKind", "workState", "workInput", "workErrorCode",
           CASE WHEN ${handler.kind !== 'search'} AND "workKind" IN ('browser', 'captures')
@@ -525,11 +528,14 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
             THEN jsonb_set("workResult", '{data}', jsonb_build_object(
               'document', jsonb_set("workResult" #> '{data,document}', '{body}', 'null'::jsonb, false) - 'searchSnapshot',
               'metadata', NULL), false)
+            WHEN ${indexing} AND "workKind" = 'search-resources'
+              AND "workResult"#>'{data,sitemapStructureVersion}' = to_jsonb(${SITEMAP_STRUCTURE_VERSION}::int)
+              AND jsonb_typeof("workResult"#>'{data,sitemaps}') = 'array'
+            THEN jsonb_set("workResult", '{data,sitemaps}', '[]'::jsonb, false)
             ELSE "workResult" END AS "workResult"
         FROM audit_execution_tasks WHERE "auditId" = ${job.auditId}
           AND "targetKey" IN (${Prisma.join(requiredKeys.map(key => 'task:' + key))}) LIMIT ${requiredKeys.length}` : []
       const byKey = new Map(tasks.map(item => [item.targetKey.slice(5), item]))
-      const input = taskInputSchema.parse(task.workInput)
       const timeoutMs = typeof handler.timeoutMs === 'function' ? handler.timeoutMs(original.audit, input) : handler.timeoutMs
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new TaskFailure('TASK_BUDGET_INVALID', false)
       const context: TaskContext = { audit: original.audit, task, input,

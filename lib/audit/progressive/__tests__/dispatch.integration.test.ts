@@ -33,12 +33,13 @@ import { JOURNEY_VERIFICATION_RULE } from '@/lib/audit/checks/journey-evidence'
 import { capturePageKey } from '@/lib/audit/browser/observation-scope'
 import { browserEvidence, evaluatorHandlers } from '../evaluators'
 import { parseMetadataFromHtml } from '@/lib/audit/metadata'
-import { browserArtifactSchema } from '../snapshots'
+import { browserArtifactSchema, resourceArtifactSchema } from '../snapshots'
 import { actionHandlers } from '../actions'
 import { nextControlProgress } from '../control-progress'
 import { JudgeProviderError } from '@/lib/audit/judge'
 import { searchEvidence } from '@/lib/sites/search-evidence'
-import { searchReceiptSchema } from '@/lib/audit/search/contracts'
+import { SITEMAP_STRUCTURE_VERSION, searchReceiptSchema } from '@/lib/audit/search/contracts'
+import { document as searchDocumentFixture } from '@/lib/audit/search/__tests__/fixtures'
 import { buildCoverageFacts } from '@/lib/sites/coverage'
 import { logger } from '@/lib/logger'
 
@@ -231,6 +232,57 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
         .toEqual({ workResult: artifact })
       console.info('Local dependency projection bytes', { check: received.get('check')!.bytes, search: received.get('search')!.bytes })
     } finally { await worker.close() }
+  })
+
+  it.each([1, SITEMAP_STRUCTURE_VERSION] as const)('reads only the necessary sitemap evidence for indexing with structure version %s', async version => {
+    const audit = await prisma.audit.create({ data: { url: 'https://example.com/', startedAt: new Date() } })
+    auditIds.push(audit.id)
+    const input = { pageUrl: audit.url, position: 0, primary: true, role: 'primary' }
+    await persistTaskPlan(audit.id, [
+      { kind: 'http', key: 'p0:http', scope: 'page:0', input, dependencies: [] },
+      { kind: 'search-resources', key: 'resources', scope: 'origin:0', input, dependencies: [] },
+      ...(['indexing', 'discovery'] as const).map(module => ({ kind: 'search' as const,
+        key: 'p0:search-' + module, scope: 'page:0', input: { ...input, module: 'search-' + module }, dependencies: ['p0:http', 'resources'] })),
+    ])
+    const sitemapUrl = new URL('/sitemap.xml', audit.url).href
+    const robotsUrl = new URL('/robots.txt', audit.url).href
+    const markup = '<urlset><url><loc>' + audit.url + '</loc></url><!--' + 'x'.repeat(700_000) + '--></urlset>'
+    const resources = serializeArtifact('search-resources', {
+      robots: searchDocumentFixture('User-agent: *\nAllow: /\nSitemap: ' + sitemapUrl, { url: robotsUrl, finalUrl: robotsUrl, headers: { 'content-type': 'text/plain' } }),
+      sitemaps: [searchDocumentFixture(markup, { url: sitemapUrl, finalUrl: sitemapUrl, headers: { 'content-type': 'application/xml' } })],
+      sitemapUrls: version === SITEMAP_STRUCTURE_VERSION ? [audit.url] : [],
+      complete: true, declaredSitemaps: [sitemapUrl], sitemapStructureVersion: version,
+    })
+    const http = serializeArtifact('http', { document: searchDocumentFixture('<html><head><meta name="robots" content="noindex"></head><body>Observed</body></html>'), metadata: null })
+    for (const [targetKey, artifact] of [['task:resources', resources], ['task:p0:http', http]] as const) {
+      await prisma.auditExecutionTask.updateMany({ where: { auditId: audit.id, targetKey }, data: {
+        workState: 'COMPLETED', status: 'COMPLETED', workResult: artifact as never,
+      } })
+    }
+    await reconcileTasks(audit.id)
+    const search = evaluatorHandlers.find(handler => handler.kind === 'search')!
+    const received = new Map<string, number>()
+    const observer: TaskHandler = { ...search, async evaluate(context) {
+      const dependency = context.dependencies.get('resources')!
+      received.set(context.input.module!, Buffer.byteLength(JSON.stringify(dependency.workResult)))
+      const data = resourceArtifactSchema.parse((dependency.workResult as typeof resources).data)
+      expect(data.sitemaps[0]?.body).toBe(context.input.module === 'search-indexing' && version === SITEMAP_STRUCTURE_VERSION ? undefined : markup)
+      return search.evaluate(context)
+    } }
+    const jobs = await prisma.auditExecutionTask.findMany({ where: { auditId: audit.id, workKind: 'search' } })
+    for (const job of jobs) await executeTask({ auditId: audit.id, taskId: job.id, generation: 1 }, new Map([['search', observer]]))
+    const receipts = await prisma.auditVerificationReceipt.findMany({ where: { auditId: audit.id, source: 'SEARCH' } })
+    const observed = (module: string) => searchReceiptSchema.parse(receipts.find(row => row.targetKey === 'module:search-' + module)?.detail).observations
+    expect(observed('indexing')).toContainEqual(expect.objectContaining({
+      checkId: 'robots-blocks-indexing', disposition: 'failed', reason: 'sitemap_indexing_conflict',
+    }))
+    expect(observed('discovery')).toContainEqual(expect.objectContaining({ checkId: 'search-sitemap-contents' }))
+    expect(await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: audit.id, targetKey: 'task:resources' }, select: { workResult: true } }))
+      .toEqual({ workResult: resources })
+    expect(received.get('search-discovery')).toBeGreaterThan(700_000)
+    if (version === SITEMAP_STRUCTURE_VERSION) expect(received.get('search-indexing')).toBeLessThan(3_000)
+    else expect(received.get('search-indexing')).toBeGreaterThan(700_000)
+    console.info('Search resource transport bytes', { sitemapStructureVersion: version, ...Object.fromEntries(received) })
   })
 
   it.each(['wrong-type', 'missing-field', 'null-result'] as const)('preserves invalid or unavailable dependency evidence for validation: %s', async shape => {

@@ -3217,6 +3217,16 @@ workers. This prevents a private worker schema from rejecting valid observations
 and leaving broad monitoring unable to finalize. These defaults do not establish
 production capacity; capacity and starvation acceptance remain required.
 
+The indexing evaluator reads the sitemap URL inventory from current resource
+checkpoints. Its dependency read omits the sitemap bodies. Discovery still reads
+the recorded documents, and indexing on older checkpoints reconstructs the
+inventory from those documents. The checkpoint is unchanged and still supports
+both consumers. A read-only five-run production sample found 1,366,637 serialized
+sitemap document bytes across 28 indexing dependencies. In a disposable worker
+run, a current indexing dependency transferred 549 bytes instead of the roughly
+701 KB received by discovery. Both kept the observed indexing conflict and
+discovery result, and the fixture verified the retained checkpoint after both ran.
+
 The compiled runtime has a separate opt-in integration check. After
 `npm run worker:build`, run
 `COMPILED_WORKER_REQUIRED=true node scripts/verify-progressive-execution.mjs --only worker/__tests__/compiled-runtime.integration.test.ts`.
