@@ -18,7 +18,7 @@ import { SITE_LIFECYCLE_EVENTS } from '@/lib/analytics/site-events'
 import { loadSiteFirstValueFunnel } from '@/lib/analytics/site-first-value-funnel'
 import { loadWatchLaunchReadiness } from '@/lib/analytics/watch-launch-readiness'
 import { loadWeeklyScoreboard, type ScoreboardStage } from '@/lib/analytics/weekly-scoreboard'
-import { loadCheckCostSummary, type CostDistribution } from '@/lib/analytics/check-cost'
+import { loadCheckCostSummary, type CheckCostGap, type CostDistribution } from '@/lib/analytics/check-cost'
 import { loadPageWatchActivation } from '@/lib/analytics/page-watch-activation'
 import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
 
@@ -66,13 +66,29 @@ const COST_ROWS = [
 
 const usd = (value: number | null) => (value === null ? 'N/A' : '$' + value.toFixed(3))
 const pageWatchCopy = ADMIN_COPY.analytics.pageWatchActivation
+const checkCostGapCopy = ADMIN_COPY.analytics.checkCostGaps
 
 function costValue(cost: CostDistribution) {
   return cost.medianUsd === null ? 'N/A' : usd(cost.medianUsd) + ' median'
 }
 
 function costDetail(cost: CostDistribution) {
-  return 'p90 ' + usd(cost.p90Usd) + ' · n=' + cost.count + (cost.missing ? ' · ' + cost.missing + ' unmeasured' : '')
+  return 'p90 ' + usd(cost.p90Usd) + ' · n=' + cost.count + (cost.missing ? ' · ' + cost.missing + ' without an estimate' : '')
+}
+
+function CheckCostGaps({ gaps }: { gaps: Partial<Record<CheckCostGap, number>> }) {
+  return <details className="text-xs text-muted-foreground">
+    <summary className="cursor-pointer font-medium text-foreground">{checkCostGapCopy.summary}</summary>
+    <dl className="mt-2 space-y-1">
+      {(Object.keys(checkCostGapCopy.labels) as CheckCostGap[]).map(gap => gaps[gap] ? (
+        <div key={gap} className="flex justify-between gap-3">
+          <dt>{checkCostGapCopy.labels[gap]}</dt>
+          <dd className="tabular-nums">{gaps[gap]?.toLocaleString()}</dd>
+        </div>
+      ) : null)}
+    </dl>
+    <p className="mt-2">{checkCostGapCopy.description}</p>
+  </details>
 }
 
 function WatchCoverageGroup<Key extends string>({ copy, counts }: {
@@ -369,6 +385,7 @@ export default async function AdminAnalyticsPage() {
               {cost.browser.medianMs !== null ? <span className="block text-xs text-muted-foreground">
                 Browser median {(cost.browser.medianMs / 1000).toFixed(1)}s · {cost.browser.measured} measured
               </span> : null}
+              {cost.missing ? <CheckCostGaps gaps={cost.gaps} /> : null}
             </>} />
           })}
         </div> : <p className="text-sm text-muted-foreground">

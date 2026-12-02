@@ -34,6 +34,18 @@ export const ADMIN_COPY = {
         missingSelectedAssessments: 'Missing selected assessments',
       },
     },
+    checkCostGaps: {
+      summary: 'Why estimates are missing',
+      description: 'A check or Site can have more than one gap.',
+      labels: {
+        missingReceipt: 'No cost record',
+        legacyEstimate: 'Older estimate without measured browser time',
+        browserUsage: 'Incomplete browser measurements',
+        aiCost: 'AI usage or price unknown',
+        pageSpeedUsage: 'Incomplete PageSpeed request records',
+        unrecorded: 'Reason unavailable',
+      },
+    },
     pageWatchActivation: {
       title: 'First scheduled result for saved pages',
       description: 'Page checks saved in the last 30 days. A scheduled result requires evidence from the saved check. The time starts when the owner saves it.',
