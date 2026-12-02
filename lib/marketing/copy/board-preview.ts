@@ -39,6 +39,8 @@ export const BOARD_PREVIEW_COPY = {
   complete: 'Check completed',
   incomplete: 'Check incomplete',
   history: {
+    recordedCheck: 'Recorded check', openRecordedCheck: 'Open recorded check',
+    openRecordedCheckAt: (time: string) => `Open recorded check from ${time}`,
     scheduled: 'Scheduled check', manual: 'Manual check', other: 'Triggered check', afterFix: 'Check after a fix', failed: 'Check failed',
     site: 'Website check', outcomes: 'Selected visitor actions', diagnostic: 'Targeted page check', unknown: 'Scope unavailable',
     clear: 'No Flags', recovered: 'Fix verified', flagged: 'Flag found', uncertain: 'Couldn’t verify',

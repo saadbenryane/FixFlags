@@ -50,6 +50,7 @@ function SiteShellContent({
   description,
   presentation,
   watch,
+  recordedIdentity,
   statusMessage,
   headerAction,
   analysisStatus,
@@ -65,8 +66,6 @@ function SiteShellContent({
   activeRoute: SiteRoute
   title: string
   description: string
-  presentation: SitePresentation
-  watch: SiteHomeView['watch']
   statusMessage?: string | null
   headerAction?: ReactNode
   analysisView?: SiteHomeView
@@ -76,7 +75,10 @@ function SiteShellContent({
   identityDetail?: ReactNode
   onWorkspaceNavigate?: (route: 'home' | 'pages' | 'timeline' | 'integrations') => void
   children: ReactNode
-}) {
+} & (
+  | { presentation: SitePresentation; watch: SiteHomeView['watch']; recordedIdentity?: never }
+  | { recordedIdentity: Pick<SitePresentation['identity'], 'host' | 'name'>; presentation?: never; watch?: never }
+)) {
   const { user } = useMe()
   const gate = useReportAuthGate()
   useSiteNavigationContinuity(siteId)
@@ -86,9 +88,10 @@ function SiteShellContent({
   const navigationHref = (route: SiteRoute) => route === 'settings' && !ownsSite
     ? siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings`) as Route
     : routeHref(siteId, route)
-  const host = presentation.identity.host
+  const identity = recordedIdentity ?? presentation.identity
+  const host = identity.host
   const routeTitle = routes.find(([id]) => id === activeRoute)?.[1] ?? title
-  const canvasTitle = activeRoute === 'home' ? (title === host ? null : title) : routeTitle
+  const canvasTitle = recordedIdentity ? title : activeRoute === 'home' ? (title === host ? null : title) : routeTitle
   useSiteDocumentTitle([canvasTitle, host, BRAND.name].filter(Boolean).join(' · '))
   function openWorkspace(event: MouseEvent<HTMLAnchorElement>, route: SiteRoute, close?: () => void) {
     close?.()
@@ -105,10 +108,11 @@ function SiteShellContent({
   const navigation = (label: string, close?: () => void) => <SiteWorkspaceNavigation activeRoute={activeRoute} label={label} showSettings={showSettings} foldIntegrations className={styles.panelNavigation}
     renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id, close)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />
 
-  const analyzing = presentation.run.state === 'queued' || presentation.run.state === 'running'
-  const firstCheckPending = watchFirstCheckPending(watch.state, watch.lastRunAt)
+  const run = presentation?.run
+  const analyzing = run?.state === 'queued' || run?.state === 'running'
+  const firstCheckPending = watch && watchFirstCheckPending(watch.state, watch.lastRunAt)
 
-  return <SiteWorkspaceFrame current={{ id: siteId, host, name: ownsSite ? presentation.identity.name : host }} panelNavigation={navigation('Site')} mobileHeader={<><Logo variant="lockup" size="sm" href={signedIn ? '/dashboard' : '/'} />
+  return <SiteWorkspaceFrame current={{ id: siteId, host, name: ownsSite ? identity.name : host }} panelNavigation={navigation('Site')} mobileHeader={<><Logo variant="lockup" size="sm" href={signedIn ? '/dashboard' : '/'} />
       <ReportMobileNav showAdmin={user?.isAdmin} />
     </>} mobileNavigation={<SiteWorkspaceNavigation activeRoute={activeRoute} label="Mobile Site" showSettings={showSettings} foldIntegrations mobile className={cn(customerMobileBarClass, 'md:hidden')}
       renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />}
@@ -121,7 +125,7 @@ function SiteShellContent({
         </>} navigation={null}
           heading={canvasTitle ? <><h1 tabIndex={-1}>{canvasTitle}</h1>{description ? <p>{description}</p> : null}</> : null}
           // When it was checked sits with how often it is checked; the Site's actions follow on the right.
-          actions={<><span className={styles.checkStatus}>{analysisStatus ?? (analysisView ? <LiveSiteAnalysisDetails siteId={siteId} /> : analyzing ? <AnalysisDetails statusLabel={presentation.run.label} active disconnected={false} /> : null)}</span><SiteMonitoringMenu label={watch.label}
+          actions={<><span className={styles.checkStatus}>{analysisStatus ?? (analysisView ? <LiveSiteAnalysisDetails siteId={siteId} /> : analyzing ? <AnalysisDetails statusLabel={run.label} active disconnected={false} /> : null)}</span>{watch ? <SiteMonitoringMenu label={watch.label}
             state={watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : watch.state === 'watching' && !firstCheckPending ? 'healthy' : 'unknown'}
             nextCheck={firstCheckPending ? MONITORING_SCHEDULE_COPY.firstCheckPending : watchNextCheck(watch.state, watch.nextRunAt)}
             reviewRecovery={watch.reviewRecovery}
@@ -130,7 +134,7 @@ function SiteShellContent({
                 { siteId, viewMode: activeRoute === 'settings' ? 'home' : activeRoute, selectedCard: null }) as Route,
             })) : undefined}
             manageLabel={!ownsSite ? SITE_ACTION_COPY.access.monitoring : watch.interval ? undefined : SITE_BOARD_COPY.watchSetup}
-            manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} />{headerAction}
+            manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} /> : null}{headerAction}
           </>} />
         {statusMessage ? <p role="status" className="text-sm">{statusMessage}</p> : null}
         {children}

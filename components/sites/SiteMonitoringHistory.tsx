@@ -27,8 +27,28 @@ export type MonitoringTimelineEvent = {
   coverageNote?: string
   evidenceHref?: string
   evidenceLabel?: string
+  evidenceAccessibleName?: string
   onOpenEvidence?: (trigger: HTMLElement) => void
   resultLabel?: string
+}
+
+export function SiteTimelineEvent({ event }: { event: MonitoringTimelineEvent }) {
+  return <div className={styles.event}><i data-state={event.state} aria-hidden="true" /><div>
+    <div className={styles.eventHeader}><strong>{event.title}</strong><time dateTime={event.dateTime}>{event.time}</time></div>
+    {event.evidenceHref ? <Link className={styles.count} href={event.evidenceHref as Route} prefetch={false} aria-label={event.evidenceAccessibleName} onClick={click => {
+      if (!event.onOpenEvidence || click.defaultPrevented || click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return
+      click.preventDefault()
+      event.onOpenEvidence(click.currentTarget)
+    }}>{event.evidenceLabel}</Link> : null}
+    {event.detail ? <p className={styles.count}>{event.detail}</p> : null}
+    {event.coverageNote ? <p className={styles.count}>{event.coverageNote}</p> : null}
+    {event.resultLabel ? <p className={styles.count}>{event.resultLabel}</p> : null}
+    {event.flagCount !== undefined && (event.state !== 'unknown' || event.flagCount > 0) ? <span className={styles.count}>{C.flags(event.flagCount)}</span> : null}
+    {event.flags?.length ? <ul className={styles.flags}>{event.flags.map(flag => <li key={flag.id}>
+      <SiteFlagTarget href={flag.href} onOpen={flag.onOpen}>{flag.title}{flag.onOpen || flag.href ? <ArrowUpRight size={14} aria-hidden /> : null}</SiteFlagTarget>
+      {flag.copyAction ? <div className={styles.flagActions}>{flag.copyAction}</div> : null}
+    </li>)}</ul> : null}
+  </div></div>
 }
 
 function chartGeometry(points: readonly MonitoringHistoryPoint[], width: number, height: number) {
@@ -80,22 +100,7 @@ export function SiteMonitoringHistory({ points, events, emptyMessage, variant = 
   const geometry = showPlot ? chartGeometry(points, plotWidth, compact ? 112 : 144) : null
   return <section className={`${styles.panel} ${compact ? styles.overview : styles.history}`} aria-label={compact ? C.flagTrend : C.checkHistory}>
     {!compact && events.length > 0 ? <><h2 className={styles.timelineHeading}>{C.checkHistory}</h2><ol className={styles.timeline} aria-label={C.checkHistory}>
-      {events.map(event => <li key={event.id} className={styles.event}><i data-state={event.state} aria-hidden="true" /><div>
-        <div className={styles.eventHeader}><strong>{event.title}</strong><time dateTime={event.dateTime}>{event.time}</time></div>
-        {event.evidenceHref ? <Link className={styles.count} href={event.evidenceHref as Route} prefetch={event.onOpenEvidence ? false : undefined} onClick={click => {
-          if (!event.onOpenEvidence || click.defaultPrevented || click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return
-          click.preventDefault()
-          event.onOpenEvidence(click.currentTarget)
-        }}>{event.evidenceLabel}</Link> : null}
-        {event.detail ? <p className={styles.count}>{event.detail}</p> : null}
-        {event.coverageNote ? <p className={styles.count}>{event.coverageNote}</p> : null}
-        {event.resultLabel ? <p className={styles.count}>{event.resultLabel}</p> : null}
-        {event.flagCount !== undefined && (event.state !== 'unknown' || event.flagCount > 0) ? <span className={styles.count}>{C.flags(event.flagCount)}</span> : null}
-        {event.flags?.length ? <ul className={styles.flags}>{event.flags.map(flag => <li key={flag.id}>
-          <SiteFlagTarget href={flag.href} onOpen={flag.onOpen}>{flag.title}{flag.onOpen || flag.href ? <ArrowUpRight size={14} aria-hidden /> : null}</SiteFlagTarget>
-          {flag.copyAction ? <div className={styles.flagActions}>{flag.copyAction}</div> : null}
-        </li>)}</ul> : null}
-      </div></li>)}
+      {events.map(event => <li key={event.id}><SiteTimelineEvent event={event} /></li>)}
     </ol></> : null}
     {geometry ? <div className={styles.chart}>
       <div className={styles.chartIntro}>

@@ -18,6 +18,10 @@ export function siteWorkspaceHref(siteId: string, view: SiteBoardView | 'setting
   return view === 'home' ? base : view === 'settings' ? `${base}/settings` : `${base}?view=${view}#${view}`
 }
 
+export function siteRecordedCheckHref(siteId: string, auditId: string) {
+  return `${siteWorkspaceHref(siteId, 'home')}/checks/${encodeURIComponent(auditId)}`
+}
+
 /** Carry only the owning workspace, never a nested detail or an arbitrary return URL. */
 export function siteDetailContextHref(href: string, origin: SiteWorkspaceOrigin | null): string {
   if (!origin) return href

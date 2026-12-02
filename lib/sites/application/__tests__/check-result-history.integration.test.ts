@@ -26,16 +26,48 @@ vi.mock('@/lib/db', async () => {
   } } }) }
 })
 import { loadSiteCheckResultPage } from '../check-results'
-import { loadMonitoringHistory } from '../monitoring-history'
+import { loadMonitoringHistory, loadRecordedSiteCheck } from '../monitoring-history'
 import { includeLegacySiteAnalyses } from '../analysis-scope'
 import { siteViewFixture } from '../../__tests__/site-view-fixture'
 import { readSiteHomeView } from '../../site-view-contract'
 import { projectSiteBoard } from '../../board-view'
+import { BOARD_PREVIEW_COPY } from '@/lib/marketing/copy/board-preview'
 
 describe.skipIf(!enabled)('Recorded result history reads', () => {
   beforeEach(() => { vi.stubEnv('BETTER_AUTH_SECRET', cursorKey) })
   afterEach(() => { vi.unstubAllEnvs() })
   afterAll(async () => { await fixture.db?.$disconnect() })
+  it('opens an exact retained check outside the Timeline and enforces current Site ownership', async () => {
+    const db = fixture.db!, identity = randomUUID()
+    const owner = await db.user.create({ data: { email: identity + '@recorded-check.example' } })
+    const other = await db.user.create({ data: { email: identity + '@other-check.example' } })
+    try {
+      const url = 'https://example.com/'
+      const siteData = { name: 'Recorded check history', canonicalHost: 'example.com', url }
+      const project = await db.project.create({ data: { ...siteData, userId: owner.id } })
+      const otherProject = await db.project.create({ data: { ...siteData, userId: other.id } })
+      const checkedAt = new Date('2026-09-01T08:00:00Z')
+      // Attached evidence follows current Site custody even when original authorship has been erased.
+      const audit = await db.audit.create({ data: { projectId: project.id, url, status: 'COMPLETED', createdAt: checkedAt, completedAt: checkedAt } })
+      await db.audit.createMany({ data: Array.from({ length: 9 }, (_, index) => ({ projectId: project.id, userId: owner.id,
+        url, status: 'FAILED' as const, createdAt: new Date(Date.UTC(2026, 9, index + 1)) })) })
+      const incomplete = await db.audit.create({ data: { projectId: project.id, userId: owner.id, url, status: 'QUEUED' } })
+      const fixtureSetup = await db.audit.create({ data: { projectId: project.id, userId: owner.id, url, status: 'COMPLETED',
+        executionSpec: { scope: 'FIXTURE_SETUP' } } })
+      const site = { siteId: project.id, kind: 'project', userId: owner.id, projectId: project.id } as SiteRecord
+      const unrelated = { ...site, siteId: otherProject.id, projectId: otherProject.id, userId: other.id }
+      const history = await loadMonitoringHistory(site)
+      expect(history.timeline).toHaveLength(8)
+      expect(history.timeline.some(entry => entry.id === audit.id)).toBe(false)
+      expect(await loadRecordedSiteCheck(site, audit.id)).toMatchObject({ state: 'recorded',
+        entry: { id: audit.id, checkedAt: checkedAt.toISOString(), status: 'COMPLETED' } })
+      expect(await loadRecordedSiteCheck(site, history.timeline[0].id!)).toEqual({ state: 'recorded', entry: history.timeline[0] })
+      expect(await loadRecordedSiteCheck(site, incomplete.id)).toEqual({ state: 'in_progress', queued: true })
+      expect(await loadRecordedSiteCheck(site, fixtureSetup.id)).toBeNull()
+      expect(await loadRecordedSiteCheck(unrelated, audit.id)).toBeNull()
+      await expect(loadRecordedSiteCheck({ ...site, userId: other.id }, audit.id)).rejects.toMatchObject({ status: 404 })
+    } finally { await db.user.deleteMany({ where: { id: { in: [owner.id, other.id] } } }) }
+  })
   it('keeps a historical category observation accessible after responsibility ownership changes', async () => {
     const db = fixture.db!, identity = randomUUID()
     const user = await db.user.create({ data: { email: identity + '@result-history.example' } })
@@ -182,7 +214,7 @@ describe.skipIf(!enabled)('Recorded result history reads', () => {
       const view = siteViewFixture(); view.monitoringHistory = history.timeline; view.monitoringTrend = history.trend
       const parsed = readSiteHomeView(JSON.parse(JSON.stringify(view)), view.site.siteId)
       const board = projectSiteBoard(parsed, view.site.siteId, true, false, null)
-      expect(board.timelineEvents[0]).toMatchObject({ title: 'Check completed', state: 'unknown' })
+      expect(board.timelineEvents[0]).toMatchObject({ title: BOARD_PREVIEW_COPY.incomplete, state: 'unknown' })
       expect(board.monitoringPoints[0].flagCount).toBeNull()
       await db.audit.update({ where: { id: audit.id }, data: { failedModules: ['browser'] } })
       expect((await loadMonitoringHistory(site, { legacyIds: [audit.id], where: includeLegacySiteAnalyses([audit.id]) })).timeline[0])

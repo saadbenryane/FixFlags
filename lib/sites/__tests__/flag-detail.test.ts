@@ -174,7 +174,8 @@ it.each([
   if (fix.trim()) expect(detail?.fix).toBe(fix.trim())
   else {
     expect(detail?.fix).toContain('reproduce the problem')
-    expect(buildSiteRepairHandoff('site-1', { ...detail!, verificationRule: null }, 'https://fixflags.test').prompt).toContain('/sites/site-1?view=timeline#timeline')
+    expect(buildSiteRepairHandoff('site-1', { ...detail!, verificationRule: null }, 'https://fixflags.test').prompt)
+      .toContain(`Recorded scan: https://fixflags.test/sites/site-1/checks/${recorded.auditId}`)
     expect(recorded.fix).toBe('Restore checkout')
   }
 })

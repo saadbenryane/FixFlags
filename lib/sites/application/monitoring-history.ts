@@ -1,4 +1,4 @@
-import { loadSiteAnalysisSelection } from './legacy-analysis'
+import { loadLegacySiteAnalysisIds, loadSiteAnalysisSelection } from './legacy-analysis'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { isCustomerFlag } from '@/lib/audit/attention'
@@ -16,6 +16,7 @@ import { readSiteEvidence } from './site-evidence-read'
 import { recordedOutcomes } from './recorded-outcomes'
 import { customerFindingLabel } from '../finding-label'
 import { parseReviewCoverage } from '@/lib/audit/review-coverage'
+import { isAuditInFlight } from '../coverage'
 
 const historySelect = {
   id: true, ...flagComparisonAuditScopeSelect, status: true, failureCode: true, failureStage: true, failedModules: true, reportCompleteness: true, evidenceCoverage: true, reviewCoverage: true, pages: { select: { url: true, status: true } }, completedAt: true, updatedAt: true, executionSpec: true, recheckTrigger: true,
@@ -79,8 +80,16 @@ async function loadHistoryExecutions(audits: Array<{ id: string; executionSpec: 
 }
 
 type HistoryAudit = Prisma.AuditGetPayload<{ select: typeof historySelect }>
+type HistoryAuditRow = Prisma.AuditGetPayload<{ select: typeof historyAuditSelect }>
 
-function repairSource(audit: HistoryAudit) {
+function historySelectForSite(projectId: string | null) {
+  return { ...historyAuditSelect, runRequests: { ...historyAuditSelect.runRequests,
+    where: { projectId: projectId ?? { in: [] } } } } satisfies Prisma.AuditSelect
+}
+
+const recordedStatus = { in: ['COMPLETED', 'FAILED'] as Array<'COMPLETED' | 'FAILED'> }
+
+function repairSource(audit: HistoryAuditRow) {
   const requested = audit.runRequests.find(run => run.projectId === audit.projectId)?.verificationTarget
   const recorded = (audit.executionSpec as { verificationTarget?: unknown } | null)?.verificationTarget
   const target = readVerificationTarget(recorded ?? requested)
@@ -163,6 +172,25 @@ export async function loadMonitoringHistory(site: SiteRecord, selection?: Awaite
   return readSiteEvidence(site, () => readMonitoringHistory(site, selection))
 }
 
+/** Load the original check by identity, independently of the recent Timeline window. */
+export async function loadRecordedSiteCheck(site: SiteRecord, auditId: string) {
+  if (!site.projectId || !site.userId) return null
+  const scope = { projectId: site.projectId }
+  return readSiteEvidence(site, async () => {
+    const audit = await prisma.audit.findFirst({
+      where: { ...scope, ...siteAnalysisAuditWhere, id: auditId },
+      select: historySelectForSite(scope.projectId),
+    })
+    if (!audit) return null
+    if (isAuditInFlight(audit.status)) return { state: 'in_progress' as const, queued: audit.status === 'QUEUED' }
+    const [legacyIds, evidence] = await Promise.all([
+      loadLegacySiteAnalysisIds([scope.projectId]), loadHistoryEvidence(scope, [audit], []),
+    ])
+    return { state: 'recorded' as const,
+      entry: projectHistory(evidence.timeline[0], legacyIds, evidence.proofs, evidence.accountResults.get(audit.id)) }
+  })
+}
+
 async function readMonitoringHistory(site: SiteRecord, selection?: Awaited<ReturnType<typeof loadSiteAnalysisSelection>>) {
   const scoped = selection ?? await loadSiteAnalysisSelection(site)
   // A creator can read only the primary analysis recorded on their provisional
@@ -170,26 +198,34 @@ async function readMonitoringHistory(site: SiteRecord, selection?: Awaited<Retur
   const scope: Prisma.AuditWhereInput | null = site.projectId ? { projectId: site.projectId }
     : site.primaryAuditId ? { id: site.primaryAuditId, projectId: null, userId: null } : null
   if (!scope) return { timeline: [], trend: [] }
-  const base = { ...scope, status: { in: ['COMPLETED', 'FAILED'] as Array<'COMPLETED' | 'FAILED'> } }
-  const select = { ...historyAuditSelect, runRequests: { ...historyAuditSelect.runRequests,
-    where: { projectId: site.projectId ?? { in: [] } } } } satisfies Prisma.AuditSelect
+  const base = { ...scope, status: recordedStatus }
+  const select = historySelectForSite(site.projectId)
   const [timelineAudits, trendAudits] = await Promise.all([
     prisma.audit.findMany({ where: { ...base, ...siteAnalysisAuditWhere }, orderBy: { createdAt: 'desc' }, take: 8, select }),
     prisma.audit.findMany({ where: { ...base, ...scoped.where }, orderBy: { createdAt: 'desc' }, take: 8, select }),
   ])
-  const executions = await loadHistoryExecutions([...timelineAudits, ...trendAudits])
-  const timeline = timelineAudits.map(audit => ({ ...audit, verifierExecutions: executions.get(audit.id) ?? [] }))
-  const trend = trendAudits.map(audit => ({ ...audit, verifierExecutions: executions.get(audit.id) ?? [] }))
-  const sourceIds = [...new Set(timeline.flatMap(audit => {
+  const { timeline, trend, proofs, accountResults } = await loadHistoryEvidence(scope, timelineAudits, trendAudits)
+  return { timeline: timeline.map(audit => projectHistory(audit, scoped.legacyIds, proofs, accountResults.get(audit.id))),
+    trend: trend.toReversed().map(audit => projectHistory(audit, scoped.legacyIds, [], accountResults.get(audit.id))) }
+}
+
+async function loadHistoryEvidence(scope: Prisma.AuditWhereInput, timelineAudits: HistoryAuditRow[], trendAudits: HistoryAuditRow[]) {
+  const audits = [...timelineAudits, ...trendAudits]
+  const sourceIds = [...new Set(timelineAudits.flatMap(audit => {
     const source = repairSource(audit)
     return source ? [source.id] : []
   }))]
-  const proofs = sourceIds.length ? await prisma.flag.findMany({ where: { id: { in: sourceIds }, audit: scope },
-    select: { id: true, problem: true, auditId: true } }) : []
-  const accountAuditIds = [...new Set([...timeline, ...trend].filter(audit => readExecutionSpec(audit.executionSpec)?.scope === 'ACCOUNT_CHECKS').map(audit => audit.id))]
-  const accountTasks = accountAuditIds.length ? await prisma.auditExecutionTask.findMany({ where: { auditId: { in: accountAuditIds }, targetKey: 'task:automatic-accounts', workKind: 'automatic-accounts', workState: 'COMPLETED' },
-    select: { auditId: true, workResult: true } }) : []
+  const accountAuditIds = [...new Set(audits.filter(audit => readExecutionSpec(audit.executionSpec)?.scope === 'ACCOUNT_CHECKS').map(audit => audit.id))]
+  const [executions, proofs, accountTasks] = await Promise.all([
+    loadHistoryExecutions(audits),
+    sourceIds.length ? prisma.flag.findMany({ where: { id: { in: sourceIds }, audit: scope },
+      select: { id: true, problem: true, auditId: true } }) : [],
+    accountAuditIds.length ? prisma.auditExecutionTask.findMany({
+      where: { auditId: { in: accountAuditIds }, targetKey: 'task:automatic-accounts', workKind: 'automatic-accounts', workState: 'COMPLETED' },
+      select: { auditId: true, workResult: true },
+    }) : [],
+  ])
   const accountResults = new Map(accountTasks.map(task => [task.auditId, task.workResult]))
-  return { timeline: timeline.map(audit => projectHistory(audit, scoped.legacyIds, proofs, accountResults.get(audit.id))),
-    trend: trend.toReversed().map(audit => projectHistory(audit, scoped.legacyIds, [], accountResults.get(audit.id))) }
+  const attachExecutions = (audit: HistoryAuditRow) => ({ ...audit, verifierExecutions: executions.get(audit.id) ?? [] })
+  return { timeline: timelineAudits.map(attachExecutions), trend: trendAudits.map(attachExecutions), proofs, accountResults }
 }

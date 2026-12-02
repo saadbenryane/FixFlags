@@ -55,7 +55,7 @@
 .history .chart { padding: 16px; }
 .history .chart svg { height: 144px; }
 .history .explanation { margin-top: 8px; font-size: var(--text-xs); }
-.event:not(:last-child)::before { content: ''; position: absolute; left: 5px; top: 14px; bottom: -4px; width: 1px; background: hsl(var(--muted-foreground) / .25); }
+.timeline > li:not(:last-child) > .event::before { content: ''; position: absolute; left: 5px; top: 14px; bottom: -4px; width: 1px; background: hsl(var(--muted-foreground) / .25); }
 @container flag-history (min-width: 600px) {
   .history .chart:has(.chartPlot) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 24px; }
   .history .chartPlot { margin-top: 0; }

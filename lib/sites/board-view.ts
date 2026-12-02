@@ -8,6 +8,7 @@ import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { discoveryCoverageNote, SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { UPTIME_COPY as U, uptimeFailureDetail } from '@/lib/marketing/copy/uptime'
 import type { ToolItem, BoardSummaryItem } from './board-types'
+import { siteRecordedCheckHref } from './workspace-location'
 
 export function outcomeCardFreshness(outcome: SiteHomeView['outcomes'][number]): string {
   const when = outcome.lastVerifiedAt ? formatEvidenceTimestamp(outcome.lastVerifiedAt) : null
@@ -37,6 +38,21 @@ function timelineCheckStatus(item: MonitoringHistoryEntry) {
       : result === 'CLEAR' ? item.afterFix ? B.history.recovered : B.history.clear : undefined,
     state: foundFlag ? 'attention' as const : !complete || result !== 'CLEAR' ? 'unknown' as const : 'healthy' as const,
     flagCount: item.scope === 'SITE' && item.flagCount > (item.flags?.length ?? 0) ? item.flagCount : undefined,
+  }
+}
+
+export function projectTimelineCheck(item: MonitoringHistoryEntry, siteId: string) {
+  const { coverageDetail, ...check } = timelineCheckStatus(item)
+  return {
+    ...check,
+    id: item.id ?? item.checkedAt,
+    detail: [item.trigger === 'SCHEDULED' ? B.history.scheduled : item.trigger === 'MANUAL' ? B.history.manual : item.trigger === 'OTHER' ? B.history.other : null,
+      item.scope === 'SITE' ? B.history.site : item.scope === 'CATEGORY' ? item.targetLabel ?? B.history.unknown : item.scope === 'OUTCOMES' ? B.history.outcomes : item.scope === 'DIAGNOSTIC' ? B.history.diagnostic : item.scope === 'UNKNOWN' ? B.history.unknown : null,
+      item.scope === 'CATEGORY' ? null : item.targetLabel, coverageDetail].filter(Boolean).join(', '),
+    time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
+    dateTime: item.checkedAt,
+    coverageNote: discoveryCoverageNote(item.discovery),
+    flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${encodeURIComponent(siteId)}/flags/${encodeURIComponent(flag.id)}` })),
   }
 }
 
@@ -80,18 +96,11 @@ export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: 
     flagCount: historyCoverage(item) === 'complete' && item.evidenceAt ? item.flagCount : null,
   }))
   const monitoringEvents = (view.monitoringHistory ?? []).map(item => {
-    const { coverageDetail, ...check } = timelineCheckStatus(item)
-    return {
-      ...check,
-      id: item.id ?? item.checkedAt,
-      detail: [item.trigger === 'SCHEDULED' ? B.history.scheduled : item.trigger === 'MANUAL' ? B.history.manual : item.trigger === 'OTHER' ? B.history.other : null,
-        item.scope === 'SITE' ? B.history.site : item.scope === 'CATEGORY' ? item.targetLabel ?? B.history.unknown : item.scope === 'OUTCOMES' ? B.history.outcomes : item.scope === 'DIAGNOSTIC' ? B.history.diagnostic : item.scope === 'UNKNOWN' ? B.history.unknown : null,
-        item.scope === 'CATEGORY' ? null : item.targetLabel, coverageDetail].filter(Boolean).join(', '),
-      time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
-      dateTime: item.checkedAt,
-      coverageNote: discoveryCoverageNote(item.discovery),
-      flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${siteId}/flags/${flag.id}` })),
-    }
+    const event = projectTimelineCheck(item, siteId)
+    return view.actions.ownership === 'owner' && item.id ? { ...event,
+      evidenceHref: siteRecordedCheckHref(siteId, item.id), evidenceLabel: B.history.openRecordedCheck,
+      evidenceAccessibleName: B.history.openRecordedCheckAt(event.time),
+    } : event
   })
   const uptimeEvents = (view.uptimeEvents ?? []).flatMap(incident => [
     { id: `uptime-down-${incident.id}`, title: U.eventDown, detail: incident.targetUrl, time: formatEvidenceTimestamp(incident.confirmedAt) ?? incident.confirmedAt,

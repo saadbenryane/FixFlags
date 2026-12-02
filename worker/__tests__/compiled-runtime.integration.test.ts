@@ -1497,10 +1497,17 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(brief.siteId).toBe(claimedProjectId)
       expect(brief.flag.sourceAuditId).toBe(initialAuditId)
       expect(brief.flag.sourceFlagId).toBe(prepared.sourceFlagId)
-      expect(brief.links.report).toBeTruthy()
+      const recordedCheckPath = `/sites/${claimedProjectId}/checks/${initialAuditId}`
+      expect(brief.links.report).toBe(webOrigin + recordedCheckPath)
       expect(prepared.prompt).toContain('Recorded scan: ' + brief.links.report)
       expect(brief.retrieval.mcp.arguments.expectedContextHash).toBe(brief.contextHash)
       expect((await fetch(briefUrl)).status).toBe(404)
+      const signedOutCheck = await fetch(webOrigin + recordedCheckPath, { redirect: 'manual' })
+      expect(signedOutCheck.status).toBe(307)
+      const signIn = new URL(signedOutCheck.headers.get('location')!, webOrigin)
+      expect(signIn.pathname).toBe('/sign-in')
+      expect(signIn.searchParams.get('next')).toBe(recordedCheckPath)
+      expect((await context.request.get(`/sites/${projectId}/checks/${initialAuditId}`)).status()).toBe(404)
       const developerKey = await browserHttp('/api/api-keys', { name: 'Local repair acceptance', client: 'codex',
         scopePreset: 'read_only', expiresInDays: 30 })
       const keyBrief = await fetch(briefUrl, { headers: { Authorization: 'Bearer ' + developerKey.key } })
@@ -1672,6 +1679,19 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           }
           for (const width of [1280, 768, 375, 320]) await inspectSurface(surface.toLowerCase(), theme, width)
         }
+        const expectedDate = (await prisma.audit.findUniqueOrThrow({ where: { id: initialAuditId } })).completedAt!.toISOString()
+        await page.goto(brief.links.report!)
+        const recordedHeading = page.getByRole('heading', { level: 1, name: 'Recorded check' })
+        await browserExpect(recordedHeading).toBeVisible()
+        await browserExpect(page.getByRole('main').locator('time')).toHaveAttribute('datetime', expectedDate)
+        await browserExpect(page.getByRole('main').locator(`a[href="/sites/${claimedProjectId}/flags/${prepared.sourceFlagId}"]`)).toBeVisible()
+        for (const width of [1280, 768, 375, 320]) await inspectSurface('recorded-check', theme, width)
+        await page.getByRole('link', { name: 'Back to Timeline', exact: true }).click()
+        const timelineLink = page.getByRole('main').getByRole('link', { name: /^Open recorded check from/ })
+          .and(page.locator(`a[href="${recordedCheckPath}"]`))
+        await browserExpect(timelineLink).toBeVisible()
+        await timelineLink.click()
+        await browserExpect(recordedHeading).toBeVisible()
       }
       const mcpSetup = await page.goto('/dashboard/mcp-setup?builder=codex')
       expect(mcpSetup?.status()).toBe(MCP_IS_DISCOVERABLE ? 200 : 404)
@@ -1810,7 +1830,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         ordinaryBrowserSignIn: true, sameEvidenceClaimed: true, monitoringActiveAfterClaim: claimed.watch.interval !== null,
         outcomeCompletionObservedInBrowser: true,
         fixtureAccount: 'ordinary verified account seeded in disposable database, not email delivery proof',
-        nativeClipboardReadback: true, independentWorkerRecovery: true,
+        nativeClipboardReadback: true, privateRecordedSourceLink: true, independentWorkerRecovery: true,
         durableRecurrenceIdentity: true, secondIndependentRecovery: true,
         legacyPasswordSignIn: true, passkeyAndBackupRecovery: authProof, publicTotpRefused: authProof, backupReplayRefused: authProof,
         sourceAuditId: initialAuditId, recurrenceAuditId: recurring.auditId,
