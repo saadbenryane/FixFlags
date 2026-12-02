@@ -406,7 +406,8 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     const [slow, ready] = await Promise.all([firstOwner, secondOwner].map((owner, index) => {
       const host = `${kind}-setup-${index}.example.com`
       return db().project.create({ data: { userId: owner.id, name: host, canonicalHost: host, url: `https://${host}/`,
-        createdAt: new Date(index + 1), ...(kind === 'uptime' ? { watchInterval: 'WEEKLY', watchNextRunAt: originTime } : {}) } })
+        createdAt: new Date(index + 1), watchInterval: 'WEEKLY', ...(kind === 'uptime' ? { watchNextRunAt: originTime }
+          : { watchLastError: MONITORING_SCHEDULE_UNAVAILABLE }) } })
     }))
     let entered!: () => void, release!: () => void
     const active = new Promise<void>(resolve => { entered = resolve })

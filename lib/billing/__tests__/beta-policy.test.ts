@@ -51,9 +51,9 @@ describe('unrestricted one-website open beta', () => {
     expect(hasOpenBetaAccess(undefined)).toBe(false)
     expect(hasOpenBetaAccess(account)).toBe(true)
   })
-  it('grants Free all released capability gates, schedules, and full depth', () => {
+  it('keeps beta access and full check depth with a weekly schedule', () => {
     expect(getEntitlements(account)).toEqual({ canExportSummary: true, canAccessPaidFeatures: true, canMonitor: true, canWatchProduct: true, canUseMcp: true, canAccessBasicMcp: true, canScanRepositories: true })
-    expect(resolveEffectiveEntitlements({ ...account, lifecycleStatus: 'ACTIVE' }, []).watchIntervals).toEqual(['weekly', 'daily', 'hourly', 'custom'])
+    expect(resolveEffectiveEntitlements({ ...account, lifecycleStatus: 'ACTIVE' }, []).watchIntervals).toEqual(['weekly'])
     expect(reviewDepthForPlan('FREE')).toBe(3)
     expect(siteCarePolicy(account).maxSites).toBe(1)
   })
@@ -61,8 +61,17 @@ describe('unrestricted one-website open beta', () => {
     const canceled = { ...account, plan: 'TEAM' as const, subscriptionStatus: 'CANCELED' as const }
     expect(getEntitlements(canceled).canScanRepositories).toBe(true)
     expect(siteCarePolicy(canceled).maxSites).toBe(1)
-    expect(resolveEffectiveEntitlements({ ...canceled, lifecycleStatus: 'ACTIVE' }, []).watchIntervals).toContain('hourly')
+    expect(resolveEffectiveEntitlements({ ...canceled, lifecycleStatus: 'ACTIVE' }, []).watchIntervals).toEqual(['weekly'])
   })
+  it.each(['NONE', 'ACTIVE', 'TRIALING', 'PAST_DUE', 'CANCELED', 'UNPAID'] as const)(
+    'gates higher cadence by subscription status %s even with a stored Team plan', subscriptionStatus => {
+      const user = { ...account, plan: 'TEAM' as const, subscriptionStatus, lifecycleStatus: 'ACTIVE' as const }
+      const allowed = subscriptionStatus === 'ACTIVE' || subscriptionStatus === 'TRIALING'
+        ? ['weekly', 'daily', 'hourly', 'custom'] : ['weekly']
+      expect(resolveEffectiveEntitlements(user, []).watchIntervals).toEqual(allowed)
+      expect(siteCarePolicy(user).watchIntervals).toEqual(allowed)
+    },
+  )
   it('ignores exhausted analysis allowances and pending work without spending purchased credits', async () => {
     expect(hasUnlimitedScans(account)).toBe(true)
     expect(getPlanDisplayLimit(account)).toBeNull()

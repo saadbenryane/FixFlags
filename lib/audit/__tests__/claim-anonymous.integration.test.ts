@@ -13,6 +13,7 @@ import { getAuditQueue } from '@/lib/queue/client'
 import { getFlagDiffSummary, persistFlagDiffSummary } from '../diff-flags'
 import { FLAG_COMPARISON_TARGET } from '../flag-comparison'
 import { ensureDefaultMonitoring, MONITORING_SCHEDULE_UNAVAILABLE } from '@/lib/sites/application/default-monitoring'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
 import { removeSite } from '@/lib/sites/application/settings-commands'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import * as betaPolicy from '@/lib/billing/beta-policy'
@@ -123,15 +124,15 @@ run('anonymous claim with migrated PostgreSQL', () => {
     } finally { await prisma.audit.deleteMany({ where: { parentId: auditId } }) }
   })
 
-  it('restores public default monitoring when a signed claim explicitly restores the owned removed Site', async () => {
+  it('restores the removed Site from a signed claim with monitoring off', async () => {
     await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
     const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId } })
     const lastRunAt = new Date(Date.now() - 86_400_000)
     await prisma.project.update({ where: { id: projectId }, data: { watchLastRunAt: lastRunAt } })
     await removeSite({ projectId, userId })
     expect(await claimAnonymousAudits(userId)).toBe(1)
-    expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ deletedAt: null, watchInterval: 'WEEKLY',
-      watchNextRunAt: expect.any(Date), watchLastRunAt: lastRunAt, accountChecksEnabled: false })
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ deletedAt: null, watchInterval: null,
+      watchNextRunAt: null, watchLastRunAt: lastRunAt, accountChecksEnabled: false })
     expect(await prisma.siteOutcome.findUniqueOrThrow({ where: { id: outcome.id } })).toMatchObject({ confirmedAt: outcome.confirmedAt })
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId, projectId })
     expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })).toMatchObject({ claimedProjectId: projectId })
@@ -170,11 +171,11 @@ run('anonymous claim with migrated PostgreSQL', () => {
       expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(0)
       expect(cookies.delete).not.toHaveBeenCalled()
       // Once legitimate ownership is restored, the same retained proof can
-      // finish the claim and default monitoring without losing identity.
+      // finish the claim and retain the same Site identity.
       await prisma.project.update({ where: { id: projectId }, data: { userId, deletedAt: null } })
       expect(await claimAnonymousAudits(userId)).toBe(1)
       expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })).toMatchObject({ claimedProjectId: projectId })
-      expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
       expect(await prisma.siteOutcome.count({ where: { projectId } })).toBe(1)
     } finally {
       await prisma.project.update({ where: { id: projectId }, data: { userId, deletedAt: null } })
@@ -198,12 +199,10 @@ run('anonymous claim with migrated PostgreSQL', () => {
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ url: target, userId, projectId: claimed!.projectId })
     const coverage = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: claimed!.projectId }, include: { bindings: true } })
     expect(coverage.bindings[0].config).toEqual({ startUrl: checkAddress, expectedSelector: 'body' })
-    expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: claimed!.projectId! } })).toMatchObject({
-      targetUrl: new URL(checkAddress).href,
+    expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: claimed!.projectId! } })).toBeNull()
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: claimed!.projectId! } })).toMatchObject({
+      watchInterval: null, watchNextRunAt: null,
     })
-    const next = (await prisma.project.findUniqueOrThrow({ where: { id: claimed!.projectId! } })).watchNextRunAt!
-    if (target === checkAddress) expect(next.getTime()).toBe(completedAt.getTime() + 7 * 24 * 60 * 60_000)
-    else expect(next.getTime()).toBeLessThanOrEqual(Date.now())
   })
 
   it.each(['existing owner context', 'owner edit after claim', 'unchanged claim replay'] as const)(
@@ -250,6 +249,8 @@ run('anonymous claim with migrated PostgreSQL', () => {
         productIntelligence: { purpose: 'Newest report context' }, productIntelligenceRevision: 1,
       })
       await initializeUptimeMonitors(undefined, 1, claimed.projectId!)
+      expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: claimed.projectId! } })).toBeNull()
+      expect(await setProjectWatch({ projectId: claimed.projectId!, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: claimed.projectId! } })).toMatchObject({
         targetUrl: newestUrl,
       })
@@ -332,10 +333,11 @@ run('anonymous claim with migrated PostgreSQL', () => {
     expect(await claimAnonymousAudits(userId)).toBe(1)
     projectId = (await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).projectId!
     const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
+    const now = new Date()
+    expect(await setProjectWatch({ projectId, userId, interval: 'weekly' }, { clock: fixedClock(now) })).toMatchObject({ ok: true })
     const staging = await prisma.siteOutcome.create({ data: { projectId, slug: 'staging-loads', name: 'Staging availability',
       kind: 'AVAILABILITY', environment: 'staging', confirmedAt: new Date(),
       bindings: { create: { key: 'staging-availability', mechanism: 'HTTP_AVAILABILITY', config: { startUrl: url + 'staging' } } } } })
-    const now = new Date()
     expect(await processDueProjectWatches(20, { clock: fixedClock(now) })).toEqual({ processed: 1, enqueued: 1, errors: 0 })
     const request = await prisma.runRequest.findFirstOrThrow({ where: { projectId, source: 'WATCH' }, include: { selections: true, audit: true } })
     expect(request).toMatchObject({ environment: 'production', selections: [{ outcomeId: outcome.id }],
@@ -366,7 +368,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
     expect(claimed.slug).not.toBe(owned.slug)
     expect(await prisma.siteOutcome.findUniqueOrThrow({ where: { id: owned.id } })).toEqual(owned)
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId, projectId })
-    expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
     expect(await sites.loadSiteRecord('p_' + provisionalId)).toMatchObject({ siteId: projectId, projectId, userId })
     expect((await listSiteOutcomes((await sites.loadSiteRecord(projectId))!)).find(outcome => outcome.id === source.id))
       .toMatchObject({ pageIds: [page.id], pageUrls: [url] })
@@ -382,11 +384,12 @@ run('anonymous claim with migrated PostgreSQL', () => {
     const { source } = await collidingOutcomes()
     const page = await prisma.sitePage.create({ data: { provisionalSiteId: provisionalId, url: url + 'pricing', path: '/pricing' } })
     const migrate = sites.migrateProvisionalSiteDataToProject
-    vi.spyOn(sites, 'migrateProvisionalSiteDataToProject').mockImplementationOnce(async (input, tx) => {
+    const interrupted = vi.spyOn(sites, 'migrateProvisionalSiteDataToProject').mockImplementation(async (input, tx) => {
       await migrate(input, tx)
       throw new Error('Interrupted after migration')
     })
     await expect(claimAnonymousAudits(userId)).rejects.toThrow('Interrupted after migration')
+    interrupted.mockRestore()
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId: null, projectId: null })
     expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })).toMatchObject({ claimedProjectId: null })
     expect(await prisma.siteOutcome.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ projectId: null, provisionalSiteId: provisionalId, slug: source.slug })

@@ -7,15 +7,20 @@ supersedes: []
 
 # Uptime monitoring
 
-An owned, eligible Site with monitoring enabled receives one public HTTP probe per five-minute schedule slot. Its full website analysis continues on the saved analysis cadence. Pausing monitoring stops both schedules. Probes use the existing public fetch capacity and strict public URL validation, including redirects, with an eight-second response deadline after local HTTP admission and a bounded response body. They do not use browser credentials or full-analysis credits.
+An owned, eligible Site with monitoring enabled receives one public HTTP probe per ten-minute schedule slot. Its full website analysis continues on the saved analysis cadence. Pausing monitoring stops both schedules. Probes use the existing public fetch capacity and strict public URL validation, including redirects, with an eight-second response deadline after local HTTP admission and a bounded response body. They do not use browser credentials or full-analysis credits.
+
+Saving, claiming or restoring a Site keeps manual checks available. An owner or
+operator can start recurring monitoring in Site settings. The free beta includes
+weekly scheduled analysis once enabled. Faster analysis requires a paid plan
+with an active or trialing subscription, a current access grant, or operator access.
 
 Basic uptime is included separately on every plan, including Free. Its eligibility
 requires an active account, a non-deleted Site and an enabled monitoring intent.
 The saved analysis interval, analysis allowances, entitlement grants and next
-analysis date do not authorize or revoke five-minute HTTP reachability. An
+analysis date do not authorize or revoke ten-minute HTTP reachability. An
 analysis schedule halted by an entitlement change cannot strand uptime setup,
 dispatch, observations, history or notifications. Explicitly pausing the Site
-clears its monitoring interval and still stops both schedules.
+stops both schedules and retains the selected cadence for resumption.
 
 One eligibility function supplies initialization, execution, read projections
 and alert delivery. These paths do not query billing grants. Notification claims
@@ -190,7 +195,7 @@ a website outage. These reads never open or recover incidents or send alerts.
 
 Overview reports 48 half-hour periods. A period is green only when all expected observations are recorded and successful. Missing or inconclusive observations remain neutral; a confirmed failure is marked separately. The 24-hour, seven-day, and 30-day history views include bounded pages of raw response evidence and incident history. Durations describe the interval between observed failure and recovery, not exact downtime. No uptime percentage is computed.
 
-Overview and history use the scheduler's five-minute slots. Confirmation attempts
+Overview and history use the scheduler's ten-minute slots. Confirmation attempts
 settle their original observation, and distinct retained timestamps in one slot
 cannot cover a different missed slot. Confirmed failure still takes precedence
 within a period. Raw history retains the recorded timestamps and attempts.

@@ -125,6 +125,7 @@ export async function getBrowser(): Promise<Browser> {
 
 export function getBrowserDiagnostics(): {
   connected: boolean
+  parked: boolean
   activeContexts: number
   resources: AuditContextDiagnostics
   contextOwnership: ReturnType<typeof browserContextInventory>
@@ -132,6 +133,7 @@ export function getBrowserDiagnostics(): {
   const browser = browserRuntime.peek()
   return {
     connected: Boolean(browser?.isConnected()),
+    parked: browserRuntime.isParked(),
     activeContexts: browser?.isConnected() ? browser.contexts().length : 0,
     resources: auditContextDiagnostics(browser),
     contextOwnership: browserContextInventory(browser),
@@ -912,6 +914,10 @@ export async function captureScreenshots(
 
 export async function getAuditBrowser(): Promise<Browser> {
   return getBrowser()
+}
+
+export function closeIdleBrowser(idleMs: number) {
+  return browserRuntime.closeIfIdle(idleMs)
 }
 
 export async function closeBrowser() {

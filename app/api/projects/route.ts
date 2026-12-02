@@ -95,8 +95,7 @@ export async function POST(req: NextRequest) {
       },
     })
     await reconcileEditedSiteTarget(tx, existing?.url, saved)
-    if (existing?.deletedAt) await ensureDefaultMonitoring(tx, saved.id, user.id, undefined, { restored: true })
-    else await ensureDefaultMonitoring(tx, saved.id, user.id)
+    await ensureDefaultMonitoring(tx, saved.id, user.id)
     return tx.project.findUniqueOrThrow({ where: { id: saved.id } })
   })
 

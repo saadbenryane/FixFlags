@@ -380,7 +380,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
       watchInterval: 'WEEKLY', watchNextRunAt: editedNext, watchLastError: null })
   })
 
-  it('drops an expired grant after slow lookup while preserving open-beta cadence', async () => {
+  it('halts a faster cadence when its grant expires during lookup', async () => {
     const start = new Date()
     let instant = start.getTime(), returnedGrant = false
     await prisma.project.update({ where: { id: first.id }, data: { watchInterval: 'DAILY' } })
@@ -404,12 +404,12 @@ run('watch scheduling state with migrated PostgreSQL', () => {
       return value
     })
     expect(await processDueProjectWatches(1, { clock: { now: () => new Date(instant) }, onlyProjectId: first.id }))
-      .toEqual({ processed: 1, enqueued: 1, errors: 0 })
+      .toEqual({ processed: 0, enqueued: 0, errors: 0 })
     expect(returnedGrant).toBe(true)
-    expect(policy).toMatchObject({ plan: 'FREE', grantIds: [], sources: expect.arrayContaining(['OPEN_BETA']) })
-    expect(scheduledRuns.requestScheduledSiteRun).toHaveBeenCalledOnce()
+    expect(policy).toMatchObject({ plan: 'FREE', grantIds: [], watchIntervals: ['weekly'], sources: expect.arrayContaining(['OPEN_BETA']) })
+    expect(scheduledRuns.requestScheduledSiteRun).not.toHaveBeenCalled()
     expect(await prisma.project.findUniqueOrThrow({ where: { id: first.id } }))
-      .toMatchObject({ watchInterval: 'DAILY', watchLeaseUntil: null })
+      .toMatchObject({ watchInterval: 'DAILY', watchLeaseUntil: null, watchNextRunAt: null })
     expect(await prisma.user.findUniqueOrThrow({ where: { id: first.userId } })).toMatchObject({ plan: 'FREE', subscriptionStatus: 'NONE' })
   })
 
@@ -464,6 +464,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
   })
 
   it('refuses a stale cadence edit without replacing the newer schedule or freshness', async () => {
+    await prisma.user.update({ where: { id: first.userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await productTransaction(tx => ensureDefaultMonitoring(tx, first.id, first.userId, now))
     const read = entitlements.loadEffectiveEntitlements
     vi.spyOn(entitlements, 'loadEffectiveEntitlements').mockImplementation(async (userId, db, clock) => {
@@ -479,6 +480,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
   })
 
   it('pauses without policy or queue availability and resumes the current custom cadence once', async () => {
+    await prisma.user.update({ where: { id: first.userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await productTransaction(tx => ensureDefaultMonitoring(tx, first.id, first.userId, now))
     const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: first.id } })
     await prisma.project.update({ where: { id: first.id }, data: { watchInterval: 'CUSTOM', watchEveryMinutes: 180,
@@ -507,6 +509,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
   })
 
   it.each(['direct', 'parent'] as const)('rolls back both schedule and freshness when a %s transaction cannot save freshness', async transaction => {
+    await prisma.user.update({ where: { id: first.userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await productTransaction(tx => ensureDefaultMonitoring(tx, first.id, first.userId, now))
     const project = await prisma.project.findUniqueOrThrow({ where: { id: first.id } })
     const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: first.id } })

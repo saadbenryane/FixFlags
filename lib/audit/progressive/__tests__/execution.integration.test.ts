@@ -45,6 +45,7 @@ import { classifyTrackingEndpoint } from '@/lib/audit/tracking/endpoints'
 import { MAX_TRACKING_REQUESTS } from '@/lib/audit/tracking/contracts'
 import { loadTechnologyProfile } from '@/lib/audit/technology-profile'
 import { projectCheckResults } from '@/lib/sites/check-results'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
 import { updateOwnedSiteIdentity } from '@/lib/sites/application/settings-commands'
 import { listSiteOutcomes, loadSiteOutcomeDetail } from '@/lib/sites/application/outcome-queries'
@@ -4448,6 +4449,7 @@ run('migrated progressive execution', () => {
       heldResponses.push(firstAcceptance)
       providerResponses.push(firstAcceptance.promise)
       await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
+      expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
       availabilityStatus = 503
       const source = await requestSiteRun({ projectId, userId, outcomeIds: [outcome.id], source: 'WATCH', idempotencyKey: 'notification-ledger-source' })
@@ -4740,10 +4742,11 @@ run('migrated progressive execution', () => {
     }
   }), 60_000)
 
-  it('runs default uptime independently of a customer session and retains real challenge uncertainty', async () => withNativeScenario(async ({ projectId, userId }) => {
+  it('runs opted-in uptime independently of a customer session and retains real challenge uncertainty', async () => withNativeScenario(async ({ projectId, userId }) => {
     const transport = fixtureTransport()
     try {
       expect(await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))).toBe(true)
+      expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
       expect(project).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
       const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
@@ -5163,6 +5166,7 @@ run('migrated progressive execution', () => {
     const transport = fixtureTransport()
     try {
       await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
+      expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
       const audits: string[] = []
       let automaticAttemptId: string | undefined
@@ -5212,6 +5216,7 @@ run('migrated progressive execution', () => {
     const transport = fixtureTransport()
     try {
       await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
+      expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
       const restrictedAudits: string[] = []
       let originalFlagId = '', originalImprovementId = '', attemptId = ''
@@ -7494,6 +7499,7 @@ run('migrated progressive execution', () => {
     const transport = fixtureTransport()
     try {
       await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, userId))
+      expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
       const original = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId, slug: 'page-loads' } })
       const pageUrl = origin + '/independent-page'
       const startedAt = new Date()

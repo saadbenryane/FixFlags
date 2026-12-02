@@ -72,9 +72,8 @@ describe('/pricing', () => {
     expect(agency.getByText('25 websites')).toBeVisible()
     expect(agency.getByText('Planned')).toBeVisible()
     expect(agency.getByRole('link', { name: 'Join Agency waitlist' })).toHaveAttribute('href', '/waitlist/agency')
-    expect(free.getByText('Any check schedule')).toBeVisible()
+    expect(free.getByText('Optional weekly monitoring')).toBeVisible()
     expect(free.getByText('A check after every deploy')).toBeVisible()
-    expect(free.queryByText('Weekly checks')).not.toBeInTheDocument()
     for (const card of [pro, team, agency]) {
       expect(card.getByText('Coming soon')).toBeVisible()
       expect(card.getByText('Planned pricing')).toBeVisible()
@@ -98,7 +97,7 @@ describe('/pricing', () => {
     expect(reports.getByText('Planned')).toBeVisible()
     expect(reports.getAllByText('Not included')).toHaveLength(3)
     const freeCell = (feature: string) => within(within(planTable).getByRole('rowheader', { name: feature }).closest('tr')!).getAllByRole('cell')[0]
-    expect(freeCell('Scheduled checks')).toHaveTextContent('Any schedule')
+    expect(freeCell('Scheduled checks')).toHaveTextContent('Weekly, opt-in')
     expect(within(freeCell('Check after every deploy')).getByText('Included')).toBeInTheDocument()
     expect(screen.getByText(PRICING_PLAN_TABLE.note)).toBeVisible()
   })

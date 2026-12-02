@@ -1,4 +1,4 @@
-/** Ten minutes keeps probe load bounded while every account is free. */
+/** Probe opted-in Sites at ten-minute intervals. */
 export const UPTIME_INTERVAL_MS = 10 * 60_000
 export const UPTIME_SWEEP_INTERVAL_MS = 30_000
 export const UPTIME_CONFIRMATION_MS = 30_000

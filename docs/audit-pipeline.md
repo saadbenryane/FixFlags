@@ -4520,7 +4520,12 @@ connected every queue consumer, and again while stopping or after 45 seconds
 without child acknowledgement. This is process readiness, not provider acceptance.
 The application worker diagnostic endpoint retains its JSON diagnostic contract;
 monitoring must inspect its `ok` field rather than treating HTTP 200 as health.
-`lastBrowserConnectedAt` records connection observation only. Allocator diagnostics
+After two minutes without browser use, the worker releases Chromium when no
+audit job, progressive task or browser context is active. The next browser job
+launches it on demand. Workers repeat the local rendering check every 15 minutes.
+A deliberately idle browser can report ready on proof from the previous 20
+minutes. An unexpected disconnect still triggers recovery. `lastBrowserConnectedAt`
+records connection observation only. Allocator diagnostics
 report owned, unowned and expired contexts plus reserved capacity. Opaque context
 IDs correlate with private allocation/release logs; public diagnostics include no
 target URLs, credentials or tenant identifiers. Physical slots remain held until

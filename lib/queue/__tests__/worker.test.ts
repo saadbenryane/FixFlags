@@ -26,9 +26,11 @@ const mocks = vi.hoisted(() => {
     recordStalledJob: vi.fn().mockResolvedValue(undefined),
     getBrowserDiagnostics: vi.fn(() => ({
       connected: true,
+      parked: false,
       activeContexts: 0,
     })),
     getAuditBrowser: vi.fn(),
+    closeIdleBrowser: vi.fn(async () => undefined),
     WORKER_CONCURRENCY: 2,
     AUDIT_DEADLINE_MS: 300_000,
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -56,8 +58,9 @@ vi.mock('@/lib/queue/estimate', () => ({
 vi.mock('@/lib/audit/screenshot', () => ({
   getBrowserDiagnostics: mocks.getBrowserDiagnostics,
   getAuditBrowser: mocks.getAuditBrowser,
+  closeIdleBrowser: mocks.closeIdleBrowser,
 }))
-vi.mock('@/lib/audit/browser/health-probe', () => ({ probeBrowserRendering: vi.fn(async () => '2026-10-29T10:00:00.000Z') }))
+vi.mock('@/lib/audit/browser/health-probe', () => ({ probeBrowserRendering: vi.fn(async () => new Date().toISOString()) }))
 
 const prismaMocks = vi.hoisted(() => ({
   auditFindUnique: vi.fn(),
@@ -86,7 +89,7 @@ vi.mock('@/lib/admin/runtime', () => ({ startAdminOperationRuntime: () => ({ wai
 
 vi.mock('@/lib/uptime/runtime', () => ({ startUptimeRuntime: () => ({ waitUntilReady: vi.fn(async () => undefined), close: vi.fn(async () => undefined) }) }))
 
-vi.mock('@/lib/audit/progressive/runtime', () => ({ startProgressiveWorkers: () => ({ waitUntilReady: vi.fn(async () => undefined), close: vi.fn(async () => undefined) }) }))
+vi.mock('@/lib/audit/progressive/runtime', () => ({ startProgressiveWorkers: () => ({ activeCount: () => 0, waitUntilReady: vi.fn(async () => undefined), close: vi.fn(async () => undefined) }) }))
 
 vi.mock('bullmq', () => {
   class FakeWorker {
@@ -124,7 +127,7 @@ function makeJob(overrides: Partial<{
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getAuditBrowser.mockReset().mockResolvedValue({})
-  mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, activeContexts: 0 })
+  mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, parked: false, activeContexts: 0 })
   capturedProcessor = undefined
   lastWorkerOpts = undefined
   for (const key of Object.keys(mocks.capturedListeners)) {
@@ -230,7 +233,7 @@ describe('wrapAuditJobError', () => {
 
 describe('startWorker', () => {
   it('starts browser recovery without holding admitted jobs behind the pending launch', async () => {
-    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, activeContexts: 0 })
+    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, parked: false, activeContexts: 0 })
     let finish!: () => void
     mocks.getAuditBrowser.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
     const { startWorker } = await import('@/lib/queue/worker')
@@ -243,7 +246,7 @@ describe('startWorker', () => {
       expect(mocks.runAudit).toHaveBeenCalledWith('audit-abc')
     } finally {
       finish(); await worker.close()
-      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, activeContexts: 0 })
+      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, parked: false, activeContexts: 0 })
     }
   })
 
@@ -275,7 +278,7 @@ describe('startWorker', () => {
   })
 
   it('does not publish a late browser recovery after intake closes', async () => {
-    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, activeContexts: 0 })
+    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, parked: false, activeContexts: 0 })
     let finish!: () => void
     mocks.getAuditBrowser.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
     const { startWorker } = await import('@/lib/queue/worker')
@@ -289,13 +292,13 @@ describe('startWorker', () => {
       expect(mocks.touchWorkerHeartbeat).toHaveBeenCalledTimes(published)
     } finally {
       finish()
-      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, activeContexts: 0 })
+      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, parked: false, activeContexts: 0 })
     }
   })
 
   it('keeps publishing truthful idle heartbeats during repeated browser recovery failures', async () => {
     vi.useFakeTimers()
-    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, activeContexts: 0 })
+    mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, parked: false, activeContexts: 0 })
     mocks.getAuditBrowser.mockRejectedValue(new Error('Controlled browser startup failure'))
     const { startWorker } = await import('@/lib/queue/worker')
     const worker = startWorker()
@@ -305,10 +308,35 @@ describe('startWorker', () => {
       expect(mocks.getAuditBrowser).toHaveBeenCalledTimes(3)
     } finally {
       await worker.close()
-      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, activeContexts: 0 })
+      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, parked: false, activeContexts: 0 })
       vi.useRealTimers()
     }
   })
+  it('keeps the browser ready through intentional idle closure and rechecks it after 15 minutes', async () => {
+    vi.useFakeTimers()
+    const started = new Date('2026-12-02T00:00:00Z')
+    vi.setSystemTime(started)
+    mocks.getAuditBrowser.mockResolvedValue({})
+    mocks.closeIdleBrowser.mockImplementationOnce(async () => {
+      mocks.getBrowserDiagnostics.mockReturnValue({ connected: false, parked: true, activeContexts: 0 })
+    })
+    const { startWorker } = await import('@/lib/queue/worker')
+    const worker = startWorker()
+    try {
+      await vi.advanceTimersByTimeAsync(40_000)
+      const heartbeat = mocks.touchWorkerHeartbeat.mock.calls.at(-1)?.[0]
+      expect(heartbeat).toMatchObject({ browserOk: true, queueState: 'idle' })
+      expect(heartbeat).not.toHaveProperty('lastBrowserConnectedAt')
+      expect(mocks.getAuditBrowser).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(14 * 60_000 + 20_000)
+      expect(mocks.getAuditBrowser).toHaveBeenCalledTimes(2)
+    } finally {
+      await worker.close()
+      mocks.getBrowserDiagnostics.mockReturnValue({ connected: true, parked: false, activeContexts: 0 })
+      vi.useRealTimers()
+    }
+  })
+
   it('creates a BullMQ Worker with correct configuration', async () => {
     const { startWorker } = await import('@/lib/queue/worker')
     startWorker()

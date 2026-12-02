@@ -11,8 +11,8 @@ import { Queue } from 'bullmq'
 import { createQueueRedis } from '@/lib/queue/redis'
 import { UPTIME_INTERVAL_MS } from './domain'
 import { loadUptimeSummary } from './queries'
-import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
-import { productTransaction } from '@/lib/billing/product-transaction'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
+import { fixedClock } from '@/lib/time/clock'
 import { probeUptime } from './probe'
 import { safeFetchDocument } from '@/lib/audit/url'
 
@@ -140,7 +140,7 @@ run('native public HTTP probe under execution contention', () => {
         const grant = await prisma.entitlementGrant.create({ data: { userId: user.id, operationId: identity,
           grantedBy: 'local-fixture', plan: 'TEAM', expiresAt: new Date(now.getTime() + 60 * 60_000) } })
         const project = await prisma.project.create({ data: { userId: user.id, name: 'Granted monitor', canonicalHost: 'grant.example.com', url: 'https://grant.example.com/' } })
-        expect(await productTransaction(tx => ensureDefaultMonitoring(tx, project.id, user.id, now))).toBe(true)
+        expect(await setProjectWatch({ projectId: project.id, userId: user.id, interval: 'daily' }, { clock: fixedClock(now) })).toMatchObject({ ok: true })
         expect(await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject({ watchInterval: 'DAILY', watchNextRunAt: now })
         if (phase === 'halted-analysis' || phase === 'previously-disabled') await prisma.project.update({ where: { id: project.id }, data: { watchNextRunAt: null,
           watchLastError: 'This schedule is not available on your plan. Choose an available monitoring schedule.' } })

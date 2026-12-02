@@ -4,11 +4,13 @@ import { sharedBrowser } from './shared-browser'
 
 function browserFixture() {
   let connected = true
+  const contexts: object[] = []
   let disconnect = () => {}
   const close = vi.fn(async () => { connected = false; disconnect() })
   const browser = { close, isConnected: () => connected,
+    contexts: () => contexts,
     on: (_event: string, callback: () => void) => { disconnect = callback } } as unknown as Browser
-  return { browser, close, disconnect: () => { connected = false; disconnect() } }
+  return { browser, close, contexts, disconnect: () => { connected = false; disconnect() } }
 }
 describe('worker browser lifecycle', () => {
   it('shares one process across simultaneous first use and closes it once', async () => {
@@ -49,4 +51,32 @@ describe('worker browser lifecycle', () => {
     expect(await runtime.get()).toBe(fixture.browser)
     await runtime.close()
   })
+  it('releases only a context-free idle process and waits for physical closure before the next launch', async () => {
+    const first = browserFixture(), second = browserFixture()
+    const launch = vi.fn().mockResolvedValueOnce(first.browser).mockResolvedValueOnce(second.browser)
+    const runtime = sharedBrowser(launch)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100)
+    try {
+      await runtime.get()
+      now.mockReturnValue(150)
+      await runtime.closeIfIdle(60)
+      expect(first.close).not.toHaveBeenCalled()
+      first.contexts.push({})
+      now.mockReturnValue(200)
+      await runtime.closeIfIdle(60)
+      expect(first.close).not.toHaveBeenCalled()
+      first.contexts.pop()
+      let finish!: () => void
+      first.close.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+      const parking = runtime.closeIfIdle(60)
+      expect(runtime.isParked()).toBe(true)
+      const next = runtime.get()
+      expect(launch).toHaveBeenCalledOnce()
+      finish()
+      await parking
+      expect(await next).toBe(second.browser)
+      expect(runtime.isParked()).toBe(false)
+    } finally { now.mockRestore(); await runtime.close() }
+  })
+
 })

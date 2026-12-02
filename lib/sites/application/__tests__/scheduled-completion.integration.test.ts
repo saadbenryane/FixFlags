@@ -132,7 +132,7 @@ run('scheduled completion after cadence advancement', () => {
     expect(initialTaskPlan(spec).filter(task => task.kind === 'bindings')).toMatchObject([{ input: { outcomeId: outcome.id, bindingKey: binding.key } }])
     expect(await requestSiteRun(command)).toMatchObject({ ...admitted, reused: true })
     expect(queue.add).toHaveBeenCalledTimes(1)
-    if (mode === 'first setup') expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId } })).toMatchObject({ targetUrl: url, enabled: true })
+    if (mode === 'first setup') expect(await prisma.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
   })
 
   it.each(['outcome-off', 'binding-off', 'supporting-only'] as const)('keeps care scheduled without inventing execution when the remaining binding is %s', async mode => {
@@ -191,6 +191,7 @@ run('scheduled completion after cadence advancement', () => {
       executionSpec: { version: 1, engine: 'progressive-v1', scope: 'SITE', targetUrl: entry,
         monitoringPages,
         environment: 'production', checks: {}, outcomes: [], verificationTarget: null } } })
+    if (stored !== 'WEEKLY') await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await prisma.project.update({ where: { id: projectId }, data: { watchInterval: stored, watchEveryMinutes: everyMinutes } })
     expect(await processDueProjectWatches(1, { onlyProjectId: projectId })).toMatchObject({ enqueued: 1, errors: 0 })
     const first = await prisma.runRequest.findFirstOrThrow({ where: { projectId, source: 'WATCH' } })

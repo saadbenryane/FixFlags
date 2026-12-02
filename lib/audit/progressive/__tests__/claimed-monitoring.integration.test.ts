@@ -253,7 +253,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     }
   }, 110_000)
 
-  it('keeps the original Site and evidence through signed claim, default uptime, independent repair and scheduled recurrence', async () => {
+  it('keeps the original Site and evidence through signed claim, opted-in uptime, independent repair and scheduled recurrence', async () => {
     const anonymous = await createAndEnqueueAudit({ admission: { kind: 'new-check' },
     url: pageUrl,
     visitorKey: 'claimed-loop-' + randomUUID() })
@@ -280,7 +280,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     expect(await getAuditQueue().getJob('ai-review-' + source.id)).toBeUndefined()
     expect(cookieState.values.has(ANON_AUDIT_IDS_COOKIE)).toBe(false)
     const site = (await loadSiteRecord(anonymous.siteId!))!
-    expect(site).toMatchObject({ kind: 'project', userId: owner, primaryAuditId: source.id, watchInterval: 'weekly' })
+    expect(site).toMatchObject({ kind: 'project', userId: owner, primaryAuditId: source.id, watchInterval: null })
     expect(site.projectId).toBeTruthy()
     const claimed = await prisma.audit.findUniqueOrThrow({ where: { id: source.id }, include: { pages: true } })
     expect(await resolveAuditAccess(claimed, { id: owner })).toBe('owner')
@@ -317,6 +317,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     const availability = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: site.projectId!, kind: 'AVAILABILITY' }, include: { bindings: true } })
     expect((await loadExecutionProgress(site, source.id))?.total).toBeGreaterThan(0)
     expect(availability.bindings).toMatchObject([{ mechanism: 'HTTP_AVAILABILITY' }])
+    expect(await setProjectWatch({ projectId: site.projectId!, userId: owner, interval: 'weekly' })).toMatchObject({ ok: true })
     await uptime.scheduleUptimeProbes(systemClock, 1, site.projectId!)
     await vi.waitFor(async () => expect(await loadUptimeSummary(site)).toMatchObject({ enabled: true, state: 'online' }), { timeout: 10_000, interval: 100 })
     const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.projectId! } })
@@ -428,6 +429,7 @@ run('URL-first analysis through claim and monitored repair', () => {
       await prisma.user.delete({ where: { id: actorId } })
     }
     const retainedAssessments = await prisma.outcomeAssessment.findMany({ where: { outcomeId: availability.id }, orderBy: { id: 'asc' } })
+    await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     for (const interval of ['hourly', 'weekly'] as const) {
       const changedAt = new Date()
       expect(await setProjectWatch({ projectId: site.projectId!, userId: owner, interval }, { clock: fixedClock(changedAt) }))

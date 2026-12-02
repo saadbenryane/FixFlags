@@ -139,14 +139,13 @@ describe('open beta on one website', () => {
     expect(PRICING_PAGE_FAQ.find(faq => faq.question === 'What happens when beta ends?')?.answer).toMatch(/useful Free plan/)
   })
 
-  it('matches the Free plan table to beta behavior: any schedule and deploy checks', () => {
+  it('matches the Free plan table to beta behavior: weekly opt-in and deploy checks', () => {
     const free = PRICING_TIERS[0]
-    expect(free.features.map(feature => feature.label)).toEqual(expect.arrayContaining(['Any check schedule', 'A check after every deploy']))
+    expect(free.features.map(feature => feature.label)).toEqual(expect.arrayContaining(['Optional weekly monitoring', 'A check after every deploy']))
     const row = (feature: string) => PRICING_PLAN_TABLE.rows.find(entry => entry.feature === feature)!.cells[0]
-    expect(row('Scheduled checks')).toEqual({ kind: 'text', value: 'Any schedule' })
+    expect(row('Scheduled checks')).toEqual({ kind: 'text', value: 'Weekly, opt-in' })
     expect(row('Check after every deploy')).toEqual({ kind: 'yes' })
     expect(PRICING_PAGE_FAQ.find(entry => entry.question.includes('every deploy'))!.answer).toMatch(/included on Free during open beta/)
-    expect(JSON.stringify(PRICING_TIERS[0])).not.toMatch(/weekly/i)
   })
 
   it('does not imply unlimited websites or immediate paid access', () => {

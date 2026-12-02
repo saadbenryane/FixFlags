@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { prisma } from '@/lib/db'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { ensureDefaultMonitoring, initializeDefaultMonitoring } from '../default-monitoring'
+import { setProjectWatch } from '../monitoring-settings'
 import { removeSite } from '../settings-commands'
 import { scheduleUptimeProbes } from '@/lib/uptime/service'
 import { fixedClock } from '@/lib/time/clock'
@@ -38,6 +39,8 @@ run('legacy Project API uses the Site lifecycle with migrated PostgreSQL', () =>
     const site = await prisma.project.create({ data: { userId: owner, canonicalHost: 'lifecycle.example.test', url, name: 'Lifecycle fixture', isManaged: true } })
     projectId = site.id
     await productTransaction(tx => ensureDefaultMonitoring(tx, projectId, owner, now))
+    await expect(setProjectWatch({ projectId, userId: owner, interval: 'weekly' }, { clock: fixedClock(now) }))
+      .resolves.toMatchObject({ ok: true })
   })
   afterEach(async () => { vi.restoreAllMocks(); await prisma.user.deleteMany({ where: { id: { in: [owner, foreign] } } }) })
   afterAll(async () => { await prisma.$disconnect() })
@@ -47,13 +50,13 @@ run('legacy Project API uses the Site lifecycle with migrated PostgreSQL', () =>
     expect((await DELETE(request('DELETE'), context())).status).toBe(200)
     await initializeDefaultMonitoring(20, fixedClock(now))
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ deletedAt: expect.any(Date), watchInterval: null, watchNextRunAt: null })
-    await scheduleUptimeProbes(fixedClock(now), 20, projectId)
-    expect(await prisma.uptimeMonitor.count({ where: { projectId } })).toBe(0)
+    expect(await scheduleUptimeProbes(fixedClock(now), 20, projectId)).toEqual({ published: 0, failed: 0 })
+    expect(await prisma.uptimeMonitor.count({ where: { projectId } })).toBe(1)
     expect(await prisma.siteOutcome.findUniqueOrThrow({ where: { id: outcome.id } })).toMatchObject({ confirmedAt: outcome.confirmedAt })
     expect((await (await GET()).json()).map((project: { id: string }) => project.id)).not.toContain(projectId)
     const replacement = await POST(request('POST', { name: 'Replacement Site', url: 'https://replacement.example.test' }))
     expect(replacement.status).toBe(201)
-    expect(await replacement.json()).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(String) })
+    expect(await replacement.json()).toMatchObject({ watchInterval: null, watchNextRunAt: null })
     expect(await prisma.project.count({ where: { userId: owner, deletedAt: null } })).toBe(1)
     expect((await POST(request('POST', { name: 'Restore beyond allowance', url }))).status).toBe(409)
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ deletedAt: expect.any(Date) })
@@ -109,7 +112,7 @@ run('legacy Project API uses the Site lifecycle with migrated PostgreSQL', () =>
       deletedAt: null, watchInterval: before.watchInterval, watchNextRunAt: before.watchNextRunAt })
   })
 
-  it('restores the same removed Site with automatic monitoring without erasing its previous monitoring time', async () => {
+  it('restores the same Site for manual checking and preserves its previous monitoring time', async () => {
     const lastRunAt = new Date(now.getTime() - 86_400_000)
     await prisma.project.update({ where: { id: projectId }, data: { watchLastRunAt: lastRunAt, watchPausedAt: now } })
     const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId } })
@@ -120,9 +123,9 @@ run('legacy Project API uses the Site lifecycle with migrated PostgreSQL', () =>
     await removeSite(scope)
     const response = await POST(request('POST', { name: 'Restored fixture', url }))
     expect(response.status).toBe(201)
-    expect(await response.json()).toMatchObject({ id: projectId, watchInterval: 'WEEKLY', watchNextRunAt: expect.any(String) })
+    expect(await response.json()).toMatchObject({ id: projectId, watchInterval: null, watchNextRunAt: null })
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ deletedAt: null,
-      watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date), watchLastRunAt: lastRunAt, watchPausedAt: null })
+      watchInterval: null, watchNextRunAt: null, watchLastRunAt: lastRunAt, watchPausedAt: now })
     expect(await prisma.siteOutcome.findFirstOrThrow({ where: { projectId } })).toMatchObject({ id: outcome.id, confirmedAt: outcome.confirmedAt })
     expect(await loadResearchConsent(scope)).toMatchObject({ enabled: false, grantedAt: null })
     const latest = () => prisma.siteLifecycleEvent.findFirstOrThrow({ where: { projectId, name: RESEARCH_CONSENT_EVENT },

@@ -5,8 +5,11 @@ export function sharedBrowser(launch: () => Promise<Browser>) {
   let current: Browser | null = null
   let launching: Promise<Browser> | null = null
   let closing: Promise<void> | null = null
+  let lastUseAt = 0
+  let parked = false
   async function get(): Promise<Browser> {
     if (closing) await closing
+    lastUseAt = Date.now()
     if (current?.isConnected()) return current
     if (!launching) launching = (async () => {
       if (current) await current.close()
@@ -17,7 +20,10 @@ export function sharedBrowser(launch: () => Promise<Browser>) {
     })()
     const pending = launching
     try { return await pending }
-    finally { if (launching === pending) launching = null }
+    finally {
+      parked = false
+      if (launching === pending) launching = null
+    }
   }
   async function close(): Promise<void> {
     if (!closing) closing = (async () => {
@@ -30,5 +36,13 @@ export function sharedBrowser(launch: () => Promise<Browser>) {
     try { await pending }
     finally { if (closing === pending) closing = null }
   }
-  return { get, close, peek: () => current }
+  async function closeIfIdle(idleMs: number) {
+    if (current?.isConnected() && !closing && !launching && current.contexts().length === 0 &&
+        Date.now() - lastUseAt >= idleMs) {
+      parked = true
+      try { await close() }
+      catch (error) { parked = false; throw error }
+    }
+  }
+  return { get, close, closeIfIdle, peek: () => current, isParked: () => parked }
 }

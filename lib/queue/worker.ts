@@ -12,7 +12,7 @@ import { AUDIT_DEADLINE_MS } from '../audit/pipeline-config'
 import { isNonRetryableAuditError } from '../audit/pipeline-errors'
 import { logger } from '../logger'
 import { WORKER_CONCURRENCY } from './estimate'
-import { getAuditBrowser, getBrowserDiagnostics } from '../audit/screenshot'
+import { closeIdleBrowser, getAuditBrowser, getBrowserDiagnostics } from '../audit/screenshot'
 import { runBestEffort } from '../observability/best-effort'
 import { runIntegrityPathJob } from '../integrity/run-path-job'
 import { runIntegrityImprove } from '../integrity/improve'
@@ -24,11 +24,15 @@ import { probeBrowserRendering } from '@/lib/audit/browser/health-probe'
 import { browserCapacity } from '@/lib/audit/progressive/capacity'
 
 const HEARTBEAT_INTERVAL_MS = 20_000
+const BROWSER_IDLE_MS = 2 * 60_000
+const BROWSER_PROBE_INTERVAL_MS = 15 * 60_000
+const BROWSER_PROOF_MAX_AGE_MS = 20 * 60_000
 
-function workerBrowserDiagnostics() {
+function workerBrowserDiagnostics(lastBrowserProof = 0) {
   const browser = getBrowserDiagnostics()
   return {
-    browserOk: browser.connected,
+    browserOk: browser.connected ||
+      browser.parked === true && lastBrowserProof > 0 && Date.now() - lastBrowserProof < BROWSER_PROOF_MAX_AGE_MS,
     ...(browser.connected ? { lastBrowserConnectedAt: new Date().toISOString() } : {}),
     activeBrowserContexts: browser.activeContexts,
     browserResources: browser.resources,
@@ -37,103 +41,120 @@ function workerBrowserDiagnostics() {
 }
 
 export function startWorker() {
+  let lastBrowserProof = 0
+  let activeAuditJobs = 0
+  const browserDiagnostics = () => workerBrowserDiagnostics(lastBrowserProof)
   const worker = createOwnedWorker(
     'audit',
     async (job) => {
-      void runBestEffort(
-        () => touchWorkerHeartbeat({ ...workerBrowserDiagnostics(), queueState: 'active' }),
-        { operation: 'worker_heartbeat', logger, context: { phase: 'active', jobId: String(job.id) } },
-      )
-      if (job.name === 'repo-scan') {
-        const { repoScanId } = job.data as { repoScanId: string }
-        await runRepoScan(repoScanId)
-        return
-      }
-      if (job.name === 'repo-fix-pr') {
-        const { repoFixPrId } = job.data as { repoFixPrId: string }
-        await runFixPr(repoFixPrId)
-        return
-      }
-      if (job.name === 'integrity-probe') {
-        const { pathId, trigger } = job.data as { pathId: string; trigger?: string }
-        try {
-          await runIntegrityPathJob(pathId, trigger ?? 'schedule')
-        } catch (error) {
-          reportOperationalError('integrity-probe', error, { pathId, trigger })
-          throw error
-        }
-        return
-      }
-      if (job.name === 'integrity-improve') {
-        const { pathId } = job.data as { pathId: string }
-        try {
-          await runIntegrityImprove(pathId)
-        } catch (error) {
-          reportOperationalError('integrity-improve', error, { pathId })
-          throw error
-        }
-        return
-      }
-      try {
-        if (job.name === 'ai-review') {
-          const { auditId } = job.data as { auditId: string }
-          // Drain old Redis-only jobs into the shared durable task ledger.
-          await enqueuePendingAiReview(auditId)
-          return
-        }
-        const { auditId } = job.data as { auditId: string }
-        await runAudit(auditId)
-      } catch (err) {
-        throw wrapAuditJobError(err)
-      }
+      activeAuditJobs++
+      try { await processAuditJob(job) }
+      finally { activeAuditJobs-- }
     },
     {
       concurrency: WORKER_CONCURRENCY,
       lockDuration: AUDIT_DEADLINE_MS + 30_000,
-      // Replaying an active Playwright scan deletes and recaptures evidence,
-      // which makes the user-visible audit jump backwards. A stalled run fails
-      // once and the explicit retry path starts a clean, observable attempt.
+      // An explicit retry owns fresh evidence after a stalled run.
       maxStalledCount: 0,
     }
   )
+
+  async function processAuditJob(job: Parameters<Parameters<typeof createOwnedWorker>[1]>[0]) {
+    void runBestEffort(
+      () => touchWorkerHeartbeat({ ...browserDiagnostics(), queueState: 'active' }),
+      { operation: 'worker_heartbeat', logger, context: { phase: 'active', jobId: String(job.id) } },
+    )
+    if (job.name === 'repo-scan') {
+      const { repoScanId } = job.data as { repoScanId: string }
+      await runRepoScan(repoScanId)
+      return
+    }
+    if (job.name === 'repo-fix-pr') {
+      const { repoFixPrId } = job.data as { repoFixPrId: string }
+      await runFixPr(repoFixPrId)
+      return
+    }
+    if (job.name === 'integrity-probe') {
+      const { pathId, trigger } = job.data as { pathId: string; trigger?: string }
+      try {
+        await runIntegrityPathJob(pathId, trigger ?? 'schedule')
+      } catch (error) {
+        reportOperationalError('integrity-probe', error, { pathId, trigger })
+        throw error
+      }
+      return
+    }
+    if (job.name === 'integrity-improve') {
+      const { pathId } = job.data as { pathId: string }
+      try {
+        await runIntegrityImprove(pathId)
+      } catch (error) {
+        reportOperationalError('integrity-improve', error, { pathId })
+        throw error
+      }
+      return
+    }
+    try {
+      if (job.name === 'ai-review') {
+        const { auditId } = job.data as { auditId: string }
+        // Drain old Redis-only jobs into the shared durable task ledger.
+        await enqueuePendingAiReview(auditId)
+        return
+      }
+      const { auditId } = job.data as { auditId: string }
+      await runAudit(auditId)
+    } catch (err) {
+      throw wrapAuditJobError(err)
+    }
+  }
 
   let browserRecoveryRunning = false
   let closing = false
   let probeRunning = false, lastProbeAttempt = 0
   const probeController = new AbortController()
-  function probeBrowser() {
-    if (closing || probeRunning || browserRecoveryRunning || !workerBrowserDiagnostics().browserOk ||
-        browserCapacity.running > 0 || Date.now() - lastProbeAttempt < 60_000) return
+  function probeBrowser(recovered = false) {
+    if (closing || probeRunning || browserRecoveryRunning || !getBrowserDiagnostics().connected ||
+        browserCapacity.running > 0 || Date.now() - lastProbeAttempt < 60_000 ||
+        !recovered && lastBrowserProof > 0 && Date.now() - lastBrowserProof < BROWSER_PROBE_INTERVAL_MS) return
     probeRunning = true; lastProbeAttempt = Date.now()
     void getAuditBrowser().then(browser => probeBrowserRendering(browser, probeController.signal))
-      .then(recordedAt => { if (!closing) return touchWorkerHeartbeat({ ...workerBrowserDiagnostics(), lastSuccessfulBrowserProbeAt: recordedAt }) })
+      .then(recordedAt => {
+        lastBrowserProof = Date.parse(recordedAt)
+        if (!closing) return touchWorkerHeartbeat({ ...browserDiagnostics(), lastSuccessfulBrowserProbeAt: recordedAt })
+      })
       .catch(error => { if (!closing) logger.warn('Browser render probe failed', { message: error instanceof Error ? error.message : 'Probe failed' }) })
       .finally(() => { probeRunning = false })
   }
   function recoverBrowser() {
-    if (closing || workerBrowserDiagnostics().browserOk || browserRecoveryRunning) return
+    const browser = getBrowserDiagnostics()
+    if (closing || browser.connected || browserRecoveryRunning ||
+        browser.parked && Date.now() - lastBrowserProof < BROWSER_PROBE_INTERVAL_MS) return
     browserRecoveryRunning = true
     // Startup and later recovery use the same nonblocking, single-flight path.
     // The shared browser manager owns physical launch and shutdown cleanup.
     void getAuditBrowser()
-      .then(() => { if (!closing) return touchWorkerHeartbeat(workerBrowserDiagnostics()) })
+      .then(() => { if (!closing) return touchWorkerHeartbeat(browserDiagnostics()) })
       .catch(error => { if (!closing) logger.error('Worker browser recovery failed; independent work remains available', error) })
-      .finally(() => { browserRecoveryRunning = false; probeBrowser() })
+      .finally(() => { browserRecoveryRunning = false; probeBrowser(true) })
   }
   const heartbeatTimer = setInterval(() => {
-    const diagnostics = workerBrowserDiagnostics()
+    const diagnostics = browserDiagnostics()
     void runBestEffort(
       () => touchWorkerHeartbeat({ ...diagnostics, queueState: 'idle' }),
       { operation: 'worker_heartbeat', logger, context: { phase: 'idle' } },
     )
     recoverBrowser()
     probeBrowser()
+    if (!closing && !probeRunning && !browserRecoveryRunning && lastBrowserProof > 0 &&
+        activeAuditJobs === 0 && !tasks.activeCount() && browserCapacity.running === 0) {
+      void closeIdleBrowser(BROWSER_IDLE_MS).catch(error => logger.warn('Idle browser shutdown failed', { error }))
+    }
   }, HEARTBEAT_INTERVAL_MS)
   heartbeatTimer.unref?.()
 
   worker.on('completed', (job) => {
     void runBestEffort(
-      () => touchWorkerHeartbeat({ ...workerBrowserDiagnostics(), queueState: 'idle' }),
+      () => touchWorkerHeartbeat({ ...browserDiagnostics(), queueState: 'idle' }),
       { operation: 'worker_heartbeat', logger, context: { phase: 'completed', jobId: String(job.id) } },
     )
     logger.info(`Audit job ${job.id} completed`, {
@@ -145,7 +166,7 @@ export function startWorker() {
 
   worker.on('failed', async (job, err) => {
     void runBestEffort(
-      () => touchWorkerHeartbeat({ ...workerBrowserDiagnostics(), queueState: 'idle' }),
+      () => touchWorkerHeartbeat({ ...browserDiagnostics(), queueState: 'idle' }),
       { operation: 'worker_heartbeat', logger, context: { phase: 'failed', jobId: String(job?.id ?? '') } },
     )
     logger.error(`Audit job ${job?.id} failed`, err)
@@ -220,7 +241,7 @@ export function startWorker() {
     emit: (sample: Record<string, string | number | null>) => logger.info('Runtime memory sample', sample),
   })
   void runBestEffort(
-    () => touchWorkerHeartbeat({ ...workerBrowserDiagnostics(), queueState: 'idle' }),
+    () => touchWorkerHeartbeat({ ...browserDiagnostics(), queueState: 'idle' }),
     { operation: 'worker_heartbeat', logger, context: { phase: 'startup' } },
   )
   recoverBrowser()

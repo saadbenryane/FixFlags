@@ -89,7 +89,7 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
         },
       })
 
-      const projects = new Map<string, { id: string; canonicalHost: string; auditIds: string[]; restored: boolean; importedContext: boolean }>()
+      const projects = new Map<string, { id: string; canonicalHost: string; auditIds: string[]; importedContext: boolean }>()
       for (const audit of claimable) {
         const canonicalHost = canonicalProductHost(audit.url)
         if (!canonicalHost) throw new Error(`Cannot attach Product for audit ${audit.id}`)
@@ -107,7 +107,6 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
         if (audit.projectId && project?.userId !== userId) {
           throw new Error('Site is no longer owned by this account')
         }
-        const restored = Boolean(project?.deletedAt)
         if (project?.deletedAt) {
           await assertCanCreateProduct(tx, userId)
           await tx.project.update({ where: { id: project.id }, data: { deletedAt: null } })
@@ -129,7 +128,7 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
         }
         if (!project) throw new Error(`Cannot attach Product for audit ${audit.id}`)
 
-        const claimed = projects.get(project.id) ?? { id: project.id, canonicalHost, auditIds: [], restored, importedContext: false }
+        const claimed = projects.get(project.id) ?? { id: project.id, canonicalHost, auditIds: [], importedContext: false }
         if (audit.userId !== userId || audit.projectId !== project.id) {
           // A fresh attachment may seed context once from the newest usable
           // report. Owner edits and already-attached reports keep their authority.
@@ -154,8 +153,7 @@ export async function claimAnonymousAudits(userId: string): Promise<number> {
         await migrateProvisionalSiteDataToProject(input, tx)
         // Identity, bindings and defaults become visible together. An interrupted
         // migration rolls back the claim rather than publishing an empty Site.
-        if (project.restored) await ensureDefaultMonitoring(tx, project.id, userId, undefined, { restored: true })
-        else await ensureDefaultMonitoring(tx, project.id, userId)
+        await ensureDefaultMonitoring(tx, project.id, userId)
         // Owned results publish durable incident links with the claim. Exact
         // source links remain historical resources after repair and recurrence.
         const unlinked = await tx.flag.findMany({ where: { auditId: { in: project.auditIds },

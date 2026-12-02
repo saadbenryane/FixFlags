@@ -9,6 +9,7 @@ import { closeBrowser, getAuditBrowser, getBrowserDiagnostics } from '../../scre
 import { persistProjectScanAccess } from '../../scan-access-store'
 import { requestSiteRun } from '@/lib/sites/application/run-requests'
 import { requestScheduledSiteRun } from '@/lib/sites/application/scheduled-runs'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
 import { fromStoredWatchInterval } from '../../watch-interval'
 import { recordSiteFlagFix } from '@/lib/sites/application/flag-verification'
 import { searchReceiptSchema } from '../../search/contracts'
@@ -105,9 +106,10 @@ run('public Search with credentialed browser collection', () => {
       .toMatchObject({ verdict: 'unknown', comparable: false })
     expect(await prisma.flag.findUniqueOrThrow({ where: { id: flag!.id } })).toMatchObject({ status: 'FIXED' })
     repaired = false
+    expect(await setProjectWatch({ projectId, userId, interval: 'weekly' })).toMatchObject({ ok: true })
     const site = await prisma.project.findUniqueOrThrow({ where: { id: projectId } })
     const interval = fromStoredWatchInterval(site.watchInterval)
-    if (!interval) throw new Error('The fixture Site must retain automatic monitoring')
+    if (!interval) throw new Error('The fixture Site must retain the selected monitoring schedule')
     // Advance admission freshness only. Native collection and worker leases
     // retain real time; this does not establish natural monitoring cadence.
     const tick = new Date(Date.now() + 8 * 86400_000)

@@ -47,3 +47,24 @@ explicitly produces a repeated default-only plan difference.
 The superseded `railway.toml` and unused `railway.worker.toml` are removed. After a
 migration, verify both deployed revisions, strict readiness, fresh worker health,
 and a zero-change `railway config plan`.
+
+## Production cost plan
+
+1. Use Railway project usage by billing period as the dollar baseline. The
+   cycle ending December 2, 2026 recorded $50.88 for FixFlags. Worker usage was
+   $27.21, including $21.56 in memory. PostgreSQL was $16.08 and web was $6.57.
+2. Admit recurring Website checks and uptime only after activation. Pause
+   inherited daily and weekly schedules without activation evidence or a paid
+   commitment. Keep prior observations available. The pre-change snapshot had
+   six active schedules, 864 uptime observations and five Watch requests over
+   24 hours.
+3. Release Chromium when the worker goes idle. Keep one worker replica for
+   on-demand audits and durable queue recovery. Railway Serverless relies on
+   network inactivity, while this worker maintains Redis connections and
+   publishes heartbeats.
+4. After rollout, verify readiness, active monitoring counts, and idle worker
+   memory. Compare seven days of per-service CPU, memory and egress with the
+   preceding seven days at comparable audit volume. Track Watch requests and
+   uptime probes alongside spend. Investigate PostgreSQL memory and retained
+   data next if it remains the largest share of cost. Establish an alert
+   threshold from the resulting baseline before changing workspace-wide limits.

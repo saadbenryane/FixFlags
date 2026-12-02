@@ -333,7 +333,6 @@ export async function createAndEnqueueAudit(
       let monitoringSite: { id: string; url: string } | undefined
       let productIntelligence: ProductIntelligence | null = null
       let journeyFocus: SiteJourneyFocus | null = null
-      const initialWatch = executionSpec.scope === 'SITE' && executionSpec.environment === 'production' ? { startingCheckUrl: url } : {}
       const cleanup = Boolean(options.operator && executionSpec.scope === 'ACCOUNT_CHECKS' && executionSpec.accountChecks?.mode === 'cleanup')
       const policy = await loadEffectiveEntitlements(userId,tx)
       if(!policy || !policy.available && !cleanup) throw new ParentAuditError('This account cannot start new work.',403)
@@ -362,11 +361,11 @@ export async function createAndEnqueueAudit(
         projectId = ownedProject.id
         productIntelligence = parseProductIntelligence(ownedProject.productIntelligence)
         journeyFocus = ownedProject.journeyFocus
-        if (!cleanup && await ensureDefaultMonitoring(tx, projectId, userId, undefined, initialWatch) &&
+        if (!cleanup && await ensureDefaultMonitoring(tx, projectId, userId) &&
           executionSpec.scope === 'SITE' && executionSpec.environment === 'production') monitoringSite = ownedProject
       } else if (!cleanup) {
         try {
-          const ownedProject = await ensureProductProject(userId, url, tx, initialWatch)
+          const ownedProject = await ensureProductProject(userId, url, tx)
           if (options.parentId && projectId && projectId !== ownedProject.id) {
             throw new ParentAuditError('Choose a page on the same Site as the original check.', 400)
           }

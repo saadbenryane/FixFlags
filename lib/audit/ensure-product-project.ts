@@ -24,7 +24,6 @@ export async function ensureProductProject(
   userId: string,
   auditUrl: string,
   transaction?: Prisma.TransactionClient,
-  options: { startingCheckUrl?: string } = {},
 ): Promise<{ id: string; productIntelligence: ProductIntelligence | null; journeyFocus: SiteJourneyFocus | null }> {
   const canonicalHost = canonicalProductHost(auditUrl)
   if (!canonicalHost) throw new Error('A valid Product hostname is required')
@@ -37,7 +36,7 @@ export async function ensureProductProject(
     })
     if (existing) {
       if (!existing.deletedAt) {
-        await ensureDefaultMonitoring(tx, existing.id, userId, undefined, options)
+        await ensureDefaultMonitoring(tx, existing.id, userId)
         return existing
       }
       await assertCanCreateProduct(tx, userId)
@@ -46,7 +45,7 @@ export async function ensureProductProject(
         data: { deletedAt: null },
         select: projectContextSelect,
       })
-      await ensureDefaultMonitoring(tx, project.id, userId, undefined, { restored: true })
+      await ensureDefaultMonitoring(tx, project.id, userId)
       return project
     }
 
@@ -63,7 +62,7 @@ export async function ensureProductProject(
       update: { deletedAt: null },
       select: projectContextSelect,
     })
-    await ensureDefaultMonitoring(tx, project.id, userId, undefined, options)
+    await ensureDefaultMonitoring(tx, project.id, userId)
     return project
   }
   const project = transaction

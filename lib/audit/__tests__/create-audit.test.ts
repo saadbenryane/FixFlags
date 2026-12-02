@@ -502,7 +502,7 @@ describe('createAndEnqueueAudit', () => {
       parentId: null,
       siteId: 'project-1',
     })
-    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startingCheckUrl: AUDIT_URL })
+    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock)
     expect(prismaMock.audit.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: 'user-1',
@@ -733,7 +733,7 @@ describe('createAndEnqueueAudit', () => {
     url: AUDIT_URL,
     userId: 'user-1' })
 
-    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock, { startingCheckUrl: AUDIT_URL })
+    expect(ensureProductProject).toHaveBeenCalledWith('user-1', AUDIT_URL, prismaMock)
     expect(prismaMock.audit.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId: 'user-1',

@@ -10,7 +10,7 @@ const tierLine = paidTiers
 /** Supporting pages, Terms and Help read the pricing owner's public beta policy from here. */
 export const PUBLIC_OFFER = {
   free: OPEN_BETA_ACCESS
-    ? 'Free during open beta: all supported features on one website, with no monthly check quota and any supported monitoring schedule.'
+    ? 'During open beta, check one website with no monthly check quota and turn on weekly monitoring when you need it.'
     : `${free.name}: ${websitesLabel(free.websites)}.`,
   model: 'Paid plans are priced per account. Each plan includes a number of websites, and each additional website has its own monthly fee.',
   paid: `Planned pricing: ${tierLine}. ${extraWebsites.name} are ${extraWebsites.price} ${extraWebsites.unit}. ${extraChecks.name} are ${extraChecks.price} ${extraChecks.unit}.`,

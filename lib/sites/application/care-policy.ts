@@ -1,7 +1,6 @@
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 import type { Plan, SubscriptionStatus } from '@prisma/client'
 import { PLAN_DEFINITIONS, projectLimitForPlan } from '@/lib/billing/plans'
-import { hasOpenBetaAccess } from '@/lib/billing/beta-policy'
 
 type CareUser = {
   role: string
@@ -26,9 +25,8 @@ function siteCapForPlan(plan: Plan): number | null {
 }
 
 /**
- * Product-level care policy. Beta grants every supported schedule without
- * changing stored subscriptions. The Site cap remains plan-backed so existing
- * subscribers retain their purchased capacity and Free keeps one website.
+ * Product-level care policy for the session summary. Site commands additionally
+ * resolve active grants and operator access from the account record.
  */
 export function siteCarePolicy(user: CareUser): SiteCarePolicy {
   if (user.role === 'admin') {
@@ -38,7 +36,7 @@ export function siteCarePolicy(user: CareUser): SiteCarePolicy {
   const effectivePlan: Plan = revoked ? 'FREE' : user.plan
   return {
     maxSites: siteCapForPlan(effectivePlan),
-    watchIntervals: hasOpenBetaAccess(user) || effectivePlan !== 'FREE' ? ['weekly', 'daily', 'hourly', 'custom'] : ['weekly'],
+    watchIntervals: ['ACTIVE', 'TRIALING'].includes(user.subscriptionStatus) && effectivePlan !== 'FREE' ? ['weekly', 'daily', 'hourly', 'custom'] : ['weekly'],
     targetedVerify: true,
   }
 }
