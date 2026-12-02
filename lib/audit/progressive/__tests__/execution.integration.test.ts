@@ -528,7 +528,7 @@ run('migrated progressive execution', () => {
       res.statusCode = publicLinksMode === 'healthy' ? 200 : publicLinksMode === 'blocked' ? 429 : 404
       res.setHeader('content-type', 'text/html')
       res.end('<!doctype html><html><head><title>Useful destination</title>' +
-        (publicLinksMode === 'healthy' ? '<script>/*' + 'x'.repeat(21_000) + '*/</script>' : '') +
+        (publicLinksMode === 'healthy' ? '<script>/*' + 'x'.repeat(300_000) + '*/</script>' : '') +
         '</head><body><h1>Useful destination</h1></body></html>')
     } else if (req.url === '/discovery-cohort') {
       res.setHeader('content-type', 'text/html')
@@ -565,7 +565,7 @@ run('migrated progressive execution', () => {
       }
       if (publicLinksMode === 'body-limited') {
         res.setHeader('content-type', 'text/html')
-        res.end('<!doctype html><html><head><title>Useful details</title><script>/*' + 'x'.repeat(65_000) +
+        res.end('<!doctype html><html><head><title>Useful details</title><script>/*' + 'x'.repeat(550_000) +
           '*/</script></head><body><h1>Page not found</h1></body></html>'); return
       }
       res.statusCode = ['healthy', 'soft-missing', 'auth-peer'].includes(publicLinksMode) ? 200 : publicLinksMode === 'blocked' ? 429 : 404
@@ -575,7 +575,7 @@ run('migrated progressive execution', () => {
       res.end('<!doctype html><html><head>' + title + '</head><body>' +
         '<script type="application/json">{"fallback":"<h1>Page not found</h1>","status":404}</script>' +
         '<template><h1>Page not found</h1></template><noscript><h1>Page not found</h1></noscript><svg><title>Access denied</title></svg>' +
-        (publicLinksMode === 'healthy' ? '<script>/*' + 'x'.repeat(21_000) + '*/</script>' : '') +
+        (publicLinksMode === 'healthy' ? '<script>/*' + 'x'.repeat(150_000) + '*/</script>' : '') +
         '<h1>' + (publicLinksMode === 'soft-missing' ? 'Page not found' : 'Useful details') + '</h1></body></html>')
     } else if (req.url === '/login?public-links' || req.url === '/login?destinations') {
       res.setHeader('content-type', 'text/html')

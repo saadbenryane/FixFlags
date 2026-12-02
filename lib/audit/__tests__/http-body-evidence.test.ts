@@ -46,11 +46,13 @@ const server = createServer((request, response) => {
     response.statusCode = mode === 'missing' ? 404 : 200
     if (mode === 'binary') {
       response.setHeader('content-type', 'application/octet-stream')
-      response.end(Buffer.alloc(21_000)); return
+      response.end(Buffer.alloc(270_000)); return
     }
     const early = mode === 'visible-error' ? '<h1>Page not found</h1>' : ''
-    const title = mode === 'restored' ? 'Useful details' : 'Page not found'
-    response.end(prefix + early + '<script>/*' + 'x'.repeat(21_000) + '*/</script><h1>' + title + '</h1></body></html>'); return
+    const routine = mode === 'readable' || mode === 'late-challenge'
+    const title = mode === 'late-challenge' ? 'Checking your browser'
+      : mode === 'restored' || mode === 'readable' ? 'Useful details' : 'Page not found'
+    response.end(prefix + early + '<script>/*' + 'x'.repeat(routine ? 150_000 : 300_000) + '*/</script><h1>' + title + '</h1></body></html>'); return
   }
   if (request.url === '/navigation') { navigationRequests++; response.end(navigationHtml); return }
   if (request.url === '/reset') {
@@ -116,6 +118,12 @@ describe('native HTTP body interruption evidence', () => {
   it.each([url + 'body', url + 'login'])('never certifies an interrupted successful destination at %s', async target => {
     expect(await openCheckDestination(target)).toMatchObject({ outcome: 'unknown', status: 200, shouldFlagDead: false })
   })
+  it.each([['readable', 'reachable'], ['late-challenge', 'blocked']] as const)(
+    'reads past inline scripts in one bounded request before grading the public response: %s', async (mode, outcome) => {
+      const before = responseRequests
+      expect(await openCheckDestination(url + 'bounded-' + mode)).toMatchObject({ outcome, status: 200, shouldFlagDead: false })
+      expect(responseRequests - before).toBe(1)
+    })
   it.each([
     ['unread-page', 200, 'unknown', false],
     ['visible-error', 200, 'render_error', true],

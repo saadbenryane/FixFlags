@@ -1,7 +1,7 @@
 import { AuditUrlError, safeFetchDocument } from './url'
 import { publicResponseRestriction } from './browser/page-capture'
 import { publicLinkContext, displayDestination, PUBLIC_LINK_VERIFICATION_RULE } from './checks/destination-evidence'
-import { parseActiveHtmlDocument } from './html-document'
+import { load } from 'cheerio'
 import type { EvidenceTarget } from './evidence-targets'
 import { PublicRedirectError } from './redirect-evidence'
 import { hasMissingPageContent } from './soft-404'
@@ -56,8 +56,10 @@ export type OpenCheckFetch = (
 
 export const DEFAULT_OPEN_CHECK_CEILING = 80
 export const OPEN_CHECK_TIMEOUT_MS = 8_000
-const OPEN_CHECK_BODY_LIMIT = 20_000
-const REPAIR_BODY_LIMIT = 64_000
+// Bound decoded HTML per destination as well as the admitted request count.
+// The original repair target can use a wider read without widening its scope.
+const OPEN_CHECK_BODY_LIMIT = 256_000
+const REPAIR_BODY_LIMIT = 512_000
 
 function inspectsHtml(contentType: string | null | undefined) {
   return !contentType || /html/i.test(contentType)
@@ -72,15 +74,22 @@ function abortableTimeout(ms: number): { signal: AbortSignal; cancel: () => void
   }
 }
 
+function readDestinationContent(html: string) {
+  const $ = load(html)
+  // Both decisions use the same active document. Hydration payloads, inactive
+  // fragments and SVG labels cannot supply an error or access-wall message.
+  $('script, style, template, noscript, svg').remove()
+  const text = (value: string) => value.replace(/\s+/g, ' ').trim()
+  const labels = (selector: string) => $(selector).toArray().map(element => text($(element).text()))
+  return { titles: labels('head > title'), headings: labels('body h1'), text: text($('body').text()).slice(0, 2_000) }
+}
+
+function hasMissingDestinationContent(content: ReturnType<typeof readDestinationContent>) {
+  return hasMissingPageContent([...content.titles, ...content.headings], content.text)
+}
+
 export function detectSoft404(html: string, status: number | null): boolean {
-  if (status !== 200) return false
-  const { document: $ } = parseActiveHtmlDocument(html)
-  // Error templates, executable strings and SVG accessible names do not
-  // establish the page's content. Decode text through the shared HTML parser.
-  $('script, style, svg title').remove()
-  const headings = $('head > title, h1').toArray().map(element => $(element).text().replace(/\s+/g, ' ').trim())
-  const text = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 2_000)
-  return hasMissingPageContent(headings, text)
+  return status === 200 && hasMissingDestinationContent(readDestinationContent(html))
 }
 
 export function classifyPublicGet(input: {
@@ -96,15 +105,17 @@ export function classifyPublicGet(input: {
 }): { outcome: OpenCheckOutcome; shouldFlagDead: boolean; evidence: string } {
   const { status, finalUrl, requestedUrl, wwwAuthenticate, html } = input
 
-  const restriction = publicResponseRestriction({ body: html ?? '', status, headers: { 'cf-mitigated': input.cfMitigated ?? '' } })
+  const cues = html ? readDestinationContent(html) : { titles: [], headings: [], text: '' }
+  const restriction = publicResponseRestriction({ cues, status, headers: { 'cf-mitigated': input.cfMitigated ?? '' } })
   if (restriction === 'intermediary_authentication_required')
     return { outcome: 'blocked', shouldFlagDead: false, evidence: `HTTP ${status} required proxy or network authentication. The public response remains unknown.` }
   if (restriction === 'bot_challenge')
     return { outcome: 'blocked', shouldFlagDead: false, evidence: 'The destination presented an access challenge; its normal response remains unknown.' }
 
   const authDestination = hasAuthenticationPath(finalUrl)
+  const missingPage = status === 200 && hasMissingDestinationContent(cues)
   if (status === 401 || wwwAuthenticate || authDestination || hasAuthenticationPath(requestedUrl)) {
-    if (status === 401 || status === 403 || (isSuccessfulPublicGetStatus(status) && !input.bodyUnavailable && authDestination && !(html && detectSoft404(html, status)))) {
+    if (status === 401 || status === 403 || (isSuccessfulPublicGetStatus(status) && !input.bodyUnavailable && authDestination && !missingPage)) {
       return {
         outcome: 'auth_required',
         shouldFlagDead: false,
@@ -146,7 +157,7 @@ export function classifyPublicGet(input: {
   }
 
   if (isSuccessfulPublicGetStatus(status)) {
-    if (!input.httpErrorsOnly && html && detectSoft404(html, status)) {
+    if (!input.httpErrorsOnly && missingPage) {
       return {
         outcome: 'render_error',
         shouldFlagDead: true,
