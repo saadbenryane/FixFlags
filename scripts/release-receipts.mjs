@@ -247,6 +247,8 @@ export function releaseStageCommands(stage) {
         'lib/audit/capture/__tests__/diagnostic-browser.integration.test.ts']],
       ['uptime-persistence', 'node', ['scripts/verify-progressive-execution.mjs', '--uptime', '--only',
         'lib/uptime/service.integration.test.ts', 'lib/uptime/alerts.integration.test.ts']],
+      ['run-data-retention', 'node', ['scripts/verify-progressive-execution.mjs', '--only',
+        'lib/audit/__tests__/run-data-retention.integration.test.ts']],
       ['container-build', 'node', ['scripts/build-release-container.mjs']],
       ['container-ready', 'node', ['scripts/container-smoke.mjs']],
     ]

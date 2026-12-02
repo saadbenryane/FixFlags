@@ -38,6 +38,7 @@ describe('release deployment attestation', () => {
       { ...foundation, commands: foundation.commands.filter(command => command.label !== 'progressive-execution') },
       { ...foundation, commands: foundation.commands.filter(command => command.label !== 'website-persistence') },
       { ...foundation, commands: foundation.commands.filter(command => command.label !== 'uptime-persistence') },
+      { ...foundation, commands: foundation.commands.filter(command => command.label !== 'run-data-retention') },
       { ...foundation, commands: foundation.commands.map(command => ({ ...command, exitCode: 1 })) }])
       assert.throws(() => attestLocalFoundation(invalid, SHA))
     const evidence = buildDeploymentAttestation({ gitSha: SHA, repository: 'saadbenryane/FixFlags', localFoundation: foundation,

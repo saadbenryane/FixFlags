@@ -4,7 +4,8 @@
  * Usage: DATABASE_URL=... npx tsx scripts/run-data-retention.ts
  */
 import { prisma } from '@/lib/db'
-import { runDataRetention, storagePressure } from '@/lib/audit/run-data-retention'
+import { runDataRetention } from '@/lib/audit/run-data-retention'
+import { storagePressure } from '@/lib/health/storage-pressure'
 
 async function main() {
   const startedAt = Date.now()

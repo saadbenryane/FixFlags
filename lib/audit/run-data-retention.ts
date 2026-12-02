@@ -7,11 +7,12 @@ import { prisma } from '@/lib/db'
  *
  * 1. Pipeline events older than 30 days are deleted, except `protected_*`
  *    events, which fence form submissions and their cleanup, and each audit's
- *    latest `projection_changed`.
+ *    latest `projection_changed`. Keep events that carry their own observations.
  * 2. High-volume progress events (`task_observation_committed`,
- *    `projection_changed`) older than 7 days are deleted. Nothing reads the
- *    first after a run settles. The latest `projection_changed` of each audit
- *    is kept for the results gate and progress cursors.
+ *    `projection_changed`) older than 7 days are deleted when they contain
+ *    only progress. The latest projection is kept for the results gate and
+ *    progress cursors. A newer task result can supersede the event's original
+ *    observations, so retaining the task alone does not preserve that evidence.
  * 3. Rendered desktop markup retained on completed browser tasks of audits
  *    settled more than 7 days ago is cleared and marked compacted. Only the
  *    running audit's Search task reads that markup.
@@ -94,15 +95,22 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
   const vacuumed: string[] = []
   for (const audit of audits) {
     if (signal?.aborted) { complete = false; break }
+    // Both expiry windows keep inline observations and the latest progress cursor.
+    const deletableEvent = Prisma.sql`NOT (
+      e.event = 'task_observation_committed' AND (e.detail ? 'observations') IS TRUE
+    ) AND NOT (
+      e.event = 'projection_changed' AND e.sequence = (
+        SELECT max(l.sequence) FROM audit_pipeline_events l
+        WHERE l."auditId" = ${audit.id} AND l.event = 'projection_changed'
+      )
+    )`
     if (audit.createdBeforeEvents) {
       const result = await inBatches(() => database.$executeRaw`
         DELETE FROM audit_pipeline_events WHERE id IN (
           SELECT e.id FROM audit_pipeline_events e JOIN audits a ON a.id = e."auditId"
           WHERE e."auditId" = ${audit.id} AND a.status IN ('COMPLETED', 'FAILED')
             AND e."occurredAt" < ${eventCutoff} AND e.event NOT LIKE 'protected\\_%'
-            AND NOT (e.event = 'projection_changed' AND e.sequence = (
-              SELECT max(l.sequence) FROM audit_pipeline_events l
-              WHERE l."auditId" = ${audit.id} AND l.event = 'projection_changed'))
+            AND ${deletableEvent}
           LIMIT ${batchSize})`, batchSize, maxBatches, signal)
       expired += result.total; complete &&= result.complete
     }
@@ -111,9 +119,7 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
         SELECT e.id FROM audit_pipeline_events e JOIN audits a ON a.id = e."auditId"
         WHERE e."auditId" = ${audit.id} AND a.status IN ('COMPLETED', 'FAILED')
           AND e."occurredAt" < ${progressCutoff} AND e.event IN (${Prisma.join([...PROGRESS_EVENTS])})
-          AND NOT (e.event = 'projection_changed' AND e.sequence = (
-            SELECT max(l.sequence) FROM audit_pipeline_events l
-            WHERE l."auditId" = ${audit.id} AND l.event = 'projection_changed'))
+          AND ${deletableEvent}
         LIMIT ${batchSize})`, batchSize, maxBatches, signal)
     progress += recent.total; complete &&= recent.complete
     if (audit.settledBefore) {

@@ -58,8 +58,10 @@ describe('run data retention', () => {
     }
     expect(expired.sql).toContain("e.event NOT LIKE 'protected\\_%'")
     expect(expired.sql).toContain('max(l.sequence)')
+    expect(expired.sql).toContain("(e.detail ? 'observations') IS TRUE")
     expect(expired.values).toContainEqual(new Date('2026-10-30T12:00:00Z'))
     expect(progress.sql).toContain('max(l.sequence)')
+    expect(progress.sql).toContain("(e.detail ? 'observations') IS TRUE")
     expect(progress.values).toEqual(expect.arrayContaining([new Date('2026-11-22T12:00:00Z'), 'task_observation_committed', 'projection_changed']))
     expect(markup.sql).toContain(`t."workKind" = 'browser' AND t."workState" = 'COMPLETED'`)
     expect(markup.sql).toContain('desktopHtmlCompacted')
