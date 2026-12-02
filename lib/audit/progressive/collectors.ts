@@ -31,7 +31,8 @@ import { corridorEvidenceSource } from '../checks/corridor-contract'
 import { usesPublicPreview } from '../checks/preview-contract'
 import { capturedHeadMetadata } from '../checks/head-metadata'
 import { browserCollectionRequirements, httpCollectionRequirements } from './collection-requirements'
-import { PAGE_COLLECTION_UNAVAILABLE } from '@/lib/marketing/copy/page-evidence'
+import { PAGE_COLLECTION_UNAVAILABLE, PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
+import { PAGESPEED_PUBLIC_SIGN_IN_REDIRECT, publicLabRedirectsToSignIn } from '../performance-measurement'
 import { dedupeConsoleErrors } from '../console-evidence'
 import { hasRecordedDesktopCollection } from './browser-evidence'
 import { observedSiteName, SITE_NAME_OBSERVATION } from '../checks/site-name-observation'
@@ -305,6 +306,15 @@ export const collectionHandlers: TaskHandler[] = [
     },
     async evaluate(context) {
       const device = context.input.device ?? 'desktop'
+      const http = [...context.dependencies.values()].find(task => task.workKind === 'http' && task.workState === 'COMPLETED')
+      if (http?.workResult) {
+        const { document } = httpArtifactSchema.parse(readArtifact(http.workResult, 'http').data)
+        if (publicLabRedirectsToSignIn(context.input.pageUrl, document)) {
+          const artifact = serializeArtifact('pagespeed', speedArtifactSchema.parse({ desktop: null, mobile: null,
+            [`${device}Error`]: PUBLIC_LAB_SIGN_IN_LIMITATION }))
+          throw new TaskFailure(PAGESPEED_PUBLIC_SIGN_IN_REDIRECT, false, undefined, false, { ...artifact, collectedAt: document.collectedAt })
+        }
+      }
       const { diagnostics, ...result } = await fetchPageSpeedData(context.input.pageUrl, context.signal,
         { fresh: true, strategies: [device], singleAttempt: true })
       // The worker owns the task deadline and its cancellation reason.

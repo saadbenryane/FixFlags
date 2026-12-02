@@ -44,10 +44,15 @@ export function pageTaskPlan(input: TaskInput, spec: ExecutionSpec): TaskPlan[] 
   const modules = new Set(admittedChecks.map(moduleForCheck))
   const browserModules = new Set(Object.entries(browserChecks).map(moduleForCheck).filter((module): module is string => module !== undefined))
   const mobile = independentProfiles && (motionRequested(spec) || [...browserModules].some(module => browserDevicesForCheck(module, browserChecks).includes('mobile')))
+  // Linked public pages already have an HTTP observation. Entry, protected and
+  // field-dependent measurements retain independent provider collection.
+  const linkedPublicPage = spec.scope === 'SITE' && !input.primary && (!spec.scanAccess || spec.scanAccess.kind === 'public')
+  const labPrerequisites = linkedPublicPage ? [prefix + ':http'] : []
+  const mobileHasFieldCheck = admittedChecks.some(([id]) => isFieldInpCheck(id))
   const plans = [make('http'), { ...make('browser'), input: { ...input, ...(independentProfiles ? { device: 'desktop' as const } : {}) } },
     ...(mobile ? [{ ...make('browser', [], 'browser-mobile'), input: { ...input, device: 'mobile' as const } }] : []), make('captures'),
-    { ...make('pagespeed', [], 'pagespeed-desktop'), input: { ...input, device: 'desktop' as const } },
-    { ...make('pagespeed', [], 'pagespeed-mobile'), input: { ...input, device: 'mobile' as const } }]
+    { ...make('pagespeed', labPrerequisites, 'pagespeed-desktop'), input: { ...input, device: 'desktop' as const } },
+    { ...make('pagespeed', mobileHasFieldCheck ? [] : labPrerequisites, 'pagespeed-mobile'), input: { ...input, device: 'mobile' as const } }]
   if (motionRequested(spec)) plans.push(make('motion', [prefix + (independentProfiles ? ':browser-mobile' : ':browser')]))
   if (modules.has('overlays')) plans.push({ ...make('overlays'), input: { ...input, device: 'desktop' } },
     { ...make('overlays', [], 'overlays-mobile'), input: { ...input, device: 'mobile' } })

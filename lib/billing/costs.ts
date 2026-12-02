@@ -4,6 +4,7 @@ import { INITIAL_ANALYSIS_PROVIDER_PHASES, sumProviderPhases } from '@/lib/audit
 import { prisma } from '@/lib/db'
 import { type LlmUsage } from '@/lib/audit/provider-usage-contract'
 import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
+import { PAGESPEED_PUBLIC_SIGN_IN_REDIRECT } from '@/lib/audit/performance-measurement'
 import { estimateLlmCostUsd, estimateLlmMeasurementCostUsd } from './provider-pricing'
 export { estimateLlmCostUsd, estimateLlmMeasurementCostUsd } from './provider-pricing'
 
@@ -124,14 +125,19 @@ async function readBrowserCapacity(tx: Prisma.TransactionClient, auditId: string
   return { browserCapacityMs: measured ? usage.observedMs : null, browserCapacityComplete: Boolean(measured && usage.complete) }
 }
 
-/** A valid result proves its last request. A failed request needs its own
- * observation. A claimed task alone cannot prove that transport started. */
+/** A valid provider result proves its last request. A locally withheld
+ * request and a failed provider attempt each need independent evidence. */
 async function readPageSpeedAttempts(tx: Prisma.TransactionClient, auditId: string) {
   const [usage] = await tx.$queryRaw<Array<{ calls: number; complete: boolean }>>`
     WITH tasks AS MATERIALIZED (
       SELECT id, "workAttempts" AS attempts, "workState" AS state,
         COALESCE("workInput"->>'device', 'desktop') AS device,
-        "workResult" AS result
+        "workResult" AS result,
+        "workState" = 'BLOCKED' AND "workAttempts" > 0 AND "workErrorCode" = ${PAGESPEED_PUBLIC_SIGN_IN_REDIRECT}
+          AND "workResult"->>'kind' = 'pagespeed' AND "workResult"->'version' = '1'::jsonb
+          AND "workResult"->'data'->'desktop' = 'null'::jsonb AND "workResult"->'data'->'mobile' = 'null'::jsonb
+          AND jsonb_typeof("workResult"->'data'->(COALESCE("workInput"->>'device', 'desktop') || 'Error')) = 'string'
+          AS withheld_locally
       FROM audit_execution_tasks
       WHERE "auditId" = ${auditId} AND "workKind" = 'pagespeed'
     ), observed AS (
@@ -146,11 +152,12 @@ async function readPageSpeedAttempts(tx: Prisma.TransactionClient, auditId: stri
           OR e.detail#>>'{failure,code}' IN ('PROVIDER_QUOTA', 'PROVIDER_REFUSED', 'PROVIDER_RESPONSE_INVALID',
             'MEASUREMENT_INCOMPLETE', 'MEASUREMENT_AUTHENTICATION_REDIRECT'))
     ), counted AS (
-      SELECT t.id, t.attempts, t.state, count(o.attempt) AS calls
-      FROM tasks t LEFT JOIN observed o ON o.task_id = t.id GROUP BY t.id, t.attempts, t.state
+      SELECT t.id, t.attempts, t.state, count(o.attempt) AS calls,
+        CASE WHEN t.withheld_locally AND count(o.attempt) FILTER (WHERE o.attempt = t.attempts) = 0 THEN 1 ELSE 0 END AS withheld
+      FROM tasks t LEFT JOIN observed o ON o.task_id = t.id GROUP BY t.id, t.attempts, t.state, t.withheld_locally
     )
     SELECT COALESCE(SUM(calls), 0)::int AS calls,
-      count(*) FILTER (WHERE calls = attempts AND state IN ('COMPLETED', 'BLOCKED', 'EXHAUSTED')) = count(*) AS complete
+      count(*) FILTER (WHERE calls + withheld = attempts AND state IN ('COMPLETED', 'BLOCKED', 'EXHAUSTED')) = count(*) AS complete
     FROM counted
   `
   return usage

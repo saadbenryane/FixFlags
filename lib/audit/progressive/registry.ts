@@ -11,7 +11,7 @@ export const taskAuditSelect = {
   productContract: true, journeyPriority: true, reviewDepth: true, scanAccessEncrypted: true,
 } satisfies Prisma.AuditSelect
 export type TaskAudit = Prisma.AuditGetPayload<{ select: typeof taskAuditSelect }>
-export type TaskDependency = Pick<AuditExecutionTask, 'id' | 'auditId' | 'targetKey' | 'workKind' | 'workState' | 'workInput' | 'workResult'>
+export type TaskDependency = Pick<AuditExecutionTask, 'id' | 'auditId' | 'targetKey' | 'workKind' | 'workState' | 'workInput' | 'workResult' | 'workErrorCode'>
 
 export type TaskContext = {
   audit: TaskAudit; task: AuditExecutionTask; input: TaskInput; deadline: number;

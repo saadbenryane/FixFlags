@@ -9,6 +9,7 @@ import { pageMetadataSchema } from '../snapshots'
 import { parseMetadataFromHtml } from '../../metadata'
 import { PAGESPEED_REQUEST_TIMEOUT_MS, PAGESPEED_TASK_TIMEOUT_MS } from '../../pagespeed'
 import { collectionHandlers } from '../collectors'
+import { publicLabRedirectsToSignIn } from '../../performance-measurement'
 
 const input = { pageUrl: 'https://example.com/', position: 0, primary: true, role: 'primary' }
 describe('durable bounded work contracts', () => {
@@ -44,6 +45,30 @@ describe('durable bounded work contracts', () => {
     expect(priorityForTask('pagespeed', linked, 1)).toBeLessThan(priorityForTask('pagespeed', input, 2))
     expect(priorityForTask('pagespeed', input, 2)).toBeLessThan(priorityForTask('pagespeed', linked, 2))
     expect(priorityForTask('pagespeed', linked, Number.MAX_SAFE_INTEGER)).toBeLessThan(2 ** 21)
+  })
+  it('qualifies linked public lab work without delaying the entry page or an admitted field check', () => {
+    const spec = { version: 1 as const, targetUrl: input.pageUrl, environment: 'production', scope: 'SITE' as const,
+      checks: { 'perf-score-poor': 1, 'mobile-perf-poor': 1 }, outcomes: [], verificationTarget: null }
+    const linked = { ...input, pageUrl: input.pageUrl + 'pricing', position: 1, primary: false, role: 'linked' }
+    const speedDependencies = (plans: ReturnType<typeof pageTaskPlan>) => plans.filter(task => task.kind === 'pagespeed').map(task => task.dependencies)
+    expect(speedDependencies(pageTaskPlan(input, spec))).toEqual([[], []])
+    expect(speedDependencies(pageTaskPlan(linked, spec))).toEqual([['p1:http'], ['p1:http']])
+    expect(speedDependencies(pageTaskPlan(linked, { ...spec, checks: { ...spec.checks, 'inp-poor': 1 } }))).toEqual([['p1:http'], []])
+    expect(speedDependencies(pageTaskPlan(linked, { ...spec, scanAccess: { kind: 'explicit', origin: 'https://example.com' } })))
+      .toEqual([[], []])
+  })
+  it('requires a recorded same-origin sign-in redirect with the exact requested continuation', () => {
+    const pageUrl = input.pageUrl + 'checkout?plan=team'
+    const signIn = input.pageUrl + 'account/login?next=%2Fcheckout%3Fplan%3Dteam'
+    const document = { url: pageUrl, finalUrl: signIn, status: 200, redirects: [signIn] }
+    expect(publicLabRedirectsToSignIn(pageUrl, document)).toBe(true)
+    for (const finalUrl of [signIn + '&next=/checkout', signIn.replace('example.com', 'other.example'),
+      signIn.replace('/login', '/help'), input.pageUrl + 'login', signIn.replace('team', 'other')]) {
+      expect(publicLabRedirectsToSignIn(pageUrl, { ...document, finalUrl })).toBe(false)
+    }
+    expect(publicLabRedirectsToSignIn(pageUrl, { ...document, url: input.pageUrl })).toBe(false)
+    expect(publicLabRedirectsToSignIn(pageUrl, { ...document, redirects: [] })).toBe(false)
+    expect(publicLabRedirectsToSignIn(pageUrl, { ...document, status: null })).toBe(false)
   })
   it('isolates independent services and prioritizes primary work inside each bounded resource', () => {
     expect(queueForTask('pagespeed', input)).toBe('pagespeed')

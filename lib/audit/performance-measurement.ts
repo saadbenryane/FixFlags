@@ -40,6 +40,21 @@ export function pageSpeedReachedSignIn(raw: Record<string, unknown>, requestedUr
   return !signIn(requestedUrl) && [raw.mainDocumentUrl, raw.finalUrl, raw.finalDisplayedUrl].some(signIn)
 }
 
+export const PAGESPEED_PUBLIC_SIGN_IN_REDIRECT = 'PAGESPEED_PUBLIC_SIGN_IN_REDIRECT'
+
+/** A recorded same-origin redirect with an exact return path qualifies a lab-only task's input. */
+export function publicLabRedirectsToSignIn(pageUrl: string, document: {
+  url: string; finalUrl: string; status: number | null; redirects: string[]
+}): boolean {
+  if (document.url !== pageUrl || !document.redirects.length || document.status === null ||
+    document.status < 200 || document.status >= 300 || !pageSpeedReachedSignIn({ finalUrl: document.finalUrl }, pageUrl)) return false
+  const requested = publicPageUrl(pageUrl), final = publicPageUrl(document.finalUrl)
+  if (!requested || final?.origin !== requested.origin) return false
+  const [next, duplicate] = final.searchParams.getAll('next')
+  if (!next || duplicate !== undefined || !URL.canParse(next, requested.origin)) return false
+  return new URL(next, requested.origin).href === requested.href
+}
+
 function reportsAnotherDevice(settings: unknown, strategy: PerformanceMeasurement['strategy']) {
   const config = lighthouseRecord(settings)
   return [config?.formFactor, config?.emulatedFormFactor].some(value =>

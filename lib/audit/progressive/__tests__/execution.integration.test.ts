@@ -128,6 +128,7 @@ import { buildCoverageFacts } from '@/lib/sites/coverage'
 import { probeUptime } from '@/lib/uptime/probe'
 import { KEYBOARD_FOCUS_POLICY, keyboardEvidenceSchema } from '@/lib/audit/browser/keyboard-probe'
 import { checkReceiptSchema } from '@/lib/audit/checks/receipt'
+import { checkArtifactSchema } from '../results'
 import { ENGAGEMENT_VERIFICATION_RULE } from '@/lib/audit/network-engagement-evidence'
 import { browserArtifactSchema } from '../snapshots'
 import type { CaptureMetrics } from '@/lib/audit/capture-metrics'
@@ -136,6 +137,9 @@ import * as screenshotStorage from '@/lib/storage/screenshots'
 import * as integrityStorage from '@/lib/integrity/storage'
 import { uploadScreenshot as uploadToS3 } from '@/lib/storage/r2'
 import { StorageUploadError } from '@/lib/audit/pipeline-errors'
+import { persistAuditRunCost } from '@/lib/billing/costs'
+import { PAGESPEED_PUBLIC_SIGN_IN_REDIRECT } from '@/lib/audit/performance-measurement'
+import { PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
 
 const externalQueues = ['provider', 'pagespeed', 'google'] as const
 async function pauseExternalQueues() { await Promise.all(externalQueues.map(resource => getAuditTaskQueue(resource).pause())) }
@@ -380,6 +384,11 @@ run('migrated progressive execution', () => {
         (journeyMode === 'blank' ? '' : '<h1 hidden>Verify you are human</h1><div style="visibility:hidden"><h1 style="visibility:visible">Start using our useful service</h1></div><p>Review the information you need to create your account.</p>' + form) + '</main></body></html>')
     } else if (req.url === '/journey-submit') {
       journeySubmissions++; res.end('Account created')
+    } else if (req.url === '/performance-member') {
+      res.writeHead(302, { location: origin + '/performance/login?next=%2Fperformance-member' }); res.end()
+    } else if (req.url === '/performance/login?next=%2Fperformance-member') {
+      res.setHeader('content-type', 'text/html')
+      res.end('<!doctype html><html lang="en"><head><title>Member portal</title></head><body><main></main></body></html>')
     } else if (req.url === '/performance-fixture') {
       res.setHeader('content-type', 'text/html')
       res.end('<!doctype html><html lang="en"><head><title>Useful information about our service</title>' +
@@ -881,6 +890,7 @@ run('migrated progressive execution', () => {
           finalUrl: performanceScopeMode === 'redirect' || performanceScopeMode === 'document-redirect' ? origin + '/changed-provider-destination' : requestedResourcePage,
           ...(performanceScopeMode === 'document-redirect' ? { mainDocumentUrl: origin + '/changed-provider-destination', finalDisplayedUrl: requestedResourcePage } : {}),
           ...(performanceScopeMode === 'auth-redirect' ? { mainDocumentUrl: origin + '/login?state=fixture-state', finalDisplayedUrl: requestedResourcePage } : {}),
+          ...(requestedResourcePage === origin + '/performance-member' ? { finalUrl: origin + '/performance/login?next=%2Fperformance-member' } : {}),
           lighthouseVersion: performanceScopeMode === 'engine' ? '14.0.0' : '13.0.0',
           configSettings: { formFactor: mobile ? 'mobile' : 'desktop', throttlingMethod: 'simulate',
             ...(performanceScopeMode === 'device-conflict' ? { emulatedFormFactor: mobile ? 'desktop' : 'mobile' } : {}),
@@ -6881,6 +6891,62 @@ run('migrated progressive execution', () => {
       await prisma.user.delete({ where: { id: fieldOwner } })
     }
   }, 90_000)
+
+  it('withholds a linked lab request on a recorded sign-in redirect and keeps public lab and field evidence', async () => withNativeScenario(async ({ projectId, userId }) => {
+    await getAuditTaskQueue('pagespeed').resume()
+    pageSpeedMode = 'healthy'
+    fieldDataMode = 'healthy'
+    const protectedPage = origin + '/performance-member', publicPage = origin + '/performance-fixture'
+    const spec = { version: 1 as const, engine: 'progressive-v1' as const, scope: 'SITE' as const,
+      targetUrl: origin + '/', environment: 'production', outcomes: [], verificationTarget: null,
+      checks: { 'perf-score-poor': CHECK_REGISTRY['perf-score-poor'].version,
+        'mobile-perf-poor': CHECK_REGISTRY['mobile-perf-poor'].version, 'inp-poor': CHECK_REGISTRY['inp-poor'].version } }
+    const requestStart = requests.length
+    const audit = await prisma.audit.create({ data: { projectId, userId, url: spec.targetUrl, status: 'CHECKING', executionSpec: spec } })
+    try {
+      const graph = [protectedPage, publicPage].flatMap((pageUrl, index) =>
+        pageTaskPlan({ pageUrl, position: index + 1, primary: false, role: 'linked' }, spec)
+          .filter(task => ['http', 'pagespeed'].includes(task.kind) || task.kind === 'check' && ['performance', 'mobile'].includes(task.input.module ?? '')))
+      await persistTaskPlan(audit.id, graph)
+      await dispatchReadyTasks(await reconcileTasks(audit.id))
+      await vi.waitFor(async () => expect(await prisma.auditExecutionTask.count({ where: {
+        auditId: audit.id, workState: { notIn: ['COMPLETED', 'BLOCKED'] },
+      } })).toBe(0), { timeout: 20_000, interval: 50 })
+
+      const provider = requests.slice(requestStart).map(path => new URL(path, origin))
+        .filter(url => url.pathname === '/pagespeed-fixture').map(url => [url.searchParams.get('url'), url.searchParams.get('strategy')])
+      expect(provider).toHaveLength(3)
+      expect(provider).toEqual(expect.arrayContaining([[protectedPage, 'mobile'], [publicPage, 'desktop'], [publicPage, 'mobile']]))
+      const tasks = await prisma.auditExecutionTask.findMany({ where: { auditId: audit.id }, orderBy: { targetKey: 'asc' } })
+      const desktop = tasks.find(task => task.targetKey === 'task:p1:pagespeed-desktop')!
+      const mobile = tasks.find(task => task.targetKey === 'task:p1:pagespeed-mobile')!
+      const http = tasks.find(task => task.targetKey === 'task:p1:http')!
+      expect(desktop).toMatchObject({ workState: 'BLOCKED', workErrorCode: PAGESPEED_PUBLIC_SIGN_IN_REDIRECT, workAttempts: 1,
+        workResult: { data: { desktop: null, mobile: null, desktopError: PUBLIC_LAB_SIGN_IN_LIMITATION } } })
+      expect(mobile).toMatchObject({ workState: 'BLOCKED', workErrorCode: 'MEASUREMENT_AUTHENTICATION_REDIRECT',
+        workResult: { data: { mobile: { score: null, inp: 100 } } } })
+      expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, executionId: desktop.id, event: 'provider_attempt_observed' } })).toBe(0)
+      const httpObservation = readArtifact(http.workResult, 'http').data.document as { body: string; collectedAt: string }
+      expect(httpObservation.body).toContain('Member portal')
+      const recorded = checkArtifactSchema.parse(readArtifact(tasks.find(task => task.targetKey === 'task:p1:performance')!.workResult, 'check').data)
+      expect(recorded).toMatchObject({ flags: [], receipt: { complete: false, passed: false, limitation: PUBLIC_LAB_SIGN_IN_LIMITATION,
+        execution: { source: 'http', collectedAt: httpObservation.collectedAt } } })
+      const field = checkArtifactSchema.parse(readArtifact(tasks.find(task => task.targetKey === 'task:p1:inp-mobile')!.workResult, 'check').data)
+      expect(field.receipt).toMatchObject({ complete: true, assertions: [{ key: 'inp', complete: true, passed: true }] })
+      const publicLab = checkArtifactSchema.parse(readArtifact(tasks.find(task => task.targetKey === 'task:p2:performance')!.workResult, 'check').data)
+      expect(publicLab.receipt).toMatchObject({ complete: true, passed: true, execution: { source: 'pagespeed-desktop' } })
+
+      const metrics = { durationMs: 0, pagespeedCalls: 0, llmInputTokens: 0, llmOutputTokens: 0, llmModel: 'none' }
+      await persistAuditRunCost(audit.id, metrics)
+      expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: audit.id } }))
+        .toMatchObject({ pagespeedCalls: 3, pricingBasis: 'CONFIGURED_ESTIMATE' })
+      // One additional task claim without a provider or local receipt remains unpriced.
+      await prisma.auditExecutionTask.update({ where: { id: desktop.id }, data: { workAttempts: 2 } })
+      await persistAuditRunCost(audit.id, metrics)
+      expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: audit.id } }))
+        .toMatchObject({ pagespeedCalls: 3, pricingBasis: 'UNPRICED' })
+    } finally { pageSpeedMode = null; fieldDataMode = null }
+  }), 55_000)
 
   it('retains independent field evidence through lab retries, terminal refusal and genuine lab repair', async () => withNativeScenario(async ({ projectId, userId }) => {
     await resumeExternalQueues()

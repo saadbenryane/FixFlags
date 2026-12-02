@@ -11,7 +11,7 @@ const complete = { collectMobile: true, collectAccessibility: true, collectPubli
 export function httpCollectionRequirements(consumers: readonly Consumer[]) {
   if (!consumers.length) return { collectMetadata: true }
   for (const consumer of consumers) {
-    if (consumer.workKind === 'finalize' || consumer.workKind === 'cross-page') continue
+    if (['finalize', 'cross-page', 'pagespeed'].includes(consumer.workKind ?? '')) continue
     const input = taskInputSchema.safeParse(consumer.workInput)
     const checkModule = input.success ? input.data.module : undefined
     const definition = checkModule ? PAGE_CHECK_DEFINITIONS[checkModule] : undefined

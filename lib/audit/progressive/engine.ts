@@ -480,14 +480,19 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
     })
       const requiredKeys = ['finalize', 'discovery', 'cross-page', 'bindings'].includes(handler.kind) ? []
         : handler.kind === 'judge' ? task.workDependencies.filter(key => isBrowserEvidenceKey(key) || key.endsWith(':captures')) : task.workDependencies
-      // Dependencies supply immutable observations, not the task's mutable
-      // delivery state or legacy detail. Only Search reads retained markup.
+      // Dependencies supply observations and their terminal classification.
+      // PageSpeed needs only the HTTP destination, not page HTML or metadata.
       // Leave malformed shapes intact for the existing artifact validation.
       const tasks = requiredKeys.length ? await prisma.$queryRaw<TaskDependency[]>`
-        SELECT "id", "auditId", "targetKey", "workKind", "workState", "workInput",
+        SELECT "id", "auditId", "targetKey", "workKind", "workState", "workInput", "workErrorCode",
           CASE WHEN ${handler.kind !== 'search'} AND "workKind" IN ('browser', 'captures')
             AND jsonb_typeof("workResult"->'data'->'snapshot'->'desktopHtml') = 'string'
             THEN jsonb_set("workResult", '{data,snapshot,desktopHtml}', 'null'::jsonb, false)
+            WHEN ${handler.kind === 'pagespeed'} AND "workKind" = 'http'
+              AND jsonb_typeof("workResult" #> '{data,document}') = 'object'
+            THEN jsonb_set("workResult", '{data}', jsonb_build_object(
+              'document', jsonb_set("workResult" #> '{data,document}', '{body}', 'null'::jsonb, false) - 'searchSnapshot',
+              'metadata', NULL), false)
             ELSE "workResult" END AS "workResult"
         FROM audit_execution_tasks WHERE "auditId" = ${job.auditId}
           AND "targetKey" IN (${Prisma.join(requiredKeys.map(key => 'task:' + key))}) LIMIT ${requiredKeys.length}` : []

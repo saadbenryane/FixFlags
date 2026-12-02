@@ -7,7 +7,7 @@ import { runAllChecks } from '../checks'
 import { runPerformanceChecks, runInpChecks } from '../checks/performance'
 import { runMobileChecks } from '../checks/mobile'
 import { canonicalProductHost } from '../product-intelligence'
-import { hasCurrentPageSpeedLabMeasurement, PAGESPEED_LAB_UNAVAILABLE } from '../performance-measurement'
+import { hasCurrentPageSpeedLabMeasurement, PAGESPEED_LAB_UNAVAILABLE, PAGESPEED_PUBLIC_SIGN_IN_REDIRECT } from '../performance-measurement'
 import { runSecurityHeaderChecks, SECURITY_HEADER_LIMITATION, SECURITY_HEADER_WITHHELD_LIMITATION } from '../checks/security-headers'
 import { recordCheckObservations, recordInpObservation } from '../checks/observations'
 import { runConsoleChecks, consoleObservations } from '../checks/console'
@@ -26,6 +26,7 @@ import { CHECK_MODULES } from '@/lib/audit/checks/definitions'
 import { keyboardEvidenceSchema } from '../browser/keyboard-probe'
 import { runKeyboardChecks } from '../checks/keyboard'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
 import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
 import { suppressFlagsForPageRole } from '../suppression'
 import { evaluateSearchIsolated } from './cpu'
@@ -97,6 +98,9 @@ export const evaluatorHandlers: TaskHandler[] = [
         : checkModule === 'performance' || checkModule === 'mobile' ? 'pagespeed' : 'browser'
       const { source: browserSource, desktopDiverted, mobileDiverted } = readBrowserPageCheckEvidence(context.dependencies.values())
       const browser = browserSource?.data ?? null, response = httpEvidence(context), speed = speedEvidence(context)
+      const speedDevice = checkModule === 'mobile' || context.input.device === 'mobile' ? 'mobile' : 'desktop'
+      const sourceTask = dependency(context, sourceKind)
+      const labRedirected = sourceKind === 'pagespeed' && !speed?.[speedDevice] && sourceTask?.workErrorCode === PAGESPEED_PUBLIC_SIGN_IN_REDIRECT
       const nativeHttp = nativeHttpCollection(context.replayHttpEvidence)
       const metadata = definition.input === 'http' ? response?.metadata : browser?.metadata
       const snapshot = browser ? readScreenshotSnapshot(browser.snapshot) : null
@@ -226,7 +230,7 @@ export const evaluatorHandlers: TaskHandler[] = [
         const admitted = scopeCheckEvidence({ module: checkModule, flags, assertions, scope })
         flags = admitted.flags; assertions = admitted.assertions
         complete = (inpOnly || currentLab) && assertions.length > 0 && assertions.every(assertion => assertion.complete === true)
-        if (!complete) limitation = inpOnly ? assertions[0]?.observed : measurement && !currentLab ? PAGESPEED_LAB_UNAVAILABLE
+        if (!complete) limitation = labRedirected ? PUBLIC_LAB_SIGN_IN_LIMITATION : inpOnly ? assertions[0]?.observed : measurement && !currentLab ? PAGESPEED_LAB_UNAVAILABLE
           : 'PageSpeed did not provide all required performance measurements. Missing measurements remain unknown.'
       } else if (checkModule === 'security-headers') {
         const document = response?.document
@@ -275,7 +279,6 @@ export const evaluatorHandlers: TaskHandler[] = [
       }
       flags = suppressFlagsForPageRole(flags, context.input.role)
         .map(flag => ({ ...flag, pageUrl }))
-      const sourceTask = dependency(context, sourceKind)
       const source = sourceKind === 'browser' ? browserSource : sourceTask?.workResult ? readArtifact(sourceTask.workResult, sourceKind) : null
       // A missing collector result is the observation. Do not publish findings or a collection time for it.
       if (!source) {
@@ -295,13 +298,12 @@ export const evaluatorHandlers: TaskHandler[] = [
       complete = summary.complete
       const evidenceCollectedAt = source ? [source.collectedAt, ...(collectedAt ? [collectedAt] : [])]
         .sort((left, right) => Date.parse(left) - Date.parse(right))[0] : undefined
-      const device = checkModule === 'mobile' || context.input.device === 'mobile' ? 'mobile' : 'desktop'
       return serializeArtifact('check', checkArtifactSchema.parse({ flags, httpEvidence: nativeHttp.snapshot(),
         ...(pageResponseInterrupted && evidenceCollectedAt ? { pageResponseInterrupted: true } : {}), receipt: {
         kind: 'site-module-check', version: 1, module: checkModule, passed: summary.passed, applicable, pageUrl, assertions,
         ...(complete !== undefined ? { complete, limitation } : {}),
         ...(evidenceCollectedAt ? { execution: { auditId: context.audit.id, taskId: context.task.id, checkVersion: definition.version, checkVersions: Object.fromEntries(selected),
-          source: collectedDestinations || definition.input === 'http' ? 'http' : checkModule === 'console' ? 'browser-console' : checkModule === 'keyboard' ? 'keyboard' : ['measurement', 'network'].includes(checkModule) ? 'browser-network' : ['security', 'security-headers', 'auth-checkout', 'og-image'].includes(checkModule) ? 'http' : checkModule === 'performance' ? `pagespeed-${device}`
+          source: labRedirected || collectedDestinations || definition.input === 'http' ? 'http' : checkModule === 'console' ? 'browser-console' : checkModule === 'keyboard' ? 'keyboard' : ['measurement', 'network'].includes(checkModule) ? 'browser-network' : ['security', 'security-headers', 'auth-checkout', 'og-image'].includes(checkModule) ? 'http' : checkModule === 'performance' ? `pagespeed-${speedDevice}`
             : checkModule === 'mobile' ? 'pagespeed-mobile' : checkModule === 'accessibility' ? 'browser-accessibility' : 'rendered-dom',
           collectedAt: evidenceCollectedAt } } : {}),
       } }))
