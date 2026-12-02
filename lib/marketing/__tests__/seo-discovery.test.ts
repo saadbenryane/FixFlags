@@ -31,7 +31,7 @@ describe('pre-publish brand discovery copy', () => {
     assert.match(SEO.waitlist.description, /\$149/)
     assert.match(SEO.waitlist.description, /\$399/)
     assert.doesNotMatch(SEO.waitlist.description, /\$99|Studio|per website/)
-    assert.match(SEO.pricing.description, /supported monitoring schedule/i)
+    assert.match(SEO.pricing.description, /turn on weekly monitoring/i)
     assert.doesNotMatch(SEO.pricing.title, /^Pricing$/)
     assert.doesNotMatch(SEO.pricing.description, /24\/7/i)
     assert.doesNotMatch(SEO.pricing.description, /free on shopify/i)
