@@ -1352,9 +1352,10 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
           // Commit the request in the real server and drop its response, including
           // the signed claim cookie, before the browser receives it.
           const admitted = await fetch(request.url(), { method: 'POST', headers, body: request.postData(),
-            signal: AbortSignal.timeout(10_000) })
+            signal: AbortSignal.timeout(10_000), redirect: 'error' })
           expect(admitted.status).toBe(201)
-          dropped = await admitted.json()
+          const { siteId, reportId } = await admitted.json()
+          dropped = { siteId, reportId }
           await route.abort('connectionreset')
         }, { times: 2 })
       }
