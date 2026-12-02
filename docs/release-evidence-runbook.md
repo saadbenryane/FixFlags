@@ -32,9 +32,18 @@ production, on a frozen SHA, and recorded as receipts.
 
 Before promotion, retain a private snapshot of the previous production web and worker deployment IDs, immutable image digests, custom variables and migration ledger. Recheck that the images remain restorable. Railway rollback restores the selected deployment's image and custom variables, so explicitly verify current authorization and automatic-account gates after restoration. A restart and a source rebuild establish different evidence. See [Railway rollback behavior](https://docs.railway.com/guides/roll-back-bad-deploy) and the [deployment API](https://docs.railway.com/integrations/api/manage-deployments).
 
+With private release receipts for the previous and current web and worker pairs, run the read-only provider check. Use a fresh output file for each recheck.
+
+```sh
+node scripts/release-deployment-attestation.mjs rollback-availability \
+  "$previous_live_receipt" "$current_live_receipt" "$rollback_availability_receipt"
+```
+
+The receipt records when Railway confirmed both exact previous images were available for rollback. If either image is unavailable, the command writes that result and exits unsuccessfully. Repeat the check before restoration because Railway's retention window can expire.
+
 The schema rehearsal generates the previous production client and exercises its actual reads and writes against the migrated candidate schema. Synthetic writes remain inside an intentionally rolled-back transaction, with absence verified afterward. Retain failed rehearsals and their corrected source separately. This proves schema compatibility, not an image restoration or a customer journey.
 
-If rollback is required, retain the failed deployment and logs, stop admitting privileged work and let its current ownership settle before changing worker versions. Restore both recorded service deployments, preserve additive database changes and customer history, verify the exact prior SHA and image on each service, and inspect readiness and pending work before resuming execution. Keep automatic-account execution disabled until the restored implementation and retained lifecycle evidence justify it. Do not force-push, reverse additive migrations, delete queued history or label a rebuilt image as the previous immutable image.
+If rollback is required, retain the failed deployment and logs, stop admitting privileged work and let its current ownership settle before changing worker versions. Check that the previous app can read the stored execution inputs it will inherit, including format changes admitted after promotion. Restore both recorded service deployments, preserve additive database changes and customer history, verify the exact prior SHA and image on each service, and inspect readiness and pending work before resuming execution. Keep automatic-account execution disabled until the restored implementation and retained lifecycle evidence justify it. Do not force-push, reverse additive migrations, delete queued history or label a rebuilt image as the previous immutable image.
 
 The final production receipt must link the actual retained-image observation and schema rehearsal. A prepared command or a healthy endpoint alone cannot close rollback readiness.
 

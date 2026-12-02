@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { releaseStageCommands } from './release-receipts.mjs'
 import {
   attestRailwayDeployment,
+  attestRollbackAvailability,
   attestLocalFoundation,
   attestSuccessfulChecks,
   buildDeploymentAttestation,
@@ -122,5 +123,63 @@ describe('release deployment attestation', () => {
     })
     assert.equal(evidence.schemaVersion, 2)
     assert.deepEqual(evidence.services.map((service) => service.role), ['web', 'worker'])
+  })
+})
+
+describe('Railway rollback availability', () => {
+  function fixture() {
+    const services = { web: 'FixFlags', worker: 'FixFlags Worker' }
+    const previousGitSha = 'b'.repeat(40)
+    const images = {}
+    const input = { services, environment: 'production', previous: { gitSha: previousGitSha, services: [] }, current: { gitSha: SHA, services: [] } }
+    for (const [role, service] of Object.entries(services)) {
+      for (const [generation, receipt] of Object.entries({ previous: input.previous, current: input.current })) {
+        const isPrevious = generation === 'previous'
+        const id = `${role}-${generation}`
+        const imageDigest = 'sha256:' + (isPrevious ? 'b' : 'd').repeat(64)
+        images[id] = { id, status: isPrevious ? 'REMOVED' : 'SUCCESS', serviceId: role, environmentId: 'environment-id',
+          createdAt: isPrevious ? '2026-08-24T20:00:00Z' : deployment.createdAt, canRollback: isPrevious,
+          meta: { commitHash: receipt.gitSha, imageDigest } }
+        receipt.services.push({ role, service, state: 'SUCCESS', deploymentId: id, gitSha: receipt.gitSha, imageDigest })
+      }
+    }
+    const readJson = (_executable, args) => {
+      if (args[0] === 'deployment') {
+        assert.ok(args.includes('production'))
+        const role = args.includes(services.web) ? 'web' : 'worker'
+        return [images[`${role}-current`], images[`${role}-previous`]]
+      }
+      return { data: { deployment: images[args[3].slice(3)] } }
+    }
+    return { input, images, readJson }
+  }
+
+  it('accepts both exact prior images only when Railway confirms they can be restored', () => {
+    const { input, images, readJson } = fixture()
+    const result = attestRollbackAvailability(input, readJson)
+    assert.equal(result.status, 'AVAILABLE')
+    assert.equal(result.previousGitSha, input.previous.gitSha)
+    assert.deepEqual(result.services.map(item => [item.role, item.previousDeploymentId, item.canRollback]), [
+      ['web', 'web-previous', true], ['worker', 'worker-previous', true],
+    ])
+    images['worker-previous'].canRollback = false
+    const unavailable = attestRollbackAvailability(input, readJson)
+    assert.equal(unavailable.status, 'UNAVAILABLE')
+    assert.equal(unavailable.services.find(item => item.role === 'worker').canRollback, false)
+  })
+
+  it('rejects incomplete or mismatched role, image, service, and active deployment evidence', () => {
+    for (const [corrupt, message] of [
+      [({ input }) => input.previous.services.pop(), /exact web and worker/],
+      [({ images }) => { images['worker-previous'].meta.imageDigest = deployment.meta.imageDigest }, /image does not match/],
+      [({ images }) => { images['worker-previous'].environmentId = 'staging' }, /different Railway service or environment/],
+      [({ images }) => { images['web-previous'].serviceId = 'another-web' }, /different Railway service or environment/],
+      [({ images }) => { images['worker-previous'].canRollback = undefined }, /evidence is incomplete/],
+      [({ images }) => { images['web-current'].status = 'FAILED' }, /active Railway deployment/],
+    ]) {
+      const sample = fixture()
+      corrupt(sample)
+      assert.throws(() => attestRollbackAvailability(sample.input, sample.readJson), message)
+    }
   })
 })

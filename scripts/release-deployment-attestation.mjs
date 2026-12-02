@@ -7,6 +7,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseStageCommands } from './release-receipts.mjs'
 
+const serviceRoles = ['web', 'worker']
+
 function runJson(executable, args) {
   return JSON.parse(execFileSync(executable, args, { encoding: 'utf8' }))
 }
@@ -83,26 +85,98 @@ export function attestRailwayDeployment({ deployments, service, role, gitSha, ci
   }
 }
 
+function listRailwayDeployments({ service, environment }, readJson) {
+  const listed = readJson('railway', ['deployment', 'list', '--service', service, '--environment', environment, '--json'])
+  if (!Array.isArray(listed)) throw new Error('Railway deployment list is invalid')
+  return listed
+}
+
+function readRailwayDeployment(id, gitSha, readJson) {
+  const response = readJson('railway', ['api',
+    'query FixFlagsReleaseDeployment($id: String!) { deployment(id: $id) { id status createdAt statusUpdatedAt serviceId environmentId canRollback meta } }',
+    '--raw-var', `id=${id}`, '--compact'])
+  const deployment = response?.data?.deployment
+  if (response?.errors?.length || !deployment || deployment.id !== id || deployment.meta?.commitHash !== gitSha)
+    throw new Error('Railway deployment evidence identity is invalid')
+  return deployment
+}
+
 /** The list command omits transition timestamps. Read the exact current deployment
  * through the authenticated provider API instead of substituting metadata updates. */
 export function loadRailwayCandidateDeployments({ service, environment, gitSha }, readJson = runJson) {
-  const listed = readJson('railway', ['deployment', 'list', '--service', service, '--environment', environment, '--json'])
-  if (!Array.isArray(listed)) throw new Error('Railway deployment list is invalid')
-  return listed.filter(item => item?.meta?.commitHash === gitSha).map(item => {
-    const response = readJson('railway', ['api',
-      'query FixFlagsReleaseDeployment($id: String!) { deployment(id: $id) { id status createdAt statusUpdatedAt meta } }',
-      '--raw-var', `id=${item.id}`, '--compact'])
-    const current = response?.data?.deployment
-    if (response?.errors?.length || !current || current.id !== item.id || current.meta?.commitHash !== gitSha)
-      throw new Error('Railway deployment evidence identity is invalid')
-    return current
+  return listRailwayDeployments({ service, environment }, readJson)
+    .filter(item => item?.meta?.commitHash === gitSha)
+    .map(item => readRailwayDeployment(item.id, gitSha, readJson))
+}
+
+function assertDeploymentReceipt(receipt) {
+  if (!/^[a-f0-9]{40}$/.test(receipt?.gitSha ?? '') || !Array.isArray(receipt.services) ||
+    receipt.services.length !== serviceRoles.length ||
+    serviceRoles.some(role => receipt.services.filter(service => service?.role === role).length !== 1) ||
+    receipt.services.some(service => service.state !== 'SUCCESS' || service.gitSha !== receipt.gitSha ||
+      typeof service.deploymentId !== 'string' || !service.deploymentId ||
+      !/^sha256:[a-f0-9]{64}$/.test(service.imageDigest ?? '')))
+    throw new Error('Release receipt must identify successful exact web and worker images')
+}
+
+export function attestRollbackAvailability({ previous, current, environment, services }, readJson = runJson) {
+  assertDeploymentReceipt(previous)
+  assertDeploymentReceipt(current)
+  const deployments = serviceRoles.map(role => {
+    const service = services[role]
+    const prior = previous.services.find(item => item.role === role)
+    const live = current.services.find(item => item.role === role)
+    if (prior.service !== service || live.service !== service)
+      throw new Error(`${role} receipt does not match the configured Railway service`)
+
+    const listed = listRailwayDeployments({ service, environment }, readJson)
+    const active = listed.find(item => item?.status === 'SUCCESS')
+    if (active?.id !== live.deploymentId)
+      throw new Error(`${role} receipt does not match the active Railway deployment`)
+
+    const activeImage = readRailwayDeployment(live.deploymentId, live.gitSha, readJson)
+    const retainedImage = readRailwayDeployment(prior.deploymentId, prior.gitSha, readJson)
+    if (activeImage.status !== 'SUCCESS' || activeImage.meta.imageDigest !== live.imageDigest ||
+      retainedImage.meta.imageDigest !== prior.imageDigest)
+      throw new Error(`${role} Railway image does not match its release receipt`)
+    if (!activeImage.serviceId || !activeImage.environmentId || activeImage.serviceId !== retainedImage.serviceId ||
+      activeImage.environmentId !== retainedImage.environmentId)
+      throw new Error(`${role} previous image belongs to a different Railway service or environment`)
+    if (!(Date.parse(retainedImage.createdAt) < Date.parse(activeImage.createdAt)) ||
+      typeof retainedImage.canRollback !== 'boolean')
+      throw new Error(`${role} Railway rollback evidence is incomplete`)
+
+    return {
+      role,
+      service,
+      serviceId: activeImage.serviceId,
+      environmentId: activeImage.environmentId,
+      activeDeploymentId: live.deploymentId,
+      previousDeploymentId: prior.deploymentId,
+      previousImageDigest: prior.imageDigest,
+      previousDeploymentStatus: retainedImage.status,
+      canRollback: retainedImage.canRollback,
+    }
   })
+  const [web, worker] = deployments
+  if (web.environmentId !== worker.environmentId || web.serviceId === worker.serviceId)
+    throw new Error('Web and worker must be separate Railway services in the same environment')
+  return {
+    schemaVersion: 1,
+    kind: 'railway-rollback-availability',
+    status: deployments.every(item => item.canRollback) ? 'AVAILABLE' : 'UNAVAILABLE',
+    observedAt: new Date().toISOString(),
+    environment,
+    gitSha: current.gitSha,
+    previousGitSha: previous.gitSha,
+    services: deployments,
+  }
 }
 
 export function buildDeploymentAttestation({ gitSha, repository, checkRuns, localFoundation, deploymentsByRole }) {
   if (!/^[a-f0-9]{40}$/.test(gitSha)) throw new Error('Candidate revision must be a full Git SHA')
   const verification = localFoundation ? attestLocalFoundation(localFoundation, gitSha) : { source: 'github-checks', ...attestSuccessfulChecks(checkRuns) }
-  const services = ['web', 'worker'].map((role) => {
+  const services = serviceRoles.map((role) => {
     const input = deploymentsByRole[role]
     if (!input) throw new Error(`${role} Railway deployment evidence is missing`)
     return attestRailwayDeployment({
@@ -122,7 +196,37 @@ export function buildDeploymentAttestation({ gitSha, repository, checkRuns, loca
   }
 }
 
-function main() {
+function readPrivateReceipt(file) {
+  const stat = lstatSync(file)
+  if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw new Error('Release receipt must be a private regular file')
+  return readFileSync(file)
+}
+
+function writePrivateReceipt(file, evidence) {
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  writeFileSync(file, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(file, 0o600)
+}
+
+function main([command, previousFile, currentFile, outputFile, ...extra]) {
+  const environment = process.env.RELEASE_RAILWAY_ENVIRONMENT || 'production'
+  const services = {
+    web: process.env.RELEASE_RAILWAY_WEB_SERVICE || 'FixFlags',
+    worker: process.env.RELEASE_RAILWAY_WORKER_SERVICE || 'FixFlags Worker',
+  }
+  if (command === 'rollback-availability' && previousFile && currentFile && outputFile && extra.length === 0) {
+    const evidence = attestRollbackAvailability({
+      previous: JSON.parse(readPrivateReceipt(previousFile)),
+      current: JSON.parse(readPrivateReceipt(currentFile)),
+      environment,
+      services,
+    })
+    writePrivateReceipt(outputFile, evidence)
+    console.log(`Railway rollback images ${evidence.status} for ${evidence.previousGitSha.slice(0, 8)}`)
+    if (evidence.status === 'UNAVAILABLE') process.exitCode = 1
+    return
+  }
+  if (command) throw new Error('Usage: release-deployment-attestation.mjs rollback-availability <previous> <current> <output>')
   const target = process.env.RELEASE_DEPLOYMENT_EVIDENCE_FILE
   if (!target) throw new Error('RELEASE_DEPLOYMENT_EVIDENCE_FILE is required')
   const gitSha = currentGitSha()
@@ -133,9 +237,7 @@ function main() {
   let foundationHash
   if (proofSource === 'local-foundation') {
     const file = process.env.RELEASE_FOUNDATION_RECEIPT_FILE ?? path.join(path.dirname(target), 'foundation.json')
-    const stat = lstatSync(file)
-    if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0) throw new Error('Local foundation receipt must be a private regular file')
-    const bytes = readFileSync(file)
+    const bytes = readPrivateReceipt(file)
     localFoundation = JSON.parse(bytes.toString('utf8'))
     foundationHash = createHash('sha256').update(bytes).digest('hex')
   }
@@ -146,30 +248,23 @@ function main() {
     `repos/${repository}/commits/${gitSha}/check-runs?per_page=100`,
   ]) : []
   const checkRuns = checkRunPages.flatMap((page) => page.check_runs ?? [])
-  const environment = process.env.RELEASE_RAILWAY_ENVIRONMENT || 'production'
-  const webService = process.env.RELEASE_RAILWAY_WEB_SERVICE || 'FixFlags'
-  const workerService = process.env.RELEASE_RAILWAY_WORKER_SERVICE || 'FixFlags Worker'
-  const loadDeployments = (service) => loadRailwayCandidateDeployments({ service, environment, gitSha })
   const evidence = buildDeploymentAttestation({
     gitSha,
     repository,
     checkRuns,
     localFoundation,
-    deploymentsByRole: {
-      web: { service: webService, deployments: loadDeployments(webService) },
-      worker: { service: workerService, deployments: loadDeployments(workerService) },
-    },
+    deploymentsByRole: Object.fromEntries(Object.entries(services).map(([role, service]) => [
+      role, { service, deployments: loadRailwayCandidateDeployments({ service, environment, gitSha }) },
+    ])),
   })
   if (foundationHash) evidence.verification.receiptSha256 = foundationHash
-  mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
-  writeFileSync(target, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(target, 0o600)
+  writePrivateReceipt(target, evidence)
   console.log(`Deployment attestation PASS for ${gitSha.slice(0, 8)}`)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
-    main()
+    main(process.argv.slice(2))
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
