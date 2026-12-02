@@ -738,7 +738,7 @@ async function captureMobileViewport(
   } finally {
     if (initialMotion && !result.signInRedirect) {
       const observed = await initialMotion.catch(() => undefined)
-      if (observed?.pageUrl) result.motionWindow = { ...observed, restricted: (restrictions?.length ?? 0) > 0,
+      if (observed?.pageUrl) result.motionWindow = { ...observed, restricted: documentEvidenceWithheld(restrictions),
         contentVisible: result.captureMetrics?.loadingObservation?.scope.finalUrl === observed.pageUrl && result.captureMetrics.loadingObservation.contentVisible === true }
     }
     result.consoleComplete = !mediaOnly && !result.signInRedirect && await consoleWindowComplete(page, consoleTruncated, consoleTiming, consoleErrors, consoleObservationMs, deadline)

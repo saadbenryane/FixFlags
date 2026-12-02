@@ -91,6 +91,25 @@ FROM measured
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3;
 
+-- Compare the coverage reasons written by finalization. Several reasons can
+-- belong to one execution. Do not attribute these counts to a provider.
+WITH partial_executions AS (
+  SELECT DISTINCT a.id, a."failedModules" AS reasons
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+    AND a.status = 'COMPLETED' AND a."executionSpec"->>'scope' = 'SITE' AND a."reportCompleteness" = 'PARTIAL'
+)
+SELECT coalesce(recorded.module, 'unrecorded') AS coverage_reason, count(*) AS executions
+FROM partial_executions a
+LEFT JOIN LATERAL (
+  SELECT DISTINCT value AS module
+  FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.reasons) = 'array' THEN a.reasons ELSE '[]'::jsonb END)
+  WHERE value ~ '^[a-zA-Z0-9_-]{1,56}$'
+) recorded ON true
+GROUP BY 1
+ORDER BY 2 DESC, 1;
+
 -- Null means the execution carries no proof of that discovery condition.
 WITH watch_executions AS (
   SELECT DISTINCT a.id, a."reviewCoverage"->'discovery' AS discovery

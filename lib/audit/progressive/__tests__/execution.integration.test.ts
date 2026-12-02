@@ -250,7 +250,8 @@ run('migrated progressive execution', () => {
   let loadingUiReloadMs: number | undefined
   let loadingUiDesktopMs: number | null | undefined
   let loadingUiMode: 'page' | 'blank' | 'challenge' | 'desktop-challenge' | 'mobile-unavailable' = 'page'
-  let motionMode: 'ignored' | 'honored' | 'mixed' | 'paused' | 'hidden' | 'intro' | 'script-ignored' | 'script-honored' | 'transition-ignored' | 'transition-honored' | 'padding' | 'blank' | 'challenge' = 'ignored'
+  let motionMode: 'ignored' | 'honored' | 'mixed' | 'paused' | 'hidden' | 'intro' | 'script-ignored' | 'script-honored' | 'transition-ignored' | 'transition-honored' | 'padding' | 'blank' | 'challenge' | 'refused-side-action' = 'ignored'
+  let motionWriteRequests = 0
   let publicFormExternal = false
   let extraPublicForm = false
   let metadataPresenceMode: 'missing' | 'healthy' | 'incomplete' | 'healthy-large' | 'unavailable' | 'oversized' = 'missing'
@@ -661,6 +662,9 @@ run('migrated progressive execution', () => {
         (overlayMode.startsWith('hover-') ? '<script>document.getElementById(' + JSON.stringify(overlayMode === 'hover-primary' ? 'original-action' : overlayMode === 'hover-navigation' ? 'navigation' : 'submit') +
           ').addEventListener("pointerover",()=>{if(document.getElementById("cover"))return;const cover=document.createElement("aside");cover.id="cover";cover.className="overlay";cover.setAttribute("role","dialog");cover.textContent="Persistent advertisement after hover";document.body.append(cover)});</script>' : '') +
         '</main></body></html>')
+    } else if (req.url === '/motion-observation/write') {
+      if (req.method === 'POST') motionWriteRequests++
+      res.writeHead(204).end()
     } else if (req.url === '/motion-observation') {
       res.setHeader('content-type', 'text/html')
       if (motionMode === 'challenge') {
@@ -674,7 +678,7 @@ run('migrated progressive execution', () => {
         '.moving{width:60px;height:60px;background:#000;animation:moving ' + (motionMode === 'intro' ? '1s 1' : '1s infinite') + ';}' +
         '.box{width:60px;height:60px;background:#000;transition:transform 1s}' +
         (motionMode === 'transition-honored' ? '@media(prefers-reduced-motion:reduce){.box{transition:none}}' : '') +
-        (motionMode === 'honored' ? '@media(prefers-reduced-motion:reduce){.moving{animation:none}}' : '') +
+        (['honored', 'refused-side-action'].includes(motionMode) ? '@media(prefers-reduced-motion:reduce){.moving{animation:none}}' : '') +
         (motionMode === 'mixed' || motionMode === 'padding' ? '@media(prefers-reduced-motion:reduce){.honors{animation:none}}' : '') +
         (motionMode === 'paused' ? '.moving{animation-play-state:paused}' : '') +
         '</style></head><body><main><h1>Useful product information</h1><p>Read about our product and services.</p>' +
@@ -685,6 +689,7 @@ run('migrated progressive execution', () => {
         (scriptMotion ? '<script>' + (motionMode === 'script-honored' ? 'if(!matchMedia("(prefers-reduced-motion:reduce)").matches)' : '') +
           'document.getElementById("original").animate([{transform:"translateX(0)"},{transform:"translateX(20px)"}],{duration:1000,iterations:Infinity});</script>' : '') +
         (transitionMotion ? '<script>setTimeout(()=>document.getElementById("original").style.transform="translateX(20px)",100);</script>' : '') +
+        (motionMode === 'refused-side-action' ? '<script>if(matchMedia("(prefers-reduced-motion: no-preference)").matches)fetch("/motion-observation/write",{method:"POST"}).catch(()=>{})</script>' : '') +
         '</main></body></html>')
     } else if (req.url === '/loading-observation/pending.txt') {
       setTimeout(() => res.end('Ready'), 5800)
@@ -6295,7 +6300,7 @@ run('migrated progressive execution', () => {
     releaseResources()
     const transport = fixtureTransport(), pageUrl = origin + '/motion-observation'
     try {
-      for (const mode of ['mixed', 'paused', 'hidden', 'intro', 'script-ignored', 'script-honored', 'transition-ignored', 'transition-honored'] as const) {
+      for (const mode of ['refused-side-action', 'mixed', 'paused', 'hidden', 'intro', 'script-ignored', 'script-honored', 'transition-ignored', 'transition-honored'] as const) {
         motionMode = mode
         const measured = await captureScreenshots(pageUrl, 'motion-' + mode + '-' + suffix, undefined,
           { captureMedia: false, runFlow: false, deadline: Date.now() + 20_000 })
@@ -6305,6 +6310,14 @@ run('migrated progressive execution', () => {
         expect(data.motionIgnoresReducedPreference, mode).toBe(failed)
         const flags = runInteractionChecks(data).filter(flag => flag.checkId === 'motion-ignores-reduced-preference')
         expect(flags.length, mode).toBe(failed ? 1 : 0)
+        if (mode === 'refused-side-action') {
+          expect(motionWriteRequests).toBe(0)
+          expect(data.motionObservation).toMatchObject({
+            before: { restricted: false, complete: true, contentVisible: true,
+              targets: [expect.objectContaining({ family: 'css', selector: '#original' })] },
+            after: { restricted: false, complete: true, contentVisible: true, targets: [] },
+          })
+        }
         if (failed) expect(flags[0]).toMatchObject({ verificationRule: MOTION_VERIFICATION_RULE,
           evidenceTargets: expect.arrayContaining([expect.objectContaining({ selector: '#original', source: 'measured', device: 'mobile' })]) })
         if (mode === 'mixed') expect(motionAssertions(data.motionObservation)[0].observed).toContain('3 moving elements under normal preference, 2 under reduced preference')
