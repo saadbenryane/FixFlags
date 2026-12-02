@@ -3227,6 +3227,14 @@ run, a current indexing dependency transferred 549 bytes instead of the roughly
 701 KB received by discovery. Both kept the observed indexing conflict and
 discovery result, and the fixture verified the retained checkpoint after both ran.
 
+Discovery uses per-document parsing results committed alongside the sitemap
+collector's original documents. The read requires the same collection generation,
+detector version and document sequence. Discovery transfers those compact facts to
+the parser. The original documents remain available for older workers and for
+reanalysis when compatible results are unavailable. The controlled sitemap
+journey verifies the published findings, original document custody, independent
+repair, and recurrence through the installed worker.
+
 The compiled runtime has a separate opt-in integration check. After
 `npm run worker:build`, run
 `COMPILED_WORKER_REQUIRED=true node scripts/verify-progressive-execution.mjs --only worker/__tests__/compiled-runtime.integration.test.ts`.

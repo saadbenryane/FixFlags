@@ -7,7 +7,7 @@ import { PublicCertificateError, readCertificateFailure } from '../tls-evidence'
 import { isPublicChallengeHeader, isSuccessfulPublicGetStatus, PublicResponseBodyError, type PublicHttpDocument } from '../http-evidence'
 import { PublicRedirectError } from '../redirect-evidence'
 import { isBotInterstitialDocument, isPublicSignInRedirect, PUBLIC_SIGN_IN_REDIRECT } from '../browser/page-capture'
-import type { PublicDocument, SearchPageEvidence } from './contracts'
+import type { PublicDocument, SearchPageEvidence, SitemapAssessment } from './contracts'
 import { SITEMAP_DOCUMENT_LIMIT, SITEMAP_STRUCTURE_VERSION, SITEMAP_URL_LIMIT } from './contracts'
 import { searchUrlIdentity } from './resource-identity'
 export { SITEMAP_DOCUMENT_LIMIT, SITEMAP_URL_LIMIT } from './contracts'
@@ -90,9 +90,17 @@ export function parseSitemap(document: PublicDocument): SitemapResult {
   return textList ? parseTextSitemap(body) : parseSitemapXml(document.body)
 }
 
-export async function collectSiteResources(origin: string, deadline: number, collectedRobots?: PublicDocument): Promise<SearchSiteResources> {
+export function describeSitemap(document: PublicDocument, parsed = parseSitemap(document)): SitemapAssessment {
+  const { url, finalUrl, collectedAt, status, complete, reason } = document
+  return { document: { url, finalUrl, collectedAt, status, complete, reason },
+    missing: isMissingPublicResource(document), valid: parsed.valid, reason: parsed.reason,
+    ...(parsed.format ? { format: parsed.format } : {}), urls: parsed.urls.length, children: parsed.children.length }
+}
+
+export async function collectSiteResources(origin: string, deadline: number, collectedRobots?: PublicDocument,
+  recordAssessment?: (assessment: SitemapAssessment) => void): Promise<SearchSiteResources> {
   const robots = collectedRobots ?? await collectDocument(new URL('/robots.txt', origin).toString(), deadline, 512_000)
-  return readSiteSitemaps(origin, robots, url => collectDocument(url, deadline))
+  return readSiteSitemaps(origin, robots, url => collectDocument(url, deadline), recordAssessment)
 }
 
 /** Rebuild older inventory from its retained public documents and exact declaration graph. */
@@ -103,7 +111,8 @@ export async function qualifyRecordedSiteResources(origin: string, resources: Se
     documents.get(url) ?? missingDocument(url, 'resource_collection_incomplete'))
 }
 
-async function readSiteSitemaps(origin: string, robots: PublicDocument, readDocument: (url: string) => Promise<PublicDocument>): Promise<SearchSiteResources> {
+async function readSiteSitemaps(origin: string, robots: PublicDocument, readDocument: (url: string) => Promise<PublicDocument>,
+  recordAssessment?: (assessment: SitemapAssessment) => void): Promise<SearchSiteResources> {
   const robotsText = robots.complete && robots.status === 200 && robots.body !== null && !/<(?:!doctype|html)\b/i.test(robots.body)
     ? robots.body : null
   const declared = new Set<string>(), pending: Array<Promise<PublicDocument>> = []
@@ -140,6 +149,7 @@ async function readSiteSitemaps(origin: string, robots: PublicDocument, readDocu
     const document = await request
     sitemaps.push(document)
     const parsed = parseSitemap(document)
+    recordAssessment?.(describeSitemap(document, parsed))
     if (!parsed.valid && (declared.has(document.url) || !isMissingPublicResource(document))) complete = false
     for (const url of parsed.urls) {
       if (sitemapUrls.has(url)) continue

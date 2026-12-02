@@ -518,6 +518,7 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
       // uses the current sitemap URL inventory; older structures still need
       // their original documents to rebuild it.
       const indexing = handler.kind === 'search' && input.module === 'search-indexing'
+      const sitemapDiscovery = handler.kind === 'search' && input.module === 'search-discovery'
       const tasks = requiredKeys.length ? await prisma.$queryRaw<TaskDependency[]>`
         SELECT "id", "auditId", "targetKey", "workKind", "workState", "workInput", "workErrorCode",
           CASE WHEN ${handler.kind !== 'search'} AND "workKind" IN ('browser', 'captures')
@@ -533,6 +534,8 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
               AND jsonb_typeof("workResult"#>'{data,sitemaps}') = 'array'
             THEN jsonb_set("workResult", '{data,sitemaps}', '[]'::jsonb, false)
             ELSE "workResult" END AS "workResult"
+          ${sitemapDiscovery ? Prisma.sql`, CASE WHEN "workKind" = 'search-resources' THEN detail END AS "sitemapCheckpoint",
+            CASE WHEN "workKind" = 'search-resources' THEN "workGeneration" END AS "workGeneration"` : Prisma.empty}
         FROM audit_execution_tasks WHERE "auditId" = ${job.auditId}
           AND "targetKey" IN (${Prisma.join(requiredKeys.map(key => 'task:' + key))}) LIMIT ${requiredKeys.length}` : []
       const byKey = new Map(tasks.map(item => [item.targetKey.slice(5), item]))

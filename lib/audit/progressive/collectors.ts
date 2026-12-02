@@ -9,7 +9,9 @@ import { resolveAuditScanAccess } from '../scan-access-store'
 import { fetchPageSpeedData, toStoredPageSpeedResult, PAGESPEED_TASK_TIMEOUT_MS } from '../pagespeed'
 import { collectFieldInp, cruxArtifactSchema } from '../crux-api'
 import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT } from '../viewports'
-import { httpArtifactSchema, browserArtifactSchema, captureArtifactSchema, speedArtifactSchema, resourceArtifactSchema, screenshotSnapshotSchema } from './snapshots'
+import { httpArtifactSchema, browserArtifactSchema, captureArtifactSchema, speedArtifactSchema, resourceArtifactSchema, resourceCollectionSchema,
+  screenshotSnapshotSchema, sitemapCheckpointSchema } from './snapshots'
+import { SITEMAP_SYNTAX_VERSION, type SitemapAssessment } from '../search/contracts'
 import type { MetadataFailure } from './snapshots'
 import { MAX_TASKS_PER_AUDIT, serializeArtifact, readArtifact, TaskFailure, taskInputSchema } from './contracts'
 import type { TaskContext, TaskHandler } from './registry'
@@ -121,17 +123,29 @@ export const collectionHandlers: TaskHandler[] = [
     },
   },
   { kind: 'search-resources', replay: 'read_only', timeoutMs: 30_000,
-    validateResult: artifact => { resourceArtifactSchema.parse(artifact.data) },
+    validateResult: artifact => { resourceCollectionSchema.parse(artifact.data) },
+    async commit(context, artifact, tx) {
+      const { sitemapAssessments, ...resources } = artifact.data
+      if (sitemapAssessments === undefined) return
+      const detail = sitemapCheckpointSchema.parse({ kind: 'sitemap-assessments', version: 1, detectorVersion: SITEMAP_SYNTAX_VERSION,
+        generation: context.task.workGeneration, collectedAt: artifact.collectedAt, assessments: sitemapAssessments })
+      // The same settlement commits the parse facts and the original resource artifact.
+      // Older workers can still read its original shape.
+      await tx.auditExecutionTask.update({ where: { id: context.task.id }, data: { detail }, select: { id: true } })
+      return { ...artifact, data: resources }
+    },
     async evaluate(context) {
       const origin = new URL(context.input.pageUrl).origin
       const robotsTask = [...context.dependencies.values()].find(task => task.workKind === 'search-resources' && task.workState === 'COMPLETED')
       const robots = robotsTask?.workResult ? resourceArtifactSchema.parse(readArtifact(robotsTask.workResult, 'search-resources').data).robots : undefined
+      const sitemapAssessments: SitemapAssessment[] = []
       const resources = context.input.module === 'robots'
         ? { robots: await collectDocument(new URL('/robots.txt', origin).toString(), context.deadline, 512_000),
           sitemaps: [], sitemapUrls: [], complete: false, declaredSitemaps: [] }
-        : await collectSiteResources(origin, context.deadline,
-          robots ?? missingDocument(new URL('/robots.txt', origin).toString(), 'resource_collection_incomplete'))
-      return serializeArtifact('search-resources', resourceArtifactSchema.parse(resources))
+        : { ...await collectSiteResources(origin, context.deadline,
+          robots ?? missingDocument(new URL('/robots.txt', origin).toString(), 'resource_collection_incomplete'),
+          assessment => sitemapAssessments.push(assessment)), sitemapAssessments }
+      return serializeArtifact('search-resources', resourceCollectionSchema.parse(resources))
     },
   },
   { kind: 'http', replay: 'read_only', timeoutMs: 12_000,

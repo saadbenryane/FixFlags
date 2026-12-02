@@ -151,6 +151,21 @@ export const publicDocumentSchema = z.object({
     Object.keys(document.headers).length > 0 || !https)
     context.addIssue({ code: 'custom', message: 'A certificate refusal cannot establish an HTTP response' })
 })
+export const sitemapAssessmentSchema = z.object({
+  document: z.object({
+    url: z.string().url(), finalUrl: z.string().url(), collectedAt: z.string().datetime(),
+    status: z.number().int().nullable(), complete: z.boolean(), reason: z.string().nullable(),
+  }).strict(),
+  missing: z.boolean(),
+  valid: z.boolean(),
+  reason: z.string(),
+  format: z.enum(['text', 'rss', 'atom']).optional(),
+  urls: z.number().int().min(0).max(SITEMAP_URL_LIMIT),
+  children: z.number().int().min(0).max(SITEMAP_URL_LIMIT),
+}).strict()
+export type SitemapAssessment = z.infer<typeof sitemapAssessmentSchema>
+export const sitemapAssessmentListSchema = z.array(sitemapAssessmentSchema).max(SITEMAP_DOCUMENT_LIMIT)
+
 export const searchPageEvidenceSchema = z.object({
   auditId: z.string(), pageUrl: z.string().url(), collectedAt: z.string().datetime(), public: z.boolean(),
   collectorVersion: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -158,6 +173,7 @@ export const searchPageEvidenceSchema = z.object({
   original: publicDocumentSchema, rendered: publicDocumentSchema, robots: publicDocumentSchema,
   redirectRobots: z.array(publicDocumentSchema).max(5).optional(),
   sitemaps: z.array(publicDocumentSchema).max(SITEMAP_DOCUMENT_LIMIT), sitemapUrls: z.array(z.string().url()).max(SITEMAP_URL_LIMIT),
+  sitemapAssessments: sitemapAssessmentListSchema.optional(),
   sitemapsComplete: z.boolean(), declaredSitemaps: z.array(z.string()).max(SITEMAP_URL_LIMIT),
   canonicalTargets: z.array(publicDocumentSchema).max(3),
 }).strict()

@@ -1,7 +1,9 @@
 import { afterAll, expect, it, vi } from 'vitest'
 import { closeParserWorker, evaluateSearchIsolated, parseMetadataIsolated } from '../cpu'
 import { document, evidence, PAGE } from '../../search/__tests__/fixtures'
-import { collectSearchEvidence } from '../../search/collect'
+import { collectSearchEvidence, describeSitemap } from '../../search/collect'
+import { SITEMAP_STRUCTURE_VERSION, SITEMAP_SYNTAX_VERSION } from '../../search/contracts'
+import { readSitemapAssessments } from '../snapshots'
 import type { RenderedSearchSnapshot } from '../../search/rendered-snapshot'
 import { withExecutionOwnership, ExecutionOwnershipLost } from '../../execution-ownership'
 
@@ -81,4 +83,36 @@ it.each([1, 2] as const)('evaluates actual collector output through the parser c
   const observations = await evaluateSearchIsolated(collected, null, Date.now() + 10_000, ['presentation'])
   expect(observations.find(item => item.checkId === 'title-missing' && item.source === 'rendered-dom')).toMatchObject({
     disposition: 'passed', observed: collectorVersion === 2 ? 'Bounded title' : 'Raw fallback' })
+}, 15_000)
+
+it('preserves Discovery results when exact sitemap assessments replace document bodies for the parser', async () => {
+  const observed = evidence(undefined, {
+    sitemaps: [
+      document('<urlset><url><loc>https://example.com/page</loc></url></urlset>', { url: PAGE + 'good.xml', finalUrl: PAGE + 'good.xml' }),
+      document('<urlset><sitemap/></urlset>', { url: PAGE + 'bad.xml', finalUrl: PAGE + 'bad.xml' }),
+      document(null, { url: PAGE + 'missing.xml', finalUrl: PAGE + 'missing.xml', status: 404, reason: 'response_body_unavailable' }),
+      document(null, { url: PAGE + 'incomplete.xml', finalUrl: PAGE + 'incomplete.xml', status: 503, reason: 'document_truncated' }),
+    ],
+    declaredSitemaps: [PAGE + 'missing.xml'], sitemapsComplete: false, sitemapUrls: [PAGE + 'page'],
+  })
+  const resources = { robots: observed.robots, sitemaps: observed.sitemaps, declaredSitemaps: observed.declaredSitemaps,
+    sitemapUrls: observed.sitemapUrls, complete: observed.sitemapsComplete, sitemapStructureVersion: SITEMAP_STRUCTURE_VERSION }
+  const checkpoint = { kind: 'sitemap-assessments', version: 1, detectorVersion: SITEMAP_SYNTAX_VERSION, generation: 3,
+    collectedAt: observed.collectedAt, assessments: observed.sitemaps.map(item => describeSitemap(item)) }
+  const assessed = readSitemapAssessments(resources, checkpoint, observed.collectedAt, 3)
+  expect(assessed).toEqual(checkpoint.assessments)
+  expect(readSitemapAssessments(resources, checkpoint, observed.collectedAt, 4)).toBeUndefined()
+  expect(readSitemapAssessments(resources, checkpoint, '2026-10-12T00:00:00.000Z', 3)).toBeUndefined()
+  expect(readSitemapAssessments(resources, { ...checkpoint, detectorVersion: SITEMAP_SYNTAX_VERSION - 1 },
+    observed.collectedAt, 3)).toBeUndefined()
+  expect(readSitemapAssessments({ ...resources, sitemaps: [...resources.sitemaps].reverse() }, checkpoint,
+    observed.collectedAt, 3)).toBeUndefined()
+  expect(readSitemapAssessments({ ...resources, sitemapStructureVersion: 1 }, checkpoint, observed.collectedAt, 3)).toBeUndefined()
+
+  const read = (value: typeof observed) => evaluateSearchIsolated(value, null, Date.now() + 10_000, ['discovery'])
+  const original = await read(observed)
+  expect(original).toContainEqual(expect.objectContaining({ reason: 'sitemap_invalid_structure', disposition: 'failed' }))
+  expect(original).toContainEqual(expect.objectContaining({ reason: 'sitemap_unavailable', disposition: 'failed' }))
+  expect(original).toContainEqual(expect.objectContaining({ reason: 'document_truncated', disposition: 'unknown' }))
+  expect(await read({ ...observed, sitemaps: [], sitemapAssessments: assessed })).toEqual(original)
 }, 15_000)

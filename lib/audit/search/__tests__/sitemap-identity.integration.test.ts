@@ -11,6 +11,9 @@ import { startWorker } from '@/lib/queue/worker'
 import { getAuditQueue, getAuditTaskQueue } from '@/lib/queue/client'
 import { clearWorkerHeartbeat, touchWorkerHeartbeat } from '@/lib/queue/worker-heartbeat'
 import { TASK_QUEUES } from '@/lib/audit/progressive/queues'
+import * as parser from '@/lib/audit/progressive/cpu'
+import { readArtifact } from '@/lib/audit/progressive/contracts'
+import { readSitemapAssessments, resourceArtifactSchema } from '@/lib/audit/progressive/snapshots'
 import { closeBrowser, getAuditBrowser, getBrowserDiagnostics } from '@/lib/audit/screenshot'
 import * as pageSessions from '@/lib/audit/browser/page-session'
 import { searchReceiptSchema } from '../contracts'
@@ -39,6 +42,7 @@ run('sitemap URL identity through the application and installed workers', () => 
   const requests: string[] = []
   let excluded = true, originalBodyLimited = true, missing = false, childChallenged = false
   let malformedChild = false, childExtension = false
+  let largeSitemap = false
   let feedPhase: 'invalid' | 'incomplete' | 'valid' | undefined
   let browserIndexing: 'none' | 'matched' | 'changed' = 'none'
   let siblingStatus: 200 | 404 | 503 | undefined = 503
@@ -55,7 +59,8 @@ run('sitemap URL identity through the application and installed workers', () => 
     if (request.url === '/sitemap.xml') {
       response.setHeader('content-type', 'application/xml')
       const children = feedPhase ? Object.keys(formats).map(path => origin + path) : siblingStatus === undefined ? [child] : [child, sibling]
-      response.end('<sitemapindex>' + children.map(url => '<sitemap><loc>' + url.replaceAll('&', '&amp;') + '</loc></sitemap>').join('') + '</sitemapindex>'); return
+      const comment = largeSitemap ? '<!--' + 'x'.repeat(700_000) + '-->' : ''
+      response.end('<sitemapindex>' + children.map(url => '<sitemap><loc>' + url.replaceAll('&', '&amp;') + '</loc></sitemap>').join('') + comment + '</sitemapindex>'); return
     }
     const format = Object.entries(formats).find(([path]) => path === request.url)?.[1]
     if (feedPhase && format) {
@@ -166,7 +171,34 @@ run('sitemap URL identity through the application and installed workers', () => 
     return check.verificationAuditId!
   }
   it('detects the real indexing conflict, independently repairs it and preserves resource recovery and recurrence', async () => {
-    const baseline = await category('sitemap-baseline')
+    const execution = vi.spyOn(parser, 'evaluateSearchIsolated')
+    let baseline: Awaited<ReturnType<typeof category>>
+    try {
+      largeSitemap = true
+      baseline = await category('sitemap-baseline')
+      const discovery = execution.mock.calls.find(([payload, , , evaluators]) =>
+        payload.auditId === baseline.auditId && evaluators?.includes('discovery'))?.[0]
+      const resource = await prisma.auditExecutionTask.findFirstOrThrow({ where: {
+        auditId: baseline.auditId!, targetKey: 'task:resources', workState: 'COMPLETED',
+      }, select: { workResult: true, workGeneration: true, detail: true } })
+      const artifacts = readArtifact(resource.workResult, 'search-resources')
+      const original = resourceArtifactSchema.parse(artifacts.data)
+      const assessments = readSitemapAssessments(original, resource.detail, artifacts.collectedAt, resource.workGeneration)
+      expect(assessments).toHaveLength(3)
+      expect(original.sitemaps[0]?.body).toContain('<sitemapindex>')
+      expect(discovery).toMatchObject({ sitemaps: [], sitemapAssessments: assessments, sitemapsComplete: false })
+      expect(assessments?.map(item => item.document.status)).toEqual([200, 200, 503])
+      const bytes = {
+        original: Buffer.byteLength(JSON.stringify(original.sitemaps)),
+        assessed: Buffer.byteLength(JSON.stringify(assessments)),
+      }
+      expect(bytes.original).toBeGreaterThan(700_000)
+      expect(bytes.assessed).toBeLessThan(3_000)
+      console.info('Discovery sitemap payload bytes', bytes)
+    } finally {
+      largeSitemap = false
+      execution.mockRestore()
+    }
     const rows = await prisma.auditVerificationReceipt.findMany({ where: { auditId: baseline.auditId!, targetKey: 'module:search-indexing' } })
     expect(rows).toHaveLength(1)
     const indexing = searchReceiptSchema.parse(rows[0].detail)

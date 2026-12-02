@@ -5,7 +5,7 @@ import { collectSiteResources, qualifyRecordedSiteResources, SITEMAP_URL_LIMIT, 
 import { document, evidence, PAGE } from './fixtures'
 import { collectionHandlers } from '../../progressive/collectors'
 import { readArtifact, serializeArtifact } from '../../progressive/contracts'
-import { resourceArtifactSchema } from '../../progressive/snapshots'
+import { resourceArtifactSchema, resourceCollectionSchema } from '../../progressive/snapshots'
 import type { TaskContext } from '../../progressive/registry'
 import { evaluateSearch, searchFindings } from '../registry'
 
@@ -31,7 +31,7 @@ async function taskResources(robots: string) {
     } as TaskContext['task']]]) }
   const artifact = await handler.evaluate(context)
   handler.validateResult(artifact)
-  return resourceArtifactSchema.parse(readArtifact(artifact, 'search-resources').data)
+  return resourceCollectionSchema.parse(readArtifact(artifact, 'search-resources').data)
 }
 
 describe('aggregate sitemap evidence bounds', () => {

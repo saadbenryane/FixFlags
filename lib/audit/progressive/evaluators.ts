@@ -11,13 +11,14 @@ import { hasCurrentPageSpeedLabMeasurement, PAGESPEED_LAB_UNAVAILABLE, PAGESPEED
 import { runSecurityHeaderChecks, SECURITY_HEADER_LIMITATION, SECURITY_HEADER_WITHHELD_LIMITATION } from '../checks/security-headers'
 import { recordCheckObservations, recordInpObservation } from '../checks/observations'
 import { runConsoleChecks, consoleObservations } from '../checks/console'
-import { readScreenshotSnapshot, captureArtifactSchema, httpArtifactSchema, hasSettledPageSpeedEvidence, readSettledPageSpeedEvidence, resourceArtifactSchema } from './snapshots'
+import { readScreenshotSnapshot, captureArtifactSchema, httpArtifactSchema, hasSettledPageSpeedEvidence, readSettledPageSpeedEvidence,
+  resourceArtifactSchema, readSitemapAssessments } from './snapshots'
 import { serializeArtifact, readArtifact, taskInputSchema, TaskFailure } from './contracts'
 import { checkArtifactSchema, commitFindings, commitCheckReceipt, flagSchema } from './results'
 import type { TaskContext, TaskHandler } from './registry'
 import { runSearchWorkflow, priorSearchPolicyBaseline, recordSearchVerifiers, combineSearchReceipts } from '../search/workflow'
 import { runGoogleSearchForAudit } from '../search/google'
-import { readRecordedSearchReceipt, searchReceiptSchema } from '../search/contracts'
+import { readRecordedSearchReceipt, searchReceiptSchema, type SitemapAssessment } from '../search/contracts'
 import { hasUncoveredSearchObservations } from '../search/completeness'
 import { searchFindings } from '../search/registry'
 import { collectSearchEvidence, missingDocument, qualifyRecordedSiteResources } from '../search/collect'
@@ -355,8 +356,12 @@ export const evaluatorHandlers: TaskHandler[] = [
       const resourceTask = dependency(context, 'search-resources')
       const origin = new URL(context.input.pageUrl).origin
       const cache = new Map()
+      let sitemapAssessments: SitemapAssessment[] | undefined
       if (resourceTask?.workResult) {
-        const resources = resourceArtifactSchema.parse(readArtifact(resourceTask.workResult, 'search-resources').data)
+        const artifact = readArtifact(resourceTask.workResult, 'search-resources')
+        const resources = resourceArtifactSchema.parse(artifact.data)
+        if (evaluator === 'discovery') sitemapAssessments = readSitemapAssessments(resources,
+          resourceTask.sitemapCheckpoint, artifact.collectedAt, resourceTask.workGeneration)
         cache.set(origin, !evaluator || ['indexing', 'discovery'].includes(evaluator)
           ? qualifyRecordedSiteResources(origin, resources) : Promise.resolve(resources))
       } else cache.set(origin, Promise.resolve({
@@ -381,7 +386,8 @@ export const evaluatorHandlers: TaskHandler[] = [
       }
       const evidence = await collectSearchEvidence(input)
       const previous = await priorSearchPolicyBaseline(context.audit, evidence, evaluator)
-      const observations = await evaluateSearchIsolated(evidence, previous, context.deadline, [evaluator])
+      const parserEvidence = sitemapAssessments ? { ...evidence, sitemaps: [], sitemapAssessments } : evidence
+      const observations = await evaluateSearchIsolated(parserEvidence, previous, context.deadline, [evaluator])
       const complete = !hasUncoveredSearchObservations([{ auditId: context.audit.id, observations }]) &&
         (!['indexing', 'discovery'].includes(evaluator) || evidence.sitemapsComplete)
       const result = { receipt: searchReceiptSchema.parse({ kind: 'search-checks', version: 1, auditId: context.audit.id,

@@ -2,7 +2,7 @@ import { searchSectionBody, type SearchSection } from './rendered-snapshot'
 import robotsParser from 'robots-parser'
 import type { DeterministicFlag } from '../flag-types'
 import { SEARCH_COPY as C } from '@/lib/marketing/copy/search'
-import { crawlNavigationTargets, hasPublicSearchChallenge, isMissingPublicResource, missingDocument, parseSitemap, publicSearchResponseHeaders } from './collect'
+import { crawlNavigationTargets, describeSitemap, hasPublicSearchChallenge, isMissingPublicResource, missingDocument, publicSearchResponseHeaders } from './collect'
 import { SEARCH_DEFINITIONS, SEARCH_CHECK_REGISTRY } from './definitions'
 import { inspectStructuredData, inspectFeature, entityValues } from './structured-data'
 import { searchObservationSchema, SITEMAP_SYNTAX_VERSION, STRUCTURED_PROPERTY_LIMIT, type PublicDocument, type SearchPageEvidence, type SearchObservation, type SearchReceipt, type SearchComparisonBaseline } from './contracts'
@@ -26,7 +26,8 @@ type Definition = {
 type ObservationInput = Omit<Partial<SearchObservation>, 'attention'> & {
   checkId: string; rule: Rule; source: SearchObservation['source'];
   disposition: SearchObservation['disposition']; reason: string; observed: string;
-  attention?: SearchObservation['attention']['kind']; document?: PublicDocument; locator?: string; excerpt?: string; resourceUrl?: string;
+  attention?: SearchObservation['attention']['kind']; document?: Pick<PublicDocument, 'url' | 'finalUrl' | 'collectedAt'>;
+  locator?: string; excerpt?: string; resourceUrl?: string;
 }
 
 // Active-document corrections cannot certify recovery from an earlier detector.
@@ -68,7 +69,8 @@ function primary(evidence: SearchPageEvidence, section: SearchSection = 'metadat
 }
 function unknown(evidence: SearchPageEvidence, checkId: string, responsibility: SearchObservation['responsibility'], rule: Rule, source: SearchObservation['source']) {
   const document = source === 'original-html' ? evidence.original : source === 'rendered-dom' ? evidence.rendered
-    : source === 'robots-txt' ? evidence.robots : source === 'sitemap' ? evidence.sitemaps.find(item => !item.complete) : undefined
+    : source === 'robots-txt' ? evidence.robots : source === 'sitemap'
+      ? evidence.sitemapAssessments?.find(item => !item.document.complete)?.document ?? evidence.sitemaps.find(item => !item.complete) : undefined
   const reason = !evidence.public ? 'private_capture' : document?.status != null && !isSuccessfulPublicGetStatus(document.status)
     ? 'content_response_not_successful' : document?.reason ?? 'required_evidence_unavailable'
   return observation(evidence, { checkId, responsibility, rule, source, document, disposition: 'unknown', reason,
@@ -307,15 +309,16 @@ function canonical({ evidence }: EvaluatorInput): SearchObservation[] {
 }
 
 function discovery({ evidence }: EvaluatorInput): SearchObservation[] {
-  if (!evidence.sitemaps.length) return [unknown(evidence, 'sitemap-missing', 'discovery', 'sitemap', 'sitemap')]
-  return evidence.sitemaps.flatMap((document, index) => {
-    const parsed = parseSitemap(document), missing = isMissingPublicResource(document)
+  const sitemaps = evidence.sitemapAssessments ?? evidence.sitemaps.map(document => describeSitemap(document))
+  if (!sitemaps.length) return [unknown(evidence, 'sitemap-missing', 'discovery', 'sitemap', 'sitemap')]
+  return sitemaps.flatMap((parsed, index) => {
+    const { document, missing } = parsed
     const declared = evidence.declaredSitemaps.includes(document.url)
     const invalid = document.complete && document.status === 200 && !parsed.valid &&
       !['sitemap_url_limit', 'sitemap_parse_unavailable', 'sitemap_no_page_locations', 'public_access_challenge'].includes(parsed.reason)
     const diagnosis = C.sitemapDetails[parsed.reason as keyof typeof C.sitemapDetails] ?? C.unknown
     const base = { rule: 'sitemap' as const, responsibility: 'discovery' as const, source: 'sitemap' as const,
-      document, locator: 'sitemap document', observed: parsed.valid ? `${parsed.urls.length} page URLs and ${parsed.children.length} child sitemaps recorded in this document.`
+      document, locator: 'sitemap document', observed: parsed.valid ? `${parsed.urls} page URLs and ${parsed.children} child sitemaps recorded in this document.`
         : missing ? `${document.url} returned HTTP ${document.status}.` : `${document.url}\n${diagnosis}` }
     return [
       ...(parsed.valid ? [observation(evidence, { ...base, checkId: 'search-sitemap-contents', id: `sitemap-contents:${index}`,

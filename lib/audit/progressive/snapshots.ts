@@ -3,7 +3,8 @@ import { cruxEvidenceSchema } from '../crux'
 import { renderedCopySchema } from '../browser/rendered-copy'
 import { renderedSearchSnapshotSchema } from '../search/rendered-snapshot'
 import { publicPageSignalsSchema } from '../browser/public-page-signals'
-import { publicDocumentSchema, SITEMAP_DOCUMENT_LIMIT, SITEMAP_STRUCTURE_VERSION, SITEMAP_URL_LIMIT } from '../search/contracts'
+import { publicDocumentSchema, sitemapAssessmentListSchema, SITEMAP_DOCUMENT_LIMIT, SITEMAP_STRUCTURE_VERSION,
+  SITEMAP_SYNTAX_VERSION, SITEMAP_URL_LIMIT } from '../search/contracts'
 export { publicDocumentSchema } from '../search/contracts'
 import { trackingEvidenceSchema } from '../tracking/contracts'
 import { engagementEvidenceSchema } from '../network-engagement-evidence'
@@ -104,6 +105,26 @@ export const resourceArtifactSchema = z.object({
   complete: z.boolean(), declaredSitemaps: z.array(z.string()).max(SITEMAP_URL_LIMIT),
   sitemapStructureVersion: z.union([z.literal(1), z.literal(SITEMAP_STRUCTURE_VERSION)]).optional(),
 }).strict()
+export const resourceCollectionSchema = resourceArtifactSchema.extend({ sitemapAssessments: sitemapAssessmentListSchema.optional() })
+export const sitemapCheckpointSchema = z.object({
+  kind: z.literal('sitemap-assessments'), version: z.literal(1), detectorVersion: z.literal(SITEMAP_SYNTAX_VERSION),
+  generation: z.number().int().nonnegative(), collectedAt: z.string().datetime(),
+  assessments: sitemapAssessmentListSchema,
+}).strict()
+
+export function readSitemapAssessments(resources: z.infer<typeof resourceArtifactSchema>, detail: unknown,
+  collectedAt: string, generation?: number | null) {
+  if (resources.sitemapStructureVersion !== SITEMAP_STRUCTURE_VERSION) return undefined
+  const parsed = sitemapCheckpointSchema.safeParse(detail)
+  if (!parsed.success || parsed.data.generation !== generation || parsed.data.collectedAt !== collectedAt ||
+      parsed.data.assessments.length !== resources.sitemaps.length) return undefined
+  const exactSource = parsed.data.assessments.every(({ document }, index) => {
+    const source = resources.sitemaps[index]!
+    return document.url === source.url && document.finalUrl === source.finalUrl && document.collectedAt === source.collectedAt &&
+      document.status === source.status && document.complete === source.complete && document.reason === source.reason
+  })
+  return exactSource ? parsed.data.assessments : undefined
+}
 export const browserArtifactSchema = z.object({ pageId: z.string().min(1), snapshot: screenshotSnapshotSchema,
   preview: pagePreviewSchema.optional(),
   technologies: technologyCaptureSchema.optional(),
