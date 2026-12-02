@@ -34,6 +34,7 @@ import { NOTIFICATIONS_COPY } from '@/lib/marketing/copy/notifications'
 import { APP_NAV_COPY } from '@/lib/marketing/copy/navigation'
 import { processDueProjectWatches } from '@/lib/audit/project-watch'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { UPTIME_CONFIRMATION_MS, UPTIME_INTERVAL_MS } from '@/lib/uptime/domain'
 import { loadUptimeSummary } from '@/lib/uptime/queries'
@@ -57,13 +58,13 @@ const notificationProof = process.env.COMPILED_NOTIFICATION_REQUIRED === 'true'
 const interruptionProof = process.env.COMPILED_INTERRUPTION_REQUIRED === 'true'
 const sharedWatchProof = process.env.COMPILED_SHARED_WATCH_REQUIRED === 'true'
 const uptimeProof = process.env.COMPILED_UPTIME_REQUIRED === 'true'
-const defaultWatchProof = process.env.COMPILED_DEFAULT_WATCH_REQUIRED === 'true'
+const watchProof = process.env.COMPILED_WATCH_REQUIRED === 'true'
 const cliProof = process.env.COMPILED_CLI_REQUIRED === 'true'
 const operationsProof = process.env.COMPILED_OPERATIONS_REQUIRED === 'true'
 const settingsProof = process.env.COMPILED_SETTINGS_REQUIRED === 'true'
 const browserProof = authProof || process.env.COMPILED_BROWSER_REQUIRED === 'true'
 const webProof = settingsProof || operationsProof || cliProof || sharedWatchProof || notificationProof || publicEntryProof || browserProof || process.env.COMPILED_WEB_REQUIRED === 'true'
-const run = webProof || interruptionProof || uptimeProof || defaultWatchProof || process.env.COMPILED_WORKER_REQUIRED === 'true' ? describe : describe.skip
+const run = webProof || interruptionProof || uptimeProof || watchProof || process.env.COMPILED_WORKER_REQUIRED === 'true' ? describe : describe.skip
 run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' against disposable services', () => {
   const userId = 'compiled-worker-' + randomUUID(), projectId = userId + '-site'
   const browserUserId = 'browser-owner-' + randomUUID()
@@ -75,6 +76,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
   let interruptionGateOpen = false, interruptionRequests = 0
   let sharedWatchGateOpen = true
   const heldWatchResponses: Array<() => void> = []
+  let firstWatchPageReady: Promise<void> | undefined
+  let unmonitoredPageRequests = 0
   let uptimeHealthy = false
   const uptimeRequests: Array<{ at: string; method: string; status: number }> = []
   const fixtureUsers: string[] = []
@@ -156,16 +159,21 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       return
     }
     if (sharedWatchProof) response.statusCode = 503
-    if (defaultWatchProof && request.url === '/capacity-http-only-missing') {
+    if (watchProof && request.url === '/capacity-http-only-missing') {
       response.writeHead(404, { 'content-type': 'text/html' }).end('<!doctype html><title>Page not found</title><h1>Page not found</h1>')
       return
     }
-    response.setHeader('content-type', 'text/html')
-    response.end('<!doctype html><html lang="en"><head><title>Compiled worker fixture</title>' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      (interruptionProof && request.url === '/interrupted' ? '<script src="/interruption-gate.js"></script>' : '') + '</head><body><main>' +
-      '<h1>Choose an action</h1><button id="action" style="width:64px;height:44px"' +
-      (repaired ? ' aria-label="Continue"' : '') + '></button></main></body></html>')
+    if (watchProof && request.url === '/watch-disabled') unmonitoredPageRequests++
+    function respondWithPage() {
+      response.setHeader('content-type', 'text/html')
+      response.end('<!doctype html><html lang="en"><head><title>Compiled worker fixture</title>' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+        (interruptionProof && request.url === '/interrupted' ? '<script src="/interruption-gate.js"></script>' : '') + '</head><body><main>' +
+        '<h1>Choose an action</h1><button id="action" style="width:64px;height:44px"' +
+        (repaired ? ' aria-label="Continue"' : '') + '></button></main></body></html>')
+    }
+    if (request.url === '/watch-opt-in' && firstWatchPageReady) void firstWatchPageReady.then(respondWithPage)
+    else respondWithPage()
   })
   beforeAll(async () => {
     const database = new URL(process.env.DATABASE_URL!)
@@ -555,15 +563,35 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     writeFileSync(join(directory, 'worker.log'), output)
   }, 540_000)
 
-  it.skipIf(!defaultWatchProof)('initializes an unconfigured Site and collects native Flags through the compiled worker timers', async () => {
-    const startedAt = new Date(), ownerId = 'default-watch-' + randomUUID()
-    fixtureUsers.push(ownerId)
-    await prisma.user.create({ data: { id: ownerId, email: ownerId + '@example.test', emailVerified: true, role: 'user' } })
-    const site = await prisma.project.create({ data: { userId: ownerId, name: 'Automatic monitoring fixture', url,
-      canonicalHost: '127.0.0.1', notificationLevel: 'OFF', accountChecksEnabled: false } })
-    expect(site).toMatchObject({ watchInterval: null, watchNextRunAt: null, watchPausedAt: null })
-    // Only Site identity is seeded. All subsequent persistence and admission
-    // belong to the running worker, including defaults, collection and settlement.
+  it.skipIf(!watchProof)('collects native Flags on the first opted-in Watch slot and leaves an unconfigured Site alone', async () => {
+    async function createUnmonitoredSite(path: string) {
+      const id = 'first-watch-' + randomUUID()
+      fixtureUsers.push(id)
+      await prisma.user.create({ data: { id, email: id + '@example.test', emailVerified: true, role: 'user' } })
+      return prisma.project.create({ data: { userId: id, name: 'First monitoring check fixture', url: new URL(path, url).href,
+        canonicalHost: '127.0.0.1', notificationLevel: 'OFF', accountChecksEnabled: false } })
+    }
+    const unmonitored = await createUnmonitoredSite('/watch-disabled')
+    const site = await createUnmonitoredSite('/watch-opt-in')
+    const startedAt = new Date()
+    const before = await loadSiteHome(site.id, { ownerEvidence: true })
+    expect(before?.watch).toMatchObject({ state: 'off', label: 'Not monitored', lastRunAt: null })
+    const page = Promise.withResolvers<void>()
+    firstWatchPageReady = page.promise
+    try {
+      await expect(setProjectWatch({ projectId: site.id, userId: site.userId!, interval: 'weekly' })).resolves.toEqual({ ok: true })
+      await vi.waitFor(async () => {
+        const scheduled = await prisma.runRequest.findFirst({ where: { projectId: site.id, source: 'WATCH' } })
+        expect(readScheduledContext(scheduled?.context).success, output).toBe(true)
+      }, { timeout: 70_000, interval: 250 })
+      const pending = await loadSiteHome(site.id, { ownerEvidence: true })
+      expect(pending?.watch).toMatchObject({ state: 'watching', label: 'First check pending', lastRunAt: null, nextRunAt: expect.any(String) })
+      expect(Date.parse(pending!.watch.nextRunAt!)).toBeGreaterThan(Date.now() + 6 * 86400_000)
+    } finally {
+      page.resolve()
+      firstWatchPageReady = undefined
+    }
+    // Natural worker timers own admission, collection and settlement after the owner's save.
     await vi.waitFor(async () => {
       expect(worker?.exitCode, output).toBeNull()
       expect(await prisma.runRequest.findFirst({ where: { projectId: site.id, source: 'WATCH' } }), output)
@@ -575,7 +603,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     expect(request).toMatchObject({ source: 'WATCH', environment: 'production', executionSpec: { scope: 'SITE' } })
     const schedule = readScheduledContext(request.context)
     expect(schedule.success).toBe(true)
-    if (!schedule.success) throw new Error('Automatic monitoring did not retain its schedule receipt')
+    if (!schedule.success) throw new Error('The first scheduled check did not retain its schedule receipt')
     const current = await prisma.project.findUniqueOrThrow({ where: { id: site.id } })
     expect(current).toMatchObject({ watchInterval: 'WEEKLY', watchConsecutiveFailures: 0, watchLastError: null, watchLeaseUntil: null })
     expect(current.watchLastRunAt!.getTime()).toBeGreaterThanOrEqual(startedAt.getTime())
@@ -594,13 +622,19 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     const occurrence = await prisma.improvementOccurrence.findUniqueOrThrow({ where: { flagId: flag.id } })
     const home = await loadSiteHome(site.id, { ownerEvidence: true })
     expect(home!.flags).toEqual(expect.arrayContaining([expect.objectContaining({ id: occurrence.improvementId, sourceFlagId: flag.id })]))
-    expect(home!.watch.interval).toBe('weekly')
-    const directory = 'test-results/runtime/default-watch-' + userId
+    expect(home!.watch).toMatchObject({ state: 'watching', interval: 'weekly', label: 'Weekly', lastRunAt: current.watchLastRunAt!.toISOString() })
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: unmonitored.id } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
+    expect(await prisma.runRequest.count({ where: { projectId: unmonitored.id } })).toBe(0)
+    expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: unmonitored.id } })).toBeNull()
+    expect(unmonitoredPageRequests).toBe(0)
+    const directory = 'test-results/runtime/first-watch-' + userId
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'observations.json'), JSON.stringify({ startedAt, completedAt: new Date(),
       projectId: site.id, sourceAuditId: request.auditId, nativeCollectionTaskId: collected.id,
       sourceFlagId: flag.id, durableFlagId: occurrence.improvementId, request, schedule: schedule.data,
       savedMonitoring: { interval: current.watchInterval, nextRunAt: current.watchNextRunAt, lastRunAt: current.watchLastRunAt },
+      unmonitoredSite: { projectId: unmonitored.id, scheduled: false, requests: unmonitoredPageRequests },
+      ownerOptIn: 'Production schedule command with explicit weekly choice',
       driver: 'Compiled recovery scheduler timers and installed queue consumers',
       browserSession: false, schedulerCallsFromTest: 0, admissionCallsFromTest: 0, queueCallsFromTest: 0,
       clockOrDueTimeEditsAfterCreation: false, seededAuditOrFindings: false,
@@ -610,7 +644,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     writeFileSync(join(directory, 'worker.log'), output)
   }, 180_000)
 
-  it.skipIf(!defaultWatchProof).each(['rendered page', 'HTTP failure'] as const)
+  it.skipIf(!watchProof).each(['rendered page', 'HTTP failure'] as const)
     ('executes a due journey through the compiled worker during broad review recovery: %s', async mode => {
     const now = new Date(), ownerId = 'watch-broad-recovery-' + randomUUID()
     const usesBrowser = mode === 'rendered page'
@@ -619,11 +653,15 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     await prisma.user.create({ data: { id: ownerId, email: ownerId + '@example.test', emailVerified: true } })
     // Start from a recorded recovery deadline. The compiled worker owns
     // scheduled admission, loopback observation and the outcome projection.
-    const site = await prisma.project.create({ data: { userId: ownerId, name: 'Broad recovery fixture',
-      url: usesBrowser ? url : url + 'capacity-http-only-missing',
-      canonicalHost: '127.0.0.1', notificationLevel: 'OFF', accountChecksEnabled: false, watchInterval: 'WEEKLY',
-      watchNextRunAt: now, watchBroadRetryAt, watchBroadFailureCount: 4,
-      watchConsecutiveFailures: 4, watchLastError: WATCH_MESSAGES.broadRetryPending } })
+    const site = await productTransaction(async tx => {
+      const created = await tx.project.create({ data: { userId: ownerId, name: 'Broad recovery fixture',
+        url: usesBrowser ? url : url + 'capacity-http-only-missing',
+        canonicalHost: '127.0.0.1', notificationLevel: 'OFF', accountChecksEnabled: false, watchInterval: 'WEEKLY',
+        watchNextRunAt: now, watchBroadRetryAt, watchBroadFailureCount: 4,
+        watchConsecutiveFailures: 4, watchLastError: WATCH_MESSAGES.broadRetryPending } })
+      await ensureDefaultMonitoring(tx, created.id, ownerId, now)
+      return created
+    })
     const latest = () => prisma.runRequest.findFirst({ where: { projectId: site.id, source: 'WATCH' },
       include: { assessments: { select: { state: true, auditId: true } } } })
     await vi.waitFor(async () => {
