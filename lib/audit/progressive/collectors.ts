@@ -37,11 +37,11 @@ import { browserCollectionRequirements, httpCollectionRequirements } from './col
 import { PAGE_COLLECTION_UNAVAILABLE, PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
 import { PAGESPEED_PUBLIC_SIGN_IN_REDIRECT, publicLabRedirectsToSignIn } from '../performance-measurement'
 import { dedupeConsoleErrors } from '../console-evidence'
-import { hasRecordedDesktopCollection } from './browser-evidence'
+import { hasRecordedDesktopCollection, hasRecordedDesktopSignIn } from './browser-evidence'
 import { observedSiteName, SITE_NAME_OBSERVATION } from '../checks/site-name-observation'
 import { displayDestination } from '../checks/destination-evidence'
 import { trackingRequestKey } from '../tracking/identity'
-import { isObservedPageCaptureFailure, isPublicSignInRedirect } from '../browser/page-capture'
+import { isObservedPageCaptureFailure, isPublicSignInRedirect, PUBLIC_SIGN_IN_REDIRECT } from '../browser/page-capture'
 import { isSuccessfulPublicGetStatus } from '../http-evidence'
 
 /** Parsing enriches an already collected document. A bounded local retry can
@@ -110,10 +110,13 @@ export const collectionHandlers: TaskHandler[] = [
   { kind: 'keyboard', replay: 'read_only', timeoutMs: 30_000,
     validateResult: artifact => { keyboardEvidenceSchema.parse(artifact.data) },
     async evaluate(context) {
+      const scanAccess = await resolveAuditScanAccess(context.audit.id)
+      if (!context.input.primary && !scanAccess && hasRecordedDesktopSignIn(context.dependencies.values(), context.input.pageUrl))
+        throw new TaskFailure('PAGE_' + PUBLIC_SIGN_IN_REDIRECT.toUpperCase(), false)
       let refused = 0
       const session = await createAuditPage(await getAuditBrowser(), context.input.pageUrl, {
         profile: DESKTOP_CAPTURE_PROFILE, journeySafe: true, readOnlyInteractions: true, requirePublicLanding: true, deadline: context.deadline,
-        scanAccess: await resolveAuditScanAccess(context.audit.id),
+        scanAccess,
         onSafetyRefusal: () => { refused++ },
       })
       try {

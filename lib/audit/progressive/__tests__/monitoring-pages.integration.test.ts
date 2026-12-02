@@ -32,7 +32,7 @@ run('Observed Site page monitoring continuity', () => {
   let entrySignIn: 'both' | 'browser' | null = null
   let performance: 'failed' | 'partial' | 'missing-peer' | 'healthy' | null = null
   let representativePath = '/'
-  let pageResponse: 'failed' | 'challenge' | 'healthy' = 'healthy'
+  let pageResponse: 'failed' | 'challenge' | 'sign-in' | 'healthy' = 'healthy'
   let worker: ReturnType<typeof startWorker> | undefined
   const requests: string[] = []
   const server = createServer((request, response) => {
@@ -73,6 +73,9 @@ run('Observed Site page monitoring continuity', () => {
       return
     }
     const pricing = request.url === '/pricing'
+    if (pricing && pageResponse === 'sign-in') {
+      response.writeHead(302, { location: '/login?discovery-fixture' }); response.end(); return
+    }
     response.setHeader('content-type', 'text/html')
     if (pricing && pageResponse !== 'healthy') {
       response.statusCode = pageResponse === 'failed' ? 503 : 200
@@ -110,7 +113,10 @@ run('Observed Site page monitoring continuity', () => {
         await page.route('**', async route => {
           const resource = new URL(route.request().url())
           if (resource.origin !== origin) { await route.abort('blockedbyclient'); return }
-          if (resource.href === origin + '/' && (entrySignIn === 'both' || entrySignIn === 'browser' && page.viewportSize()!.width > 600)) {
+          const entryRedirect = resource.href === origin + '/' &&
+            (entrySignIn === 'both' || entrySignIn === 'browser' && page.viewportSize()!.width > 600)
+          const linkedRedirect = resource.href === peer && pageResponse === 'sign-in'
+          if (entryRedirect || linkedRedirect) {
             await route.fulfill({ status: 200, contentType: 'text/html',
               body: '<!doctype html><title>Redirecting</title><script>addEventListener("DOMContentLoaded",()=>setTimeout(()=>location.replace("/login?discovery-fixture"),180))</script>' })
             return
@@ -133,7 +139,7 @@ run('Observed Site page monitoring continuity', () => {
     }
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()))
     vi.restoreAllMocks(); vi.unstubAllGlobals()
-    const fixtureUsers = [userId, userId + '-http-fallback', userId + '-discovered-gap', userId + '-category-gap']
+    const fixtureUsers = [userId, userId + '-keyboard', userId + '-http-fallback', userId + '-discovered-gap', userId + '-category-gap']
     try {
       await prisma.audit.deleteMany({ where: { userId: { in: fixtureUsers } } })
       await prisma.user.deleteMany({ where: { id: { in: fixtureUsers } } })
@@ -232,6 +238,45 @@ run('Observed Site page monitoring continuity', () => {
     expect(await prisma.improvementOccurrence.findUniqueOrThrow({ where: { flagId: recurrence.id } })).toMatchObject({ improvementId: source.improvementId })
     oversizedEntry = false
   }, 360_000)
+
+  it('uses the linked desktop sign-in observation without opening another keyboard browser context', async () => {
+    const owner = userId + '-keyboard', siteId = projectId + '-keyboard'
+    await prisma.user.create({ data: { id: owner, email: owner + '@example.test', auditsLimit: 100 } })
+    await prisma.project.create({ data: { id: siteId, userId: owner, name: 'Linked keyboard coverage',
+      canonicalHost: 'example.com', url: origin + '/' } })
+    const wasLinked = linked
+    linked = true
+    try {
+      const initial = await requestSiteRun({ projectId: siteId, userId: owner, outcomeIds: [], source: 'WEB',
+        scope: 'SITE', idempotencyKey: 'pages-keyboard-public' })
+      await complete(initial.auditId!)
+      const publicKeyboard = await prisma.auditExecutionTask.findFirstOrThrow({ where: {
+        auditId: initial.auditId!, pageUrl: peer, workKind: 'keyboard',
+      } })
+      expect(publicKeyboard).toMatchObject({ workState: 'COMPLETED', browserMeteredGenerations: 1 })
+      expect(publicKeyboard.browserCapacityMs).toBeGreaterThan(0)
+
+      pageResponse = 'sign-in'
+      const tick = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000)
+      const watch = await requestScheduledSiteRun({ projectId: siteId, userId: owner, interval: 'weekly', scheduledAt: tick, now: tick })
+      await complete(watch.auditId!)
+      const blocked = await prisma.auditExecutionTask.findFirstOrThrow({ where: {
+        auditId: watch.auditId!, pageUrl: peer, workKind: 'keyboard',
+      } })
+      const desktop = await prisma.auditExecutionTask.findFirstOrThrow({ where: {
+        auditId: watch.auditId!, pageUrl: peer, workKind: 'browser', targetKey: { endsWith: ':browser' },
+      } })
+      expect(desktop).toMatchObject({ workState: 'COMPLETED', workResult: { data: { snapshot: { publicSignInRedirect: true } } } })
+      expect(blocked).toMatchObject({ workState: 'BLOCKED', workErrorCode: 'PAGE_PUBLIC_SIGN_IN_REDIRECT',
+        workAttempts: 1, browserCapacityMs: 0, workDependencies: [desktop.targetKey.slice(5)] })
+      expect(await prisma.auditVerificationReceipt.findFirstOrThrow({ where: {
+        auditId: watch.auditId!, scopeKey: 'page:' + peer, targetKey: 'module:keyboard',
+      } })).toMatchObject({ status: 'COMPLETED', detail: { complete: false, passed: false,
+        limitation: expect.stringContaining('reached sign-in') } })
+      expect(await prisma.flag.count({ where: { auditId: watch.auditId!, pageUrl: peer,
+        checkId: { in: ['focus-visible-missing', 'keyboard-nav-trap', 'keyboard-tab-order'] } } })).toBe(0)
+    } finally { pageResponse = 'healthy'; linked = wasLinked }
+  }, 180_000)
 
   it('discovers public HTTP links and retries scheduled browser evidence when only the browser reaches sign-in', async () => {
     const owner = userId + '-http-fallback', siteId = projectId + '-http-fallback'

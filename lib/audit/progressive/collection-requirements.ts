@@ -57,7 +57,7 @@ export function browserCollectionRequirements(consumers: readonly Consumer[], ch
     { collectMobile: false, collectAccessibility: false, collectPublicSignals: false }
   for (const consumer of consumers) {
     if (consumer.workKind === 'motion') { result.collectMobile = true; continue }
-    if (['judge', 'finalize', 'flow', 'journeys', 'search', 'discovery', 'cross-page'].includes(consumer.workKind ?? '')) continue
+    if (['judge', 'finalize', 'flow', 'journeys', 'search', 'discovery', 'cross-page', 'keyboard'].includes(consumer.workKind ?? '')) continue
     if (consumer.workKind !== 'check') return { ...complete }
     const input = taskInputSchema.safeParse(consumer.workInput)
     if (input.success && input.data.module === 'network') continue

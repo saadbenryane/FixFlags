@@ -57,7 +57,7 @@ export function pageTaskPlan(input: TaskInput, spec: ExecutionSpec): TaskPlan[] 
   if (motionRequested(spec)) plans.push(make('motion', [prefix + (independentProfiles ? ':browser-mobile' : ':browser')]))
   if (modules.has('overlays')) plans.push({ ...make('overlays'), input: { ...input, device: 'desktop' } },
     { ...make('overlays', [], 'overlays-mobile'), input: { ...input, device: 'mobile' } })
-  if (modules.has('keyboard')) plans.push(make('keyboard', [], 'keyboard-evidence'))
+  if (modules.has('keyboard')) plans.push(make('keyboard', linkedPublicPage ? [prefix + ':browser'] : [], 'keyboard-evidence'))
   if (spec.engagementCollection === 'split-v1' && modules.has('network')) plans.push(make('check', [prefix + ':browser'], 'network'))
   if (modules.has('mobile-navigation')) plans.push(make('flow', [], 'mobile-navigation'))
   for (const [module, definition] of Object.entries(CHECK_MODULES)) {

@@ -27,7 +27,7 @@ import { CHECK_MODULES } from '@/lib/audit/checks/definitions'
 import { keyboardEvidenceSchema } from '../browser/keyboard-probe'
 import { runKeyboardChecks } from '../checks/keyboard'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
-import { PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
+import { PUBLIC_BROWSER_SIGN_IN_LIMITATION, PUBLIC_LAB_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
 import { readExecutionSpec } from '@/lib/sites/domain/execution-spec'
 import { suppressFlagsForPageRole } from '../suppression'
 import { evaluateSearchIsolated } from './cpu'
@@ -178,7 +178,6 @@ export const evaluatorHandlers: TaskHandler[] = [
           ]
           applicable = true
           complete = false
-          limitation = 'Keyboard navigation was not collected. Focus, tab order, and popup behavior remain unknown.'
         } else {
           const evidence = keyboardEvidenceSchema.parse(readArtifact(task.workResult, 'keyboard').data)
           const checked = runKeyboardChecks(evidence)
@@ -290,7 +289,9 @@ export const evaluatorHandlers: TaskHandler[] = [
         assertions = uncollectedCheckAssertions(assertions)
         complete = false
         applicable = true
-        limitation = UNCOLLECTED_CHECK_LIMITATION
+        const keyboardReachedSignIn = sourceKind === 'keyboard' && [...context.dependencies.values()].some(task =>
+          task.workKind === 'keyboard' && task.workState === 'BLOCKED' && task.workErrorCode === 'PAGE_' + PUBLIC_SIGN_IN_REDIRECT.toUpperCase())
+        limitation = keyboardReachedSignIn ? PUBLIC_BROWSER_SIGN_IN_LIMITATION : UNCOLLECTED_CHECK_LIMITATION
       }
       if (sourceKind === 'browser' && (desktopDiverted || mobileDiverted)) {
         complete = false

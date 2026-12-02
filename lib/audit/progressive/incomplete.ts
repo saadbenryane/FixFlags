@@ -16,6 +16,7 @@ import { formatRecordedRepairGuidance } from '@/lib/improvements/repair-guidance
 import { RUBRIC_ORDER } from '../constants'
 import { SEARCH_LOCAL_MODULES } from '../search/definitions'
 import { PUBLIC_SIGN_IN_REDIRECT } from '../browser/page-capture'
+import { PUBLIC_BROWSER_SIGN_IN_LIMITATION } from '@/lib/marketing/copy/page-evidence'
 
 const PRESCRIPTION_TERMINAL = new Set(['COMPLETED', 'BLOCKED', 'EXHAUSTED'])
 
@@ -204,7 +205,7 @@ export async function publishUnfinishedCoverage(tx: Prisma.TransactionClient, ta
       const scopeKey = 'page:' + input.pageUrl + (input.device ? ':device:' + input.device : '') + ':unfinished:' + task.id
       const receipt = definition ? checkReceiptSchema.parse({ kind: 'site-module-check', version: 1, module: executionModule,
         pageUrl: input.pageUrl, passed: false, applicable: true, complete: false, failed: true, assertions: [],
-        ...(reason === 'PAGE_' + PUBLIC_SIGN_IN_REDIRECT.toUpperCase() ? { limitation: 'The browser reached sign-in. The requested page could not be inspected.' } : {}),
+        ...(reason === 'PAGE_' + PUBLIC_SIGN_IN_REDIRECT.toUpperCase() ? { limitation: PUBLIC_BROWSER_SIGN_IN_LIMITATION } : {}),
       })
         : { kind: 'unavailable-check', version: 1, module: executionModule, failed: true }
       await tx.auditVerificationReceipt.upsert({ where: { auditId_targetKey_scopeKey: {

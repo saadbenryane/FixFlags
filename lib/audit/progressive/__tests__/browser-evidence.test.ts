@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditExecutionTask } from '@prisma/client'
-import { hasRecordedDesktopCollection, readBrowserEvidence } from '../browser-evidence'
+import { hasRecordedDesktopCollection, hasRecordedDesktopSignIn, readBrowserEvidence } from '../browser-evidence'
 import { serializeArtifact } from '../contracts'
 
 const window = (complete: boolean, errors = 0) => ({ complete, finalUrl: complete ? 'https://example.com/' : null,
@@ -27,6 +27,20 @@ describe('independent browser observation assembly', () => {
     const snapshot = { desktopHttpStatus: 200, desktopFinalUrl: pageUrl, desktopLoadExperience: { observation } }
     expect(hasRecordedDesktopCollection(snapshot, pageUrl)).toBe(true)
     expect(hasRecordedDesktopCollection({ ...snapshot, desktopLoadExperience: { observation: { ...observation, interrupted: true } } }, pageUrl)).toBe(false)
+  })
+  it('reuses only a settled desktop sign-in redirect for the exact requested page', () => {
+    const pageUrl = 'https://example.com/pricing'
+    const observation = task('desktop')
+    observation.workInput = { pageUrl, position: 1, primary: false, role: 'linked', device: 'desktop' }
+    const signIn = { desktopFinalUrl: 'https://example.com/login', desktopHttpStatus: 200, publicSignInRedirect: true }
+    observation.workResult = serializeArtifact('browser', { snapshot: signIn })
+
+    expect(hasRecordedDesktopSignIn([observation], pageUrl)).toBe(true)
+    expect(hasRecordedDesktopSignIn([observation], 'https://example.com/contact')).toBe(false)
+    expect(hasRecordedDesktopSignIn([{ ...observation, workState: 'EXHAUSTED' }], pageUrl)).toBe(false)
+    expect(hasRecordedDesktopSignIn([{ ...observation, workInput: { ...observation.workInput, device: 'mobile' } }], pageUrl)).toBe(false)
+    const partial = { ...observation, workResult: serializeArtifact('browser', { snapshot: { ...signIn, desktopHttpStatus: 206 } }) }
+    expect(hasRecordedDesktopSignIn([partial], pageUrl)).toBe(false)
   })
   it('never renews a joined observation with the later profile timestamp', () => {
     const desktop = task('desktop'), mobile = task('mobile')

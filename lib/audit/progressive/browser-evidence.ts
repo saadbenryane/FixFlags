@@ -1,5 +1,5 @@
 import type { AuditExecutionTask } from '@prisma/client'
-import { readArtifact, TaskFailure } from './contracts'
+import { readArtifact, TaskFailure, taskInputSchema } from './contracts'
 import { browserArtifactSchema, screenshotSnapshotSchema } from './snapshots'
 import { dedupeConsoleErrors } from '../console-evidence'
 import { z } from 'zod'
@@ -25,6 +25,27 @@ export function hasRecordedDesktopCollection(snapshot: unknown, pageUrl: string)
 }
 
 type BrowserTask = Pick<AuditExecutionTask, 'workKind' | 'workState' | 'workInput' | 'workResult'>
+
+const signInArtifact = z.object({ kind: z.literal('browser'), version: z.literal(1),
+  data: z.object({ snapshot: desktopCollectionSnapshotSchema.pick({
+    desktopHttpStatus: true, desktopFinalUrl: true, publicSignInRedirect: true,
+  }) }) })
+
+/** A linked public page can reuse its own settled desktop access boundary.
+ * Inconclusive, alternate-device and differently scoped evidence need their own probe. */
+export function hasRecordedDesktopSignIn(tasks: Iterable<BrowserTask>, pageUrl: string) {
+  return [...tasks].some(task => {
+    if (task.workKind !== 'browser' || task.workState !== 'COMPLETED') return false
+    const input = taskInputSchema.safeParse(task.workInput)
+    if (!input.success || input.data.pageUrl !== pageUrl || input.data.device === 'mobile') return false
+    const artifact = signInArtifact.safeParse(task.workResult)
+    if (!artifact.success) return false
+    const snapshot = artifact.data.data.snapshot
+    return snapshot.publicSignInRedirect === true && Boolean(snapshot.desktopFinalUrl)
+      && snapshot.desktopFinalUrl !== pageUrl && snapshot.desktopHttpStatus != null
+      && isSuccessfulPublicGetStatus(snapshot.desktopHttpStatus)
+  })
+}
 
 function readBrowserProfiles(tasks: Iterable<BrowserTask>) {
   const sources = [...tasks].filter(task => task.workKind === 'browser' && task.workState === 'COMPLETED' && task.workResult)

@@ -2532,6 +2532,11 @@ Standalone keyboard, form, navigation, primary-action and overlay probes qualify
 their own public landing document before inspecting controls. A recognized
 redirect to sign-in leaves their coverage incomplete. Directly requested sign-in
 pages and admitted credentialed captures retain their own inspection scope.
+Keyboard collection for a linked public Site page waits for the desktop capture
+of that page. When that capture independently confirms a redirect to sign-in,
+the keyboard check records incomplete coverage without opening a second browser
+context. Other desktop outcomes leave the keyboard probe in charge of its own
+landing check.
 Journey planners and walkthroughs apply the same landing qualification before
 provider work or browser actions. Slow replay samples before navigation settles
 and keeps its screenshots in memory until the page qualifies. A detected sign-in

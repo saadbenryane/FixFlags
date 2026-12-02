@@ -55,6 +55,10 @@ describe('recorded browser evidence consumers', () => {
     expect(browserCollectionRequirements([consumer(module), { workKind: 'finalize', workInput: null }]))
       .toEqual({ collectMobile: false, collectAccessibility: false, collectPublicSignals: module === 'trust' ? 'all' : module === 'measurement' ? 'analytics' : false })
   })
+  it('does not broaden collection for a keyboard prerequisite', () => {
+    expect(browserCollectionRequirements([consumer('metadata'), { workKind: 'keyboard', workInput: null }]))
+      .toEqual({ collectMobile: false, collectAccessibility: false, collectPublicSignals: false })
+  })
   it('collects axe for accessibility and both devices for console and native mobile metrics', () => {
     expect(browserCollectionRequirements([consumer('accessibility')])).toEqual({ collectMobile: true, collectAccessibility: true, collectPublicSignals: false })
     expect(browserCollectionRequirements([consumer('accessibility')], { 'buttons-no-text': 1 }))
