@@ -4,6 +4,7 @@ import { CARE_HOME } from '../lib/marketing/copy/care-homepage'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { SITE_RESULTS_GATE as PREVIEW } from '../lib/marketing/copy/site-results-gate'
 import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
+import { CHECK_VISITOR_HANDOFF } from '../lib/audit/check-visitor-handoff'
 
 test.use({ actionTimeout: 15_000 })
 
@@ -23,7 +24,7 @@ test('a signed-out visitor can see and recheck a page failure before signup on a
   if (await consent.isVisible()) await consent.click()
   await page.getByLabel('Website URL').first().fill(`https://example.com${runtime.prefix}/checkout`)
   const admission = page.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' &&
-    response.request().method() === 'POST', { timeout: 15_000 })
+    response.request().method() === 'POST' && response.status() !== CHECK_VISITOR_HANDOFF.preparedStatus, { timeout: 15_000 })
   await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first().click()
   expect((await admission).status()).toBe(201)
   await page.waitForURL(/\/sites\//, { timeout: 15_000 })

@@ -1,6 +1,7 @@
 export const AUDIT_ERRORS = {
   checkFailedTitle: 'Check failed',
   admissionBusy: 'This website request could not finish. Try again in a moment.',
+  visitorCookieRequired: 'Allow essential cookies to keep your check open, then try again.',
   retryCta: 'Retry',
   checkAnotherSite: 'Check another site',
   goHome: 'Go home',

@@ -13,7 +13,8 @@ import { scanAccessInputSchema, parseScanAccessInput } from '@/lib/audit/scan-ac
 import { canUseEphemeralScanAccess } from '@/lib/audit/scan-access-auth'
 import { prisma } from '@/lib/db'
 import { enforceRateLimit, recordRateLimit, requestClientId } from '@/lib/security/rate-limit'
-import { resolveVisitorKey } from '@/lib/sites/visitor-identity'
+import { readVisitorKey, resolveVisitorKey } from '@/lib/sites/visitor-identity'
+import { CHECK_VISITOR_HANDOFF } from '@/lib/audit/check-visitor-handoff'
 import { computeEnqueueDelay, getWorkerQueueEstimate } from '@/lib/queue/estimate'
 import { buildAttribution, parseClientAuditSource } from '@/lib/leads/attribution'
 import { normalizeCampaignTag, normalizeCampaignClickId } from '@/lib/analytics/campaign-attribution'
@@ -21,6 +22,7 @@ import { isAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import { ANALYTICS_CONSENT_COOKIE } from '@/lib/analytics/consent'
 import { readGuideEntry } from '@/lib/analytics/guide-entry'
 import { SITE_URL } from '@/lib/marketing/copy/brand'
+import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 
 const createSchema = z.object({
   url: z.string().url('Enter a valid URL that starts with https://'),
@@ -57,8 +59,26 @@ export async function POST(req: NextRequest) {
     // Abuse control (IP) and identity (private visitor token) are separate.
     // The IP bounds flooding; the visitor key owns the Site board and scopes
     // scan reuse so no visitor inherits another's scan.
+    let visitorKey: string | undefined
+    if (!session?.user) {
+      const prepareVisitor = !parsed.data.parentId && !parsed.data.scanAccess &&
+        req.headers.get(CHECK_VISITOR_HANDOFF.header) === CHECK_VISITOR_HANDOFF.version
+      if (prepareVisitor) {
+        visitorKey = (await readVisitorKey()) ?? undefined
+        if (!visitorKey) {
+          // Return the cookie before creating anything the visitor could lose.
+          await resolveVisitorKey()
+          const response = apiError(AUDIT_ERRORS.visitorCookieRequired, CHECK_VISITOR_HANDOFF.preparedStatus, {
+            code: CHECK_VISITOR_HANDOFF.preparedCode,
+          })
+          response.headers.set('Cache-Control', 'private, no-store')
+          return response
+        }
+      } else {
+        visitorKey = await resolveVisitorKey()
+      }
+    }
     const clientId = requestClientId(req.headers)
-    const visitorKey = session?.user ? undefined : await resolveVisitorKey()
 
     const criticalPath = parsed.data.mode !== 'single'
 

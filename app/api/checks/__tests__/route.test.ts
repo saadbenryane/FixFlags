@@ -13,9 +13,12 @@ const prismaMock = vi.hoisted(() => ({
 }))
 const getSession = vi.hoisted(() => vi.fn())
 const checkAndPlan = vi.hoisted(() => vi.fn())
+const readVisitorKey = vi.hoisted(() => vi.fn())
+const resolveVisitorKey = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/auth', () => ({ auth: { api: { getSession } } }))
+vi.mock('@/lib/sites/visitor-identity', () => ({ readVisitorKey, resolveVisitorKey }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('@/lib/audit/create-audit', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/audit/create-audit')>()
@@ -52,6 +55,7 @@ import { POST } from '@/app/api/checks/route'
 import { AuditLimitError } from '@/lib/audit/create-audit'
 import { SITE_URL } from '@/lib/marketing/copy/brand'
 import { ANALYTICS_CONSENT_COOKIE } from '@/lib/analytics/consent'
+import { enforceRateLimit, recordRateLimit } from '@/lib/security/rate-limit'
 
 function makeUser(overrides: Record<string, unknown> = {}) {
   return {
@@ -63,10 +67,10 @@ function makeUser(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function postReq(body: Record<string, unknown> = { url: 'https://example.com' }) {
+function postReq(body: Record<string, unknown> = { url: 'https://example.com' }, requestHeaders?: HeadersInit) {
   return {
     json: async () => body,
-    headers: new Headers(),
+    headers: new Headers(requestHeaders),
     nextUrl: new URL('http://localhost/api/checks'),
   } as unknown as NextRequest
 }
@@ -75,6 +79,8 @@ describe('POST /api/checks - billing gating enforcement', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getSession.mockResolvedValue(null)
+    readVisitorKey.mockResolvedValue(null)
+    resolveVisitorKey.mockResolvedValue('anon-v1:0123456789abcdef')
     checkAndPlan.mockResolvedValue({
       reportId: 'audit-1',
       siteId: 'project-1',
@@ -82,6 +88,34 @@ describe('POST /api/checks - billing gating enforcement', () => {
       status: 'QUEUED',
       reused: false,
     })
+  })
+
+  it('prepares the private visitor before counting or admitting the first browser check', async () => {
+    const request = () => postReq(undefined, { 'x-fixflags-check-visitor': '1' })
+    const prepared = await POST(request())
+    expect(prepared.status).toBe(409)
+    expect(prepared.headers.get('cache-control')).toBe('private, no-store')
+    expect(await prepared.json()).toMatchObject({ code: 'CHECK_VISITOR_PREPARED' })
+    expect(resolveVisitorKey).toHaveBeenCalledOnce()
+    expect(enforceRateLimit).not.toHaveBeenCalled()
+    expect(recordRateLimit).not.toHaveBeenCalled()
+    expect(checkAndPlan).not.toHaveBeenCalled()
+
+    const visitorKey = 'anon-v1:0123456789abcdef'
+    readVisitorKey.mockResolvedValue(visitorKey)
+    expect((await POST(request())).status).toBe(201)
+    expect(resolveVisitorKey).toHaveBeenCalledOnce()
+    expect(checkAndPlan).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ visitorKey }))
+    expect(enforceRateLimit).toHaveBeenCalledTimes(2)
+  })
+
+  it('admits a signed-in browser check without preparing a visitor cookie', async () => {
+    getSession.mockResolvedValue({ user: makeUser() })
+    const response = await POST(postReq(undefined, { 'x-fixflags-check-visitor': '1' }))
+    expect(response.status).toBe(201)
+    expect(checkAndPlan).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userId: 'user-1' }))
+    expect(readVisitorKey).not.toHaveBeenCalled()
+    expect(resolveVisitorKey).not.toHaveBeenCalled()
   })
 
   it.each(['not a URL', 'ftp://example.com', 'https://user:password@example.com', 'https://example.internal'])

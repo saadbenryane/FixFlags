@@ -10,6 +10,7 @@ import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 import { ANALYTICS_CONSENT_COPY } from '@/lib/marketing/copy/legal'
 import { PRICING } from '@/lib/marketing/copy/plans'
 import { SITE_RESULTS_GATE as PREVIEW } from '@/lib/marketing/copy/site-results-gate'
+import { CHECK_VISITOR_HANDOFF } from '@/lib/audit/check-visitor-handoff'
 
 // Context routing disables HTTP cache in every supported engine. Page routes
 // retain precedence so failure injection observes the actual network request.
@@ -609,7 +610,8 @@ test('service, SaaS and booking pages start real previews of the submitted publi
       const page = await context.newPage()
       await page.goto(`/solutions/${segment}`)
       await page.getByLabel('Website URL').fill(`${process.env.E2E_AUDIT_URL}/${target}`)
-      const started = page.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST')
+      const started = page.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' &&
+        response.request().method() === 'POST' && response.status() !== CHECK_VISITOR_HANDOFF.preparedStatus)
       await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).click()
       expect((await started).status(), segment).toBe(201)
       await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 55_000 })

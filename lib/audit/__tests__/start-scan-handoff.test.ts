@@ -43,6 +43,48 @@ describe('startScanWithHandoff', () => {
     })
   })
 
+  it('continues once after the server prepares the private visitor', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 'CHECK_VISITOR_PREPARED' }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ siteId: 'private-site', reportId: 'private-check' }, { status: 201 }))
+    vi.stubGlobal('fetch', request)
+
+    const body = { url: 'https://example.com/' }
+    await expect(startScanWithHandoff({ url: body.url, body, navigate }))
+      .resolves.toEqual({ ok: true, siteId: 'private-site', reportId: 'private-check' })
+    expect(request).toHaveBeenCalledTimes(2)
+    for (const [path, options] of request.mock.calls) {
+      expect(path).toBe('/api/checks')
+      expect(options).toMatchObject({
+        method: 'POST', body: JSON.stringify(body), headers: { 'x-fixflags-check-visitor': '1' },
+      })
+    }
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/sites/private-site')
+  })
+
+  it('shows how to proceed when necessary cookies remain unavailable', async () => {
+    const request = vi.fn(() => Promise.resolve(Response.json({ code: 'CHECK_VISITOR_PREPARED' }, { status: 409 })))
+    vi.stubGlobal('fetch', request)
+    await expect(startScanWithHandoff({ url: 'https://example.com/', body: {}, navigate })).resolves.toMatchObject({
+      ok: false, code: 'CHECK_VISITOR_PREPARED', message: expect.stringContaining('cookies'),
+    })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('abandons the handoff without admitting a check when the initiating view is gone', async () => {
+    const owner = new AbortController()
+    const request = vi.fn().mockResolvedValue({ status: 409, json: async () => {
+      owner.abort()
+      return { code: 'CHECK_VISITOR_PREPARED' }
+    } })
+    vi.stubGlobal('fetch', request)
+    await expect(startScanWithHandoff({ url: 'https://example.com/', body: {}, navigate, signal: owner.signal }))
+      .resolves.toMatchObject({ ok: false })
+    expect(request).toHaveBeenCalledOnce()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
   it.each(['visitor', 'network', 'unknown'])('parses the supported anonymous limit scope: %s', async anonymousLimit => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'AUTH_REQUIRED', message: 'Continue with a free account.',
       action: 'signup', anonymousLimit }, { status: 402 })))

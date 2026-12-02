@@ -2,9 +2,11 @@
 
 import { parseApiErrorResponse } from '@/lib/api/parse-error'
 import { trackEvent } from '@/lib/analytics/events'
-import { fetchJsonWithDeadline } from '@/lib/api/client-request'
+import { fetchJsonWithDeadline, withClientDeadline } from '@/lib/api/client-request'
 import { setActiveAudit } from '@/lib/audit/active-audit'
 import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
+import { CHECK_VISITOR_HANDOFF, isCheckVisitorPrepared } from '@/lib/audit/check-visitor-handoff'
+import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 
 type CreateCheckBody = Record<string, unknown>
 
@@ -44,14 +46,22 @@ export async function startScanWithHandoff(
   options: StartScanOptions
 ): Promise<CreateCheckResult> {
   try {
-    const { response: res, body } = await fetchJsonWithDeadline(options.endpoint ?? '/api/checks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options.body),
-      signal: options.signal,
-    })
+    const endpoint = options.endpoint ?? '/api/checks'
+    const startsBrowserCheck = endpoint === '/api/checks' && !options.body.parentId
+    const headers = { 'Content-Type': 'application/json',
+      ...(startsBrowserCheck ? { [CHECK_VISITOR_HANDOFF.header]: CHECK_VISITOR_HANDOFF.version } : {}) }
+    const requestBody = JSON.stringify(options.body)
+    const { response: res, body } = await withClientDeadline(async signal => {
+      const request = () => fetchJsonWithDeadline(endpoint, { method: 'POST', headers, body: requestBody, signal })
+      const initial = await request()
+      // Only the explicit response that precedes admission permits an automatic continuation.
+      return startsBrowserCheck && isCheckVisitorPrepared(initial.response.status, initial.body) ? request() : initial
+    }, options.signal)
 
     if (!res.ok) {
+      if (startsBrowserCheck && isCheckVisitorPrepared(res.status, body)) {
+        return { ok: false, code: CHECK_VISITOR_HANDOFF.preparedCode, status: res.status, message: AUDIT_ERRORS.visitorCookieRequired }
+      }
       const parsed = await parseApiErrorResponse(res, body)
       return {
         ok: false,

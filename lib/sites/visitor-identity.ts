@@ -83,8 +83,8 @@ export async function resolveVisitorKey(
   options: VisitorCookieOptions = { setCookie: true }
 ): Promise<string> {
   const store = await readCookieStore()
-  const existing = store?.get(ANON_VISITOR_COOKIE)?.value
-  if (isWellFormedVisitorId(existing)) return existing
+  const existing = storedVisitorKey(store)
+  if (existing) return existing
 
   const minted = generateVisitorId()
   // Outside a request (worker, CLI, script) there is no cookie jar to write to.
@@ -142,9 +142,17 @@ async function persistVisitorCookie(
  * exists so that resolution never collapses onto a shared literal.
  */
 export async function peekVisitorKey(): Promise<string> {
-  const existing = (await readCookieStore())?.get(ANON_VISITOR_COOKIE)?.value
-  if (isWellFormedVisitorId(existing)) return existing
-  return generateVisitorId()
+  return await readVisitorKey() ?? generateVisitorId()
+}
+
+/** Read the stored visitor key without issuing a new one. */
+export async function readVisitorKey(): Promise<string | null> {
+  return storedVisitorKey(await readCookieStore())
+}
+
+function storedVisitorKey(store: Awaited<ReturnType<typeof readCookieStore>>): string | null {
+  const value = store?.get(ANON_VISITOR_COOKIE)?.value
+  return isWellFormedVisitorId(value) ? value : null
 }
 
 /** `cookies()` throws outside a request scope; treat that as "no jar". */

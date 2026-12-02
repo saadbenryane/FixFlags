@@ -15,7 +15,7 @@ import { TASK_QUEUES } from '@/lib/audit/progressive/queues'
 import { siteFlagPanelSchema } from '@/lib/sites/flag-panel'
 import { siteHomeViewSchema } from '@/lib/sites/site-view-contract'
 import { readSitePreview } from '@/lib/sites/results-gate-contract'
-import { chromium, expect as browserExpect, type Page } from '@playwright/test'
+import { chromium, expect as browserExpect, type Page, type Response as BrowserResponse } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { inspectAccessibilityViolations } from '../../e2e/approved-contrast'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
@@ -53,6 +53,9 @@ import { checkArtifactSchema } from '@/lib/audit/progressive/results'
 import { performanceMeasurementSchema } from '@/lib/audit/performance-measurement-contract'
 import { enqueueAiReview } from '@/lib/audit/enqueue-ai-review'
 import { taskInputSchema } from '@/lib/audit/progressive/contracts'
+import { CHECK_VISITOR_HANDOFF } from '@/lib/audit/check-visitor-handoff'
+import { ANON_VISITOR_COOKIE } from '@/lib/sites/visitor-identity'
+import { ANON_AUDIT_IDS_COOKIE } from '@/lib/audit/usage'
 
 const authProof = process.env.COMPILED_AUTH_REQUIRED === 'true'
 const pageSpeedProof = process.env.COMPILED_PAGESPEED_REQUIRED === 'true'
@@ -1333,11 +1336,50 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     await context.tracing.start({ screenshots: true, snapshots: true })
     try {
       await page.goto('/')
-      await page.getByRole('textbox', { name: 'Website URL' }).first().fill(target)
-      const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST')
-      await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first().click()
+      const input = page.getByRole('textbox', { name: 'Website URL' }).first()
+      const submit = page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first()
+      const isCheck = (response: BrowserResponse) => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST'
+      let dropped: { siteId: string; reportId: string } | undefined
+      if (signupProof) {
+        await page.route(webOrigin + '/api/checks', async route => {
+          const request = route.request()
+          const headers = await request.allHeaders()
+          if (!headers.cookie?.split('; ').some(cookie => cookie.startsWith(ANON_VISITOR_COOKIE + '='))) {
+            await route.continue()
+            return
+          }
+          expect(await prisma.audit.count({ where: { url: target } })).toBe(0)
+          // Commit the request in the real server and drop its response, including
+          // the signed claim cookie, before the browser receives it.
+          const admitted = await fetch(request.url(), { method: 'POST', headers, body: request.postData(),
+            signal: AbortSignal.timeout(10_000) })
+          expect(admitted.status).toBe(201)
+          dropped = await admitted.json()
+          await route.abort('connectionreset')
+        }, { times: 2 })
+      }
+      await input.fill(target)
+      const prepared = page.waitForResponse(response => isCheck(response) && response.status() === CHECK_VISITOR_HANDOFF.preparedStatus)
+      const submitted = page.waitForResponse(response => isCheck(response) && response.status() !== CHECK_VISITOR_HANDOFF.preparedStatus)
+      await submit.click()
+      expect(await (await prepared).json()).toMatchObject({ code: CHECK_VISITOR_HANDOFF.preparedCode })
+      if (signupProof) {
+        await browserExpect(page.getByRole('alert').filter({ hasText: 'Try again' })).toBeVisible()
+        expect(dropped).toMatchObject({ siteId: expect.any(String), reportId: expect.any(String) })
+        expect(await context.cookies()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: ANON_VISITOR_COOKIE, httpOnly: true }),
+        ]))
+        expect((await context.cookies()).find(cookie => cookie.name === ANON_AUDIT_IDS_COOKIE)).toBeUndefined()
+        await browserExpect(input).toHaveValue(target)
+        await submit.click()
+      }
       const response = await submitted, admitted = await response.json()
       expect(response.ok(), JSON.stringify(admitted) + '\n' + output).toBe(true)
+      if (signupProof) {
+        expect(admitted).toMatchObject({ ...dropped, reused: true })
+        expect(await prisma.audit.count({ where: { url: target } })).toBe(1)
+        expect(await prisma.siteLifecycleEvent.count({ where: { idempotencyKey: `analyze_started:${admitted.reportId}` } })).toBe(1)
+      }
       expect(admitted.siteId).toEqual(expect.any(String))
       expect(admitted.reportId).toEqual(expect.any(String))
       const provisionalId = admitted.siteId
@@ -1383,7 +1425,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         const check = guest.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first()
         const secondUrl = 'https://example.com/pricing'
         await input.fill(secondUrl)
-        const requested = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST')
+        const requested = guest.waitForResponse(response => isCheck(response) && response.status() !== CHECK_VISITOR_HANDOFF.preparedStatus)
         await check.click()
         const refused = await requested
         expect(refused.status()).toBe(402)
@@ -1466,6 +1508,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
         sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
+        visitorCookiePreparedBeforeAdmission: true, recoveredAfterFirstAdmissionResponseDropped: signupProof,
         confirmedVisitorAndNetworkLimits: true, costRequestCoverageRecorded: true,
         previewCoverage: 'four required checks confirmed', siteReportCoverage: audit.reportCompleteness,
         monitoringActiveAfterClaim: false, openedMonitoringSettingsWithoutScheduling: true,
