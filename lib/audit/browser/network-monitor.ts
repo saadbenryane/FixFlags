@@ -1,4 +1,4 @@
-import type { Page, Request, Response } from 'playwright'
+import type { Page, Request, Response, Route } from 'playwright'
 import { classifyBrowserTrackingRequest } from '../tracking/endpoints'
 import { MAX_TRACKING_REQUESTS, type TrackingEvidence, type TrackingRequest } from '../tracking/contracts'
 import { trackingRedirectKey, trackingRequestKey } from '../tracking/identity'
@@ -36,6 +36,17 @@ export interface NetworkMonitor {
   suppressTracking: (request: Request) => void
   observeLibraries: (channel: NativeSession, mainFrameId: string) => Promise<void>
   dispose: () => void
+}
+
+const pageMonitors = new WeakMap<Page, NetworkMonitor>()
+
+/** A recognized analytics attempt may supply evidence but never leaves the browser. */
+export async function suppressBrowserTrackingEvent(page: Page, route: Route, pageUrl: string): Promise<boolean> {
+  const request = route.request()
+  if (['HEAD', 'OPTIONS'].includes(request.method()) || classifyBrowserTrackingRequest(request, pageUrl)?.role !== 'event') return false
+  pageMonitors.get(page)?.suppressTracking(request)
+  await route.abort('blockedbyclient')
+  return true
 }
 
 const MAX_FAILURES = 40
@@ -101,7 +112,7 @@ function resourceTrackingEndpoint(request: Request, pageOrigin: string) {
   return null
 }
 
-export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMonitor {
+export function attachNetworkMonitor(page: Page, pageOrigin: string, onSuppressed?: (request: Request) => void): NetworkMonitor {
   const failures: NetworkFailureRecord[] = []
   const resources: TechnologyResourceRecord[] = []
   const resourceKeys = new Set<string>()
@@ -286,7 +297,7 @@ export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMon
   page.on('requestfinished', onFinished)
   page.on('requestfailed', onFailed)
 
-  return {
+  const monitor: NetworkMonitor = {
     failures,
     resources,
     resourcesTruncated: () => technologyResourcesTruncated,
@@ -336,6 +347,7 @@ export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMon
       if (!tracked.has(request)) onRequest(request)
       const record = tracked.get(request)
       if (record) { record.state = 'suppressed'; record.reason = 'scanner_suppressed' }
+      onSuppressed?.(request)
     },
     observeLibraries: async (channel, mainFrameId) => {
       try {
@@ -348,6 +360,7 @@ export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMon
     },
     dispose: () => {
       disposed = true
+      if (pageMonitors.get(page) === monitor) pageMonitors.delete(page)
       disposeLibraries?.()
       evidenceChanged()
       page.off('request', onRequest)
@@ -356,4 +369,6 @@ export function attachNetworkMonitor(page: Page, pageOrigin: string): NetworkMon
       page.off('requestfailed', onFailed)
     },
   }
+  pageMonitors.set(page, monitor)
+  return monitor
 }

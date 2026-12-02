@@ -283,5 +283,10 @@ describe('runtime Tracking assessment', () => {
     expect(classifyTrackingEndpoint('https://example.com/collect', 'fetch', 'https://example.com/')).toBeNull()
     expect(classifyTrackingEndpoint('https://example.com/_vercel/insights/view', 'fetch', 'https://example.com/')).toMatchObject({ provider: 'vercel', role: 'event' })
     expect(classifyTrackingEndpoint('https://other.test/_vercel/insights/view', 'fetch', 'https://example.com/')).toBeNull()
+    expect(classifyTrackingEndpoint('https://example.com/cdn-cgi/rum?private=discard', 'xhr', 'https://example.com/')).toEqual({
+      provider: 'cloudflare', role: 'event', hostname: 'example.com', endpoint: '/cdn-cgi/rum',
+    })
+    expect(classifyTrackingEndpoint('https://other.test/cdn-cgi/rum', 'xhr', 'https://example.com/')).toBeNull()
+    expect(classifyTrackingEndpoint('https://example.com/cdn-cgi/rum/elsewhere', 'xhr', 'https://example.com/')).toBeNull()
   })
 })

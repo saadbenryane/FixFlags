@@ -17,6 +17,7 @@ import {
 } from './journey-safety'
 import {
   attachNetworkMonitor,
+  suppressBrowserTrackingEvent,
   type NetworkFailureRecord,
   type NetworkMonitor,
   type TechnologyResourceRecord,
@@ -26,7 +27,6 @@ import { responseEvidenceHeaders } from '../http-evidence'
 import { actionableConsoleErrors } from '../console-evidence'
 import type { ConsoleMessage as RecordedConsoleMessage } from '../console-evidence'
 import { createHmac, randomUUID } from 'node:crypto'
-import { classifyBrowserTrackingRequest } from '../tracking/endpoints'
 import { bindAuditPageObservation } from './observation-scope'
 import { displayDestination } from '../checks/destination-evidence'
 
@@ -205,7 +205,7 @@ export async function createAuditPage(
       }
     : undefined
   const safetyRestrictions: string[] = [], refusedUrls = options.refusedRequestUrls ?? new Set<string>()
-  const network: NetworkMonitor = attachNetworkMonitor(page, targetUrl)
+  const network: NetworkMonitor = attachNetworkMonitor(page, targetUrl, request => refusedUrls.add(request.url()))
   if (options.localFormValidationToken) {
     const bindingName = '__fixflagsLocalRefusal_' + options.localFormValidationToken.replaceAll('-', '')
     await context.exposeBinding(bindingName, () => {
@@ -253,12 +253,7 @@ export async function createAuditPage(
     const fallback = () => { assertActive(); return route.fallback() }
     // Observe the browser's own attempts without replaying or manufacturing
     // events. These refusals do not make an unrelated customer action fail.
-    if (classifyBrowserTrackingRequest(request, targetUrl)?.role === 'event' && !['HEAD', 'OPTIONS'].includes(method)) {
-      network.suppressTracking(request)
-      refusedUrls.add(requestUrl)
-      await route.abort('blockedbyclient')
-      return
-    }
+    if (await suppressBrowserTrackingEvent(page, route, targetUrl)) return
     if (options.requestPolicy) {
       const admitted = await options.requestPolicy({ url: requestUrl, method, navigation: request.isNavigationRequest(),
         postData: request.postData(), resourceType: request.resourceType() })

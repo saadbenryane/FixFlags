@@ -8,6 +8,8 @@ import { createAuditPage as createPage, type CreateAuditPageOptions } from '../b
 import { DESKTOP_CAPTURE_PROFILE } from '../browser/capture-profile'
 import { collectKeyboardEvidence } from '../browser/keyboard-probe'
 import { attachNetworkMonitor } from '../browser/network-monitor'
+import { readOnlyInteraction } from '../browser/read-only-interaction'
+import { publicBrowserProxyOptions } from '../browser/public-proxy'
 import { auditPageObservation, bindAuditPageObservation, captureObservationKey } from '../browser/observation-scope'
 import { classifyTrackingEndpoint } from './endpoints'
 import { trackingEvidenceSchema } from './contracts'
@@ -130,13 +132,42 @@ runBrowser('shared Tracking collector in Chromium', () => {
     expect(session.safetyRestrictions).toEqual([])
     session.disposeNetwork()
   })
-  it('keeps recognized telemetry from invalidating independent keyboard navigation', async () => {
-    const session = await fixture('<button onfocus="navigator.sendBeacon(\'https://www.google-analytics.com/g/collect\',\'PRIVATE_PAYLOAD\')">Details</button><button>Next</button>')
+  it.each([['google-analytics', 'https://www.google-analytics.com/g/collect'], ['cloudflare', '/cdn-cgi/rum?private=discard']])(
+    'keeps recognized %s telemetry from invalidating independent keyboard navigation', async (provider, url) => {
+    const session = await fixture(`<button onfocus="navigator.sendBeacon('${url}','PRIVATE_PAYLOAD')">Details</button><button>Next</button>`)
     const keyboard = await collectKeyboardEvidence(page, Date.now() + 8000)
     expect(keyboard.navigationComplete).toBe(true)
     expect(keyboard.limitations).not.toContain('protected_action_refused')
-    expect(session.tracking().requests.some(request => request.role === 'event' && request.state === 'suppressed')).toBe(true)
+    expect(session.tracking().requests).toMatchObject([{ provider, role: 'event', state: 'suppressed', status: null }])
+    expect(JSON.stringify(session.tracking())).not.toMatch(/PRIVATE_PAYLOAD|private=/)
     session.disposeNetwork()
+  })
+
+  it('blocks analytics delivery and contact writes even without an attached page monitor', async () => {
+    const writes: string[] = []
+    const server = createServer((request, response) => {
+      if (request.method === 'POST') writes.push(request.url ?? '')
+      response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><h1>Local read-only control</h1>')
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    const context = await browser.newContext({ proxy: publicBrowserProxyOptions(browser, true), serviceWorkers: 'block' })
+    try {
+      page = await context.newPage()
+      await page.goto(url)
+      const boundary = await readOnlyInteraction(page, url)
+      try {
+        const outcomes = await page.evaluate(async () => (await Promise.allSettled(['/cdn-cgi/rum', '/contact'].map(path =>
+          fetch(path, { method: 'POST', body: 'CONTROLLED_TEST' })))).map(result => result.status))
+        expect(outcomes).toEqual(['rejected', 'rejected'])
+        expect(writes).toEqual([])
+        expect(boundary.refusals()).toBe(1)
+      } finally { await boundary.dispose() }
+    } finally {
+      await context.close()
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
   })
 
   it('blocks recognized event destinations requested as scripts, frames or library redirects', async () => {

@@ -28,6 +28,7 @@ vi.mock('../journey-safety', () => ({
   }),
 }))
 vi.mock('../network-monitor', () => ({
+  suppressBrowserTrackingEvent: vi.fn(async () => false),
   attachNetworkMonitor: () => ({ failures: [], resources: [], resourcesTruncated: () => false, tracking: vi.fn(), setTrackingPhase: vi.fn(), suppressTracking: vi.fn(), dispose: vi.fn() }),
 }))
 import { createAuditPage, isLocalhostAuditUrl } from '../page-session'

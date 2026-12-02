@@ -1,5 +1,5 @@
 import type { Page } from 'playwright'
-import { classifyBrowserTrackingRequest } from '../tracking/endpoints'
+import { suppressBrowserTrackingEvent } from './network-monitor'
 
 /** Local UI observations cannot submit data, navigate or open another window. */
 export async function readOnlyInteraction(page: Page, pageUrl: string) {
@@ -8,9 +8,7 @@ export async function readOnlyInteraction(page: Page, pageUrl: string) {
     const request = route.request()
     let ownPage = false
     try { ownPage = request.frame().page() === page } catch { /* No owning frame means outside this observation. */ }
-    if (ownPage && classifyBrowserTrackingRequest(request, pageUrl)?.role === 'event') {
-      await route.fallback(); return
-    }
+    if (ownPage && await suppressBrowserTrackingEvent(page, route, pageUrl)) return
     if (!ownPage || request.isNavigationRequest() || !['GET', 'HEAD', 'OPTIONS'].includes(request.method().toUpperCase())) {
       refusals++; await route.abort('blockedbyclient')
     } else await route.fallback()

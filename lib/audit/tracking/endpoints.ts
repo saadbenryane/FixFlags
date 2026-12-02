@@ -27,6 +27,7 @@ const RULES: Rule[] = [
   { provider: 'vercel', role: 'event', firstParty: true, path: /^\/_vercel\/insights\/(?:view|event)\/?$/ },
   { provider: 'cloudflare', role: 'library', host: 'static.cloudflareinsights.com', path: /^\/beacon\.min\.js(?:\/[^/]+)?$/, redactedPath: '/beacon.min.js' },
   { provider: 'cloudflare', role: 'event', host: 'cloudflareinsights.com', path: /^\/cdn-cgi\/rum\/?$/ },
+  { provider: 'cloudflare', role: 'event', firstParty: true, path: /^\/cdn-cgi\/rum\/?$/ },
 ]
 
 export function classifyTrackingEndpoint(url: string, resourceType: string, pageOrigin: string): Endpoint | null {
