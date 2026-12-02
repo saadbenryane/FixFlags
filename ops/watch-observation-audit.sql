@@ -136,6 +136,24 @@ WHERE e.detail->'version' = '1'::jsonb
 GROUP BY 1, 2, 3, 4
 ORDER BY 6 DESC, 1, 2, 3, 4;
 
+-- Preserve the original failed stage and cause without exporting task payloads.
+WITH watch_audits AS (
+  SELECT DISTINCT a.id
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+)
+SELECT t."workKind" AS work_kind, e.detail->>'phase' AS failure_stage,
+       e.detail->>'cause' AS diagnostic_cause, e.detail->'issues' AS schema_issues,
+       e.detail->>'prismaCode' AS database_client_code, e.detail->>'sqlState' AS sql_state,
+       count(*) AS attempts, count(DISTINCT a.id) AS executions
+FROM watch_audits a
+JOIN audit_pipeline_events e ON e."auditId" = a.id AND e.event = 'task_interruption_exhausted'
+JOIN audit_execution_tasks t ON t.id = e."executionId" AND t."auditId" = a.id
+WHERE e.detail->'version' = '1'::jsonb
+GROUP BY 1, 2, 3, 4, 5, 6
+ORDER BY 7 DESC, 1, 2, 3, 4, 5, 6;
+
 -- Attribute provider failure from the original attempt receipt. Historical
 -- events without a recorded boundary remain unknown.
 WITH watch_audits AS (

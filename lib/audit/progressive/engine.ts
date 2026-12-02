@@ -584,6 +584,7 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
       const decision = retryDecision({ now: Date.now(), admittedAt: task.workKind === 'prescription' ? task.createdAt.getTime() : original.audit.createdAt.getTime(),
         firstFailureAt: task.workRecoveryUntil ? task.workRecoveryUntil.getTime() - 30 * 60_000 : undefined,
         attempts: task.workAttempts, crash: failure.crash, retryable: failure.retryable, retryAfterMs: failure.retryAfterMs })
+      const interruption = !decision.retry && failure.code === 'TASK_INTERRUPTED' ? interruptionDiagnostic(error) : null
       try {
         await executionTransaction(async tx => {
           // Keep independently collected facts without resetting retry custody.
@@ -605,12 +606,18 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
           } })
           if (!decision.retry && !failure.code.endsWith('_NOT_APPLICABLE')) await publishUnfinishedCoverage(tx, task, failure.code)
           if (!decision.retry) await settleFailedFinalization(tx, task)
+          // Keep the cause with the terminal attempt after deployment logs expire.
+          if (interruption) await tx.auditPipelineEvent.create({ data: {
+            auditId: job.auditId, executionId: task.id, traceId: job.auditId, attempt: task.workAttempts,
+            stage: 'checking', event: 'task_interruption_exhausted', status: 'partial',
+            detail: { version: 1, generation: job.generation, kind: handler.kind, phase, ...interruption },
+          } })
           await recordProgress(tx, job.auditId, { taskId: task.id, kind: handler.kind,
             state: decision.retry ? 'RETRY_WAIT' : failure.retryable ? 'EXHAUSTED' : 'BLOCKED' })
         })
-        if (!decision.retry && failure.code === 'TASK_INTERRUPTED') logger.warn('Execution task exhausted after unclassified interruption', {
+        if (interruption) logger.warn('Execution task exhausted after unclassified interruption', {
           auditId: job.auditId, taskId: task.id, kind: handler.kind, phase, attempts: task.workAttempts,
-          ...interruptionDiagnostic(error),
+          ...interruption,
         })
       } catch (writeError) {
         if (!(writeError instanceof ExecutionOwnershipLost)) throw writeError
@@ -622,7 +629,7 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
 }
 
 /** Website evidence and provider output can appear in exception messages or
- * schema paths. Only emit bounded error categories and machine codes. */
+ * schema paths. Store and log only bounded error categories and machine codes. */
 function interruptionDiagnostic(error: unknown) {
   if (error instanceof ZodError) return { cause: 'schema_validation', issues: [...new Set(error.issues.slice(0, 32).map(issue => issue.code))] }
   if (error instanceof Prisma.PrismaClientKnownRequestError) return { cause: 'persistence',

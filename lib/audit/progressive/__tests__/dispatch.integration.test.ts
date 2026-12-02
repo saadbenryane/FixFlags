@@ -918,7 +918,7 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     } finally { await worker.close() }
   })
 
-  it('logs only bounded diagnostic fields when an unexpected validation failure exhausts its retries', async () => {
+  it('retains only bounded diagnostics for the exact exhausted validation attempt', async () => {
     const { audit, tasks: [task] } = await admission(['http'])
     await prisma.auditExecutionTask.update({ where: { id: task.id }, data: { workAttempts: TASK_CRASH_LIMIT - 1 } })
     const diagnostic = vi.spyOn(logger, 'warn').mockImplementation(() => {})
@@ -934,6 +934,12 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
         cause: 'schema_validation', issues: ['invalid_type'],
       })
       expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(evidence)
+      await executeTask({ auditId: audit.id, taskId: task.id, generation: 1 }, new Map([['http', observer]]))
+      expect(await prisma.auditPipelineEvent.findMany({ where: { auditId: audit.id, event: 'task_interruption_exhausted' },
+        select: { executionId: true, attempt: true, detail: true } })).toEqual([{
+        executionId: task.id, attempt: TASK_CRASH_LIMIT,
+        detail: { version: 1, generation: 1, kind: 'http', phase: 'validation', cause: 'schema_validation', issues: ['invalid_type'] },
+      }])
     } finally { diagnostic.mockRestore() }
   })
 
