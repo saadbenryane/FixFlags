@@ -176,14 +176,17 @@ export async function dispatchTask(taskId: string, canPublish?: () => boolean): 
     const jobId = taskId + '-g' + (task.workGeneration + 1)
     const existingJob = await queue.getJob(jobId)
     const existingState = existingJob ? await existingJob.getState() : null
-    const queuedPriority = existingJob && Date.now() - existingJob.timestamp >= 2 * DELIVERY_RECHECK_MS ? 1 : priority
+    const keepsAttemptOrder = resource === 'pagespeed'
+    const aged = existingJob && Date.now() - existingJob.timestamp >= 2 * DELIVERY_RECHECK_MS
+    const queuedPriority = aged && !keepsAttemptOrder ? 1 : priority
     if (existingJob && (existingState === 'failed' || existingState === 'completed')) await existingJob.retry(existingState)
     else if (!existingJob) await queue.add('audit-task', { auditId: task.auditId, taskId, generation: task.workGeneration + 1 },
       { jobId, attempts: 1, removeOnComplete: 100, removeOnFail: 500,
         priority })
-    else if (['waiting', 'prioritized', 'paused'].includes(existingState ?? '') && existingJob.priority > queuedPriority) {
-      // Reconcile retained deliveries to current admission policy. Promotion
-      // never resets an older observation's place within its priority.
+    else if (['waiting', 'prioritized', 'paused'].includes(existingState ?? '') &&
+      (keepsAttemptOrder ? existingJob.priority !== queuedPriority : existingJob.priority > queuedPriority)) {
+      // Repair stale PageSpeed priorities in either direction. Retained retries
+      // must still wait behind deliveries that have never attempted a request.
       await existingJob.changePriority({ priority: queuedPriority })
     }
     // A delivered job can wait in a busy queue without occupying every recovery

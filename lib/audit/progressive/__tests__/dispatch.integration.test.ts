@@ -799,6 +799,20 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
       await dispatchTask(linked.id)
       const first = await queue.getJob(primary.id + '-g2'), fresh = await queue.getJob(linked.id + '-g1')
       expect(fresh!.opts.priority!).toBeLessThan(first!.opts.priority!)
+      const retryPriority = first!.priority
+      await first!.remove()
+      const retained = await queue.add(first!.name, first!.data, { ...first!.opts,
+        timestamp: Date.now() - 3 * DELIVERY_RECHECK_MS, priority: retryPriority })
+      const recheck = async () => {
+        await prisma.auditExecutionTask.update({ where: { id: primary.id }, data: { workRetryAt: new Date(0) } })
+        expect(await dispatchTask(primary.id)).toBe(true)
+        expect((await queue.getJob(retained.id!))!.priority).toBe(retryPriority)
+      }
+      // Recovery must preserve the attempt class even when a delivery has aged.
+      await recheck()
+      // An earlier worker may already have promoted this saved retry to priority one.
+      await retained.changePriority({ priority: 1 })
+      await recheck()
       const connection = createWorkerRedis(); connections.push(connection)
       worker = new Worker(queue.name, job => executeTask(job.data, selected), { connection })
       workers.push(worker); await worker.waitUntilReady(); await queue.resume()

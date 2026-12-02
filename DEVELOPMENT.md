@@ -171,8 +171,8 @@ PageSpeed requests allow 130 seconds, covering the provider's documented
 for normalization and persistence. Earlier cancellation and Audit recovery
 deadlines still apply. Existing ownership leases renew during long requests.
 Untried PageSpeed work precedes retries, with primary pages first within each
-attempt group. This ordering applies to new deliveries and cannot preempt
-active requests or rewrite priorities already stored in Redis.
+attempt group. Delivery reconciliation restores this ordering for jobs still
+waiting in Redis. Requests already running keep their slots.
 
 ### Quality
 
