@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import ts from 'typescript'
 import { releaseContainerBuildArguments } from './build-release-container.mjs'
+import { writeNextTypeScriptConfig } from './next-typescript-config.mjs'
 
 const sha = 'a'.repeat(40)
 const settings = {
@@ -15,25 +16,34 @@ const settings = {
   BETTER_AUTH_SECRET: 'private-auth-secret',
 }
 describe('release image configuration', () => {
-  it('checks generated route guards in standard and isolated builds while excluding copied output', () => {
+  it('checks only the current build route guards and excludes copied output', () => {
     const root = mkdtempSync(join(tmpdir(), 'fixflags-route-types-'))
     try {
-      const guards = ['.next/types/validator.ts', '.next/types/app/api/example/route.ts',
-        '.next-e2e/types/validator.ts', '.next-e2e/types/app/api/example/route.ts',
-        '.next-verify/types/validator.ts', '.next-verify/types/app/api/example/route.ts']
-      const output = ['.next/standalone/copied.ts', '.next-e2e/standalone/copied.ts',
-        '.next-verify/server/generated.ts', '.next-e2e/cache/generated.ts']
-      for (const file of [...guards, ...output]) {
+      const builds = ['.next', '.next-e2e', '.next-verify', '.next-typecheck']
+      const guards = builds.flatMap(directory => [
+        `${directory}/types/validator.ts`,
+        `${directory}/types/app/api/example/route.ts`,
+      ])
+      const output = builds.flatMap(directory => [
+        `${directory}/standalone/copied.ts`,
+        `${directory}/server/generated.ts`,
+        `${directory}/cache/generated.ts`,
+      ])
+      const source = 'app/api/example/route.ts'
+      for (const file of [...guards, ...output, source, 'next-env.d.ts', '.next/dev/types/routes.d.ts']) {
         const path = join(root, file)
         mkdirSync(dirname(path), { recursive: true })
         writeFileSync(path, 'export {}\n')
       }
-      const config = JSON.parse(readFileSync(new URL('../tsconfig.json', import.meta.url), 'utf8'))
-      const parsed = ts.parseJsonConfigFileContent(config, ts.sys, root)
-      assert.deepEqual(parsed.errors, [])
-      const selected = parsed.fileNames.map(file => relative(root, file))
-      for (const file of guards) assert.ok(selected.includes(file), `Missing route guard: ${file}`)
-      for (const file of output) assert.ok(!selected.includes(file), `Copied output entered type checking: ${file}`)
+      writeFileSync(join(root, 'tsconfig.json'), readFileSync(new URL('../tsconfig.json', import.meta.url)))
+      for (const build of builds) {
+        const config = join(root, writeNextTypeScriptConfig(root, build))
+        const { config: settings } = ts.readConfigFile(config, ts.sys.readFile)
+        const parsed = ts.parseJsonConfigFileContent(settings, ts.sys, dirname(config))
+        assert.deepEqual(parsed.errors, [])
+        const selected = parsed.fileNames.map(file => relative(root, file)).sort()
+        assert.deepEqual(selected, [source, ...guards.filter(file => file.startsWith(`${build}/`))].sort())
+      }
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
   it('builds the designated public origin and exact revision without secrets', () => {

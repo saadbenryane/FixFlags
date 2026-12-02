@@ -1,8 +1,7 @@
 import type { NextConfig } from 'next'
 import { PHASE_PRODUCTION_BUILD } from 'next/constants'
 import { execSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { writeNextTypeScriptConfig } from './scripts/next-typescript-config.mjs'
 
 function localGitSha(): string | undefined {
   try {
@@ -19,28 +18,6 @@ function localGitSha(): string | undefined {
 // present at `next build`, only as runtime env on the deployed service.
 
 const distDir = process.env.NEXT_DIST_DIR ?? '.next'
-
-function buildTypeScriptConfig() {
-  const base = join(__dirname, 'tsconfig.json')
-  const project = JSON.parse(readFileSync(base, 'utf8')) as { include: string[]; exclude: string[] }
-  const file = join(distDir, 'cache', 'tsconfig.json')
-  const absoluteFile = join(__dirname, file)
-  const inProject = (pattern: string) => join(__dirname, pattern)
-
-  // next-env.d.ts is shared with the editor and can point at another build.
-  // Load Next's ambient types and only this build's generated routes directly.
-  const config = JSON.stringify({
-    extends: base,
-    compilerOptions: { types: ['node', 'next', 'next/image-types/global'] },
-    include: [...project.include.filter(pattern => !pattern.startsWith('.next') && pattern !== 'next-env.d.ts'),
-      join(distDir, 'types', '**/*.ts')].map(inProject),
-    exclude: [...project.exclude, 'next-env.d.ts'].map(inProject),
-  }, null, 2)
-
-  mkdirSync(dirname(absoluteFile), { recursive: true })
-  writeFileSync(absoluteFile, config)
-  return file
-}
 
 const nextConfig: NextConfig = {
   // Repository guidance is maintained canonically in AGENTS.md.
@@ -178,5 +155,5 @@ const nextConfig: NextConfig = {
 
 export default function configureNext(phase: string): NextConfig {
   if (phase !== PHASE_PRODUCTION_BUILD) return nextConfig
-  return { ...nextConfig, typescript: { tsconfigPath: buildTypeScriptConfig() } }
+  return { ...nextConfig, typescript: { tsconfigPath: writeNextTypeScriptConfig(__dirname, distDir) } }
 }
