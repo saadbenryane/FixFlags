@@ -17,6 +17,7 @@
 .monitor > p, .fixPanel > p { margin-top: 12px; color: hsl(var(--muted-foreground)); font-size: var(--text-sm); line-height: 1.65; text-wrap: pretty; }
 .areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 24px; }
 .areas a { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 16px 12px; border-radius: var(--radius-control); background: hsl(var(--muted) / .7); font-size: var(--text-caption); font-weight: 550; transition: background-color var(--motion-fast) var(--ease-out); }
+.areas a > span { min-width: 0; overflow-wrap: anywhere; }
 .areas a > svg:first-child { flex-shrink: 0; color: hsl(var(--muted-foreground)); }
 .areas a > svg:last-child { flex-shrink: 0; margin-left: auto; color: hsl(var(--muted-foreground)); }
 .areas a:hover { background: hsl(var(--brand) / .07); }
@@ -48,7 +49,7 @@
 
 .promptHeading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .promptHeading .icon { width: 44px; height: 44px; border-radius: var(--radius-control); background: hsl(var(--muted) / .7); box-shadow: none; }
-.prompt { margin-block: 24px 20px; padding: 24px; border-radius: var(--radius-control); background: hsl(var(--muted) / .7); font-size: var(--text-md); line-height: 1.8; text-wrap: pretty; }
+.prompt { margin-block: 24px 20px; padding: 24px; border-radius: var(--radius-control); background: hsl(var(--muted) / .7); font-size: var(--text-md); line-height: 1.8; text-wrap: pretty; overflow-wrap: anywhere; }
 .fixPanel .copyStatus { display: flex; align-items: center; gap: 8px; color: hsl(var(--foreground)); font-size: var(--text-caption); }
 .manualCopy { margin-top: 16px; font-size: var(--text-caption); }
 .manualCopy textarea { width: 100%; margin-top: 10px; padding: 12px; border-radius: var(--radius-control); border: 1px solid hsl(var(--border)); font-size: var(--text-caption); line-height: 1.6; background: hsl(var(--background)); }

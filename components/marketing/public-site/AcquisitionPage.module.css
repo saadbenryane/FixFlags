@@ -61,12 +61,14 @@
 
 .directory {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 
 .directoryItem {
   display: grid;
   align-content: start;
+  overflow-wrap: anywhere;
   padding: clamp(1rem, 3vw, 1.75rem);
   border-radius: var(--radius);
   background: hsl(var(--muted) / 0.5);

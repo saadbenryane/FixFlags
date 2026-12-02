@@ -6,10 +6,10 @@
 .domain { display: flex; align-items: center; min-width: 44px; min-height: 44px; overflow-wrap: anywhere; font-size: var(--text-xl); font-weight: 600; line-height: 1.4; letter-spacing: var(--tracking-heading); }
 .domain:focus-visible, .navLink:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; border-radius: var(--radius-control); }
 
-.navigation { display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+.navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px; }
 /* One row of destinations at ordinary text sizes; enlarged text still wraps to wider columns. */
 .mobileNavigation { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5em), 1fr)); gap: 4px; }
-.navLink { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border-radius: var(--radius-control); font-size: var(--text-sm); font-weight: 500; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.navLink { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 8px 14px; border-radius: var(--radius-control); font-size: var(--text-sm); font-weight: 500; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .navLink:hover { background: hsl(var(--muted) / .6); color: hsl(var(--foreground)); }
 .selected { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
 .canvas { min-width: 0; padding: 20px 16px calc(9rem + env(safe-area-inset-bottom)); }

@@ -8,7 +8,7 @@
 .summaryAction:hover { background: hsl(var(--foreground) / .025); }
 .summaryAction:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
 .summaryItem { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: baseline; gap: 8px; min-width: 0; min-height: 44px; }
-.summaryItem dt { min-width: 0; font-size: var(--text-sm); line-height: 1.4; color: hsl(var(--muted-foreground)); }
+.summaryItem dt { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.4; color: hsl(var(--muted-foreground)); }
 .summaryItem dt::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--summary-signal); vertical-align: middle; }
 .summaryItem dd { order: -1; margin: 0; font-family: var(--font-sans), sans-serif; font-size: var(--text-3xl); font-weight: 650; line-height: 1; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
 .summaryItem.summaryMonitoring { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; }
@@ -186,15 +186,16 @@
   .rowResultAction, .rowFlagList { grid-column: 1 / -1; grid-row: 2; }
   .rowFlagName { padding-left: 4px; }
 }
-@container board-summary (max-width: 560px) {
+@container board-summary (max-width: 35rem) {
   .summaryStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 18px; }
   .summaryStrip:has(.summaryItem:nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
   .summaryItem.summaryMonitoring { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); }
   .summaryMonitoring .summaryDetail { grid-column: 2; grid-row: 2; }
 }
-@container board-summary (max-width: 200px) {
+@container board-summary (max-width: 12.5rem) {
   .summaryStrip, .summaryStrip:has(.summaryItem:nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
   .summaryItem.summaryMonitoring { grid-template-columns: minmax(0, 1fr); }
+  .summaryMonitoring dt, .summaryMonitoring dd { white-space: normal; overflow-wrap: anywhere; }
   .summaryMonitoring .summaryDetail { grid-column: 1; grid-row: 3; }
 }
 @container board-rows (max-width: 280px) {

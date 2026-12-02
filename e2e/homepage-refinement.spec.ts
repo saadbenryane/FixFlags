@@ -4,13 +4,15 @@ import { CARE_HOME as C, HOMEPAGE_SAMPLE as S, SAMPLE_FLAGS } from '../lib/marke
 import { BOARD_PREVIEW_COPY as B } from '../lib/marketing/copy/board-preview'
 import { MONITORING_SCHEDULE_COPY as M } from '../lib/marketing/copy/monitoring'
 import { SITE_SETTINGS_COPY as Settings } from '../lib/marketing/copy/site-settings'
+import { SITE_DASHBOARD_COPY } from '../lib/marketing/copy/site-dashboard'
 import { UPTIME_COPY as U } from '../lib/marketing/copy/uptime'
+import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { inspectAccessibilityViolations } from './approved-contrast'
 
-async function visit(page: Page, theme: 'light' | 'dark' = 'light') {
+async function visit(page: Page, theme: 'light' | 'dark' = 'light', path = '/') {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme })
-  await page.goto('/', { waitUntil: 'load' })
-  const consent = page.getByRole('button', { name: 'Only necessary', exact: true })
+  await page.goto(path, { waitUntil: 'load' })
+  const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
   if (await consent.isVisible()) await consent.click()
   // Use the product control instead of replacing a document during its prefetches.
   if (!await page.locator('html').evaluate((node, value) => node.classList.contains(value), theme))
@@ -18,10 +20,15 @@ async function visit(page: Page, theme: 'light' | 'dark' = 'light') {
   await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`))
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Website URL' }).first()).toBeEnabled()
+  if (path === '/') await expect(page.getByRole('textbox', { name: 'Website URL' }).first()).toBeEnabled()
 }
 
 function board(page: Page) { return page.getByRole('region', { name: C.boardAria }) }
+async function visitSample(page: Page, theme: 'light' | 'dark' = 'light') {
+  await visit(page, theme, '/how-it-works')
+  await page.locator('#sample').scrollIntoViewIfNeeded()
+  await expect(board(page)).toBeVisible()
+}
 async function openCard(page: Page, name: string) {
   // Flag rows are independent controls inside the card. Its header opens the category.
   const opener = board(page).getByRole('button', { name: `Open ${name}`, exact: true })
@@ -43,14 +50,17 @@ async function accessible(page: Page) {
 }
 
 for (const width of [320, 375, 390, 768, 1086, 1280, 1440]) for (const theme of ['light', 'dark'] as const) {
-  test(`complete homepage reflows at ${width}px in ${theme}`, async ({ page }) => {
+  test(`homepage and interactive sample reflow at ${width}px in ${theme}`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     await page.setViewportSize({ width, height: 900 })
     await visit(page, theme)
-    await expect(page.getByRole('heading', { level: 1, name: /Website monitoring\.\s*From problem to fix\./ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: C.hero.headline.join(' '), exact: true })).toBeVisible()
     for (const input of await page.getByRole('textbox', { name: 'Website URL' }).all())
       expect(await input.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16)
+    await sharedTargets(page)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await visitSample(page, theme)
     await expect(board(page).getByText(S.sampleLabel, { exact: true })).toBeVisible()
     for (const category of S.categories) if (category.id !== 'uptime')
       await expect(board(page).getByRole('button', { name: `Open ${category.name}`, exact: true })).toBeVisible()
@@ -69,7 +79,7 @@ for (const width of [320, 375, 390, 768, 1086, 1280, 1440]) for (const theme of 
 }
 
 test('category depth keeps original Flag scope, evidence, guidance and focus', async ({ page }) => {
-  await visit(page)
+  await visitSample(page)
   const opener = board(page).getByRole('button', { name: 'Open Conversion', exact: true })
   await opener.focus(); await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog')
@@ -92,7 +102,7 @@ test('category depth keeps original Flag scope, evidence, guidance and focus', a
 })
 
 test('mobile depth uses the viewport and each page’s own illustrative capture', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 }); await visit(page)
+  await page.setViewportSize({ width: 375, height: 812 }); await visitSample(page)
   const opener = await openCard(page, 'Pages')
   const dialog = page.getByRole('dialog'), box = await dialog.boundingBox()
   expect(box!.width).toBeCloseTo(375, 0); expect(box!.height).toBeCloseTo(812, 0)
@@ -105,7 +115,7 @@ test('mobile depth uses the viewport and each page’s own illustrative capture'
 })
 
 test('unverified signup and analytics delivery remain separate from checked observations', async ({ page }) => {
-  await visit(page)
+  await visitSample(page)
   await openCard(page, 'Conversion')
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText(S.couldNotVerify, { exact: true })).toBeVisible()
@@ -120,7 +130,7 @@ test('unverified signup and analytics delivery remain separate from checked obse
 })
 
 test('illustrative history, monitoring and HTTP uptime retain separate scope', async ({ page }) => {
-  await visit(page)
+  await visitSample(page)
   await board(page).getByRole('button', { name: U.details, exact: true }).click()
   await page.getByRole('dialog').getByText('Check details', { exact: true }).click()
   await expect(page.getByRole('dialog').getByText(U.scope, { exact: false })).toBeVisible()
@@ -157,9 +167,10 @@ test('Analyze preserves the URL in the existing Site handoff', async ({ page }) 
 })
 
 test('reduced motion and shared controls remain usable across sample views', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 }); await visit(page)
-  for (const view of ['Overview', 'Timeline', 'Integrations', 'Settings']) {
+  await page.setViewportSize({ width: 375, height: 812 }); await visitSample(page)
+  for (const view of ['Overview', 'Timeline', 'Settings']) {
     await board(page).getByRole('button', { name: view, exact: true }).click()
+    if (view === 'Settings') await expect(board(page).getByRole('region', { name: S.navigation.integrations, exact: true })).toBeVisible()
     await sharedTargets(page)
     expect(await board(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
     expect(await board(page).evaluate(node => node.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running').length)).toBe(0)
@@ -168,7 +179,7 @@ test('reduced motion and shared controls remain usable across sample views', asy
 
 test('category depth retains keyboard containment and accessible names in both themes', async ({ page }) => {
   for (const theme of ['light', 'dark'] as const) {
-    await visit(page, theme)
+    await visitSample(page, theme)
     await openCard(page, 'Pages')
     const dialog = page.getByRole('dialog')
     for (const direction of ['Tab', 'Shift+Tab']) for (let step = 0; step < 12; step++) {
@@ -177,6 +188,45 @@ test('category depth retains keyboard containment and accessible names in both t
     }
     await accessible(page)
     await page.keyboard.press('Escape')
+  }
+})
+
+test('both homepage website fields have distinct keyboard focus in both themes', async ({ page }) => {
+  for (const width of [375, 1280]) for (const theme of ['dark', 'light'] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await visit(page, theme)
+    const entries = page.locator('main [data-audit-entry]')
+    await expect(entries).toHaveCount(2)
+    for (const entry of await entries.all()) {
+      const input = entry.getByRole('textbox', { name: 'Website URL' })
+      const submit = entry.getByRole('button', { name: C.hero.cta, exact: true })
+      await submit.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(input).toBeFocused()
+      const focus = await input.evaluate(node => {
+        const style = getComputedStyle(node)
+        const parent = node.closest('[data-audit-entry]')!
+        const painted = document.createElement('canvas').getContext('2d')!
+        const luminance = (color: string) => {
+          painted.clearRect(0, 0, 1, 1)
+          painted.fillStyle = color
+          painted.fillRect(0, 0, 1, 1)
+          const [red, green, blue] = [...painted.getImageData(0, 0, 1, 1).data].slice(0, 3).map(channel => {
+            const value = channel / 255
+            return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+          })
+          return .2126 * red + .7152 * green + .0722 * blue
+        }
+        const colors = [luminance(style.outlineColor), luminance(getComputedStyle(parent).backgroundColor)]
+        return { width: parseFloat(style.outlineWidth), style: style.outlineStyle,
+          contrast: (Math.max(...colors) + .05) / (Math.min(...colors) + .05) }
+      })
+      expect(focus.style).toBe('solid')
+      expect(focus.width).toBeGreaterThanOrEqual(2)
+      expect(focus.contrast).toBeGreaterThanOrEqual(3)
+      await page.keyboard.press('Tab')
+      await expect(submit).toBeFocused()
+    }
   }
 })
 
@@ -197,10 +247,14 @@ test('brand controls preserve the measured contrast exception in both themes', a
         const fg = luminance(style.color), bg = luminance(style.backgroundColor)
         return { ratio: (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05), background: style.backgroundColor, foreground: style.color }
       })
-      expect(contrast.background).toBe('rgb(255, 90, 0)'); expect(contrast.foreground).toBe('rgb(255, 255, 255)')
-      expect(contrast.ratio).toBeCloseTo(3.13, 2)
+      expect(contrast.foreground).toBe('rgb(255, 255, 255)')
+      if (hover) expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
+      else {
+        expect(contrast.background).toBe('rgb(255, 90, 0)')
+        expect(contrast.ratio).toBeCloseTo(3.13, 2)
+      }
       await test.info().attach(`approved-orange-${theme}-${hover ? 'hover' : 'rest'}`, { contentType: 'application/json',
-        body: Buffer.from(JSON.stringify({ ...contrast, smallTextMinimum: 4.5, approvedException: true, fullWcagAaCompliance: false })) })
+        body: Buffer.from(JSON.stringify({ ...contrast, smallTextMinimum: 4.5, approvedException: !hover })) })
     }
     await accessible(page)
   }
@@ -208,7 +262,7 @@ test('brand controls preserve the measured contrast exception in both themes', a
 
 for (const [view, flagId] of [['Overview', 'availability'], ['Pages', 'availability'], ['Timeline', 'contact']] as const) {
   test(`sample Flag returns to its ${view} workspace and actual opener`, async ({ page }) => {
-    await visit(page)
+    await visitSample(page)
     const navigation = board(page).getByRole('button', { name: view, exact: true })
     await navigation.click()
     const title = SAMPLE_FLAGS[flagId].title
@@ -226,7 +280,7 @@ for (const [view, flagId] of [['Overview', 'availability'], ['Pages', 'availabil
 test('selected page fixes use the native clipboard and keep their exact scope', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'Native clipboard permission proof uses Chromium')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await visit(page)
+  await visitSample(page)
   await board(page).getByRole('button', { name: 'Pages', exact: true }).click()
   await board(page).getByRole('button', { name: 'Select Flags', exact: true }).click()
   const box = board(page).getByRole('checkbox', { name: `Select ${SAMPLE_FLAGS.availability.title}`, exact: true })
@@ -237,7 +291,7 @@ test('selected page fixes use the native clipboard and keep their exact scope', 
   await label.click({ position: { x: 2, y: 2 } })
   await expect(box).toBeChecked()
   await expect(board(page).getByText('1 selected', { exact: true })).toBeVisible()
-  await board(page).getByRole('button', { name: 'Copy 1 fix prompt', exact: true }).click()
+  await board(page).getByRole('button', { name: SITE_DASHBOARD_COPY.fixSelected(1), exact: true }).click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   expect(copied).toContain(SAMPLE_FLAGS.availability.prompt)
   expect(copied).not.toContain(SAMPLE_FLAGS.contact.prompt)
@@ -247,15 +301,16 @@ test('selected page fixes use the native clipboard and keep their exact scope', 
 })
 
 for (const theme of ['light', 'dark'] as const) test(`workspace reflows with 200 percent text in ${theme}`, async ({ page }) => {
-  await visit(page, theme)
+  await visitSample(page, theme)
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   // Resize the mounted workspace so its live layout and chart observers are exercised.
   for (const width of [320, 375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
-    for (const view of ['Overview', 'Pages', 'Timeline', 'Integrations', 'Settings']) {
+    for (const view of ['Overview', 'Pages', 'Timeline', 'Settings']) {
       await board(page).getByRole('button', { name: view, exact: true }).click()
-      expect(await board(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+      if (view === 'Settings') await expect(board(page).getByRole('region', { name: S.navigation.integrations, exact: true })).toBeVisible()
+      expect(await board(page).evaluate(node => node.scrollWidth - node.clientWidth), `${view} workspace at ${width}px`).toBeLessThanOrEqual(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${view} page at ${width}px`).toBeLessThanOrEqual(1)
       await sharedTargets(page)
     }
   }

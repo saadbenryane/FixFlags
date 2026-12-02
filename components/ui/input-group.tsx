@@ -29,7 +29,7 @@ export const InputGroupInput = React.forwardRef<HTMLInputElement, InputGroupInpu
       ref={ref}
       className={cn(
         'h-12 min-h-12 min-w-0 flex-1 rounded-[calc(var(--radius-control)-2px)] border-0 bg-transparent px-3.5 py-0 text-base leading-none shadow-none',
-        'placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0',
+        'placeholder:text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-0',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className
       )}
