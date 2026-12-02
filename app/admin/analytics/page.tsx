@@ -61,6 +61,7 @@ const WATCH_GATE_LABELS = {
 const COST_ROWS = [
   ['Anonymous first check', 'anonymousFirstCheck'], ['Watch site review', 'watchSiteCheck'], ['Watch outcome check', 'watchOutcomeCheck'],
   ['Other Watch check', 'watchOtherCheck'], ['Other check', 'otherCheck'], ['Per Site with owned checks', 'perActiveSite'],
+  ['Validation and operator checks', 'internalCheck'],
 ] as const
 
 const usd = (value: number | null) => (value === null ? 'N/A' : '$' + value.toFixed(3))
@@ -356,6 +357,7 @@ export default async function AdminAnalyticsPage() {
         <p className="max-w-4xl text-sm text-muted-foreground">
           Configured estimates for completed and failed checks created in this window. Watch includes checks started by the schedule.
           A schedule can also share an existing check, which stays with its original cohort.
+          Validation and operator checks have their own row and are excluded from the total per Site.
           Browser time measures occupied capacity. Older elapsed-time estimates and incomplete measurements count as unpriced here.
           Hosting, storage and support still need separate reconciliation.
         </p>
