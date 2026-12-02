@@ -3,10 +3,12 @@ import { z } from 'zod'
 import { readOnlyInteraction } from './read-only-interaction'
 import { auditPageObservation, captureObservationScopeSchema } from './observation-scope'
 
-export const KEYBOARD_STEP_LIMIT = 40
+export const KEYBOARD_STEP_LIMIT = 80
 export const KEYBOARD_INTERACTION_LIMIT = 4
-export const KEYBOARD_FOCUS_POLICY = 'painted-properties-v10'
+export const KEYBOARD_FOCUS_POLICY = 'painted-properties-v11'
 const INTERACTION_STEP_LIMIT = 16
+const MAX_FOCUS_SETTLE_MS = 250
+const FOCUS_SETTLE_BUDGET_MS = 2_000
 const targetSchema = z.object({
   id: z.number().int().positive(), selector: z.string().min(1).max(2000), label: z.string().max(160),
   domOrder: z.number().int().nonnegative(), tabIndex: z.number().int(),
@@ -28,7 +30,7 @@ export type KeyboardInteraction = z.infer<typeof keyboardInteractionSchema>
 export const keyboardEvidenceSchema = z.object({
   version: z.literal(1), pageUrl: z.string().url(), collectedAt: z.string().datetime(),
   focusPolicy: z.enum(['painted-properties-v2', 'painted-properties-v3', 'painted-properties-v4', 'painted-properties-v5', 'painted-properties-v6',
-    'painted-properties-v7', 'painted-properties-v8', 'painted-properties-v9', KEYBOARD_FOCUS_POLICY]).optional(),
+    'painted-properties-v7', 'painted-properties-v8', 'painted-properties-v9', 'painted-properties-v10', KEYBOARD_FOCUS_POLICY]).optional(),
   scope: captureObservationScopeSchema.optional(),
   complete: z.boolean(), reason: z.string().min(1).max(160), candidateCount: z.number().int().nonnegative(),
   steps: z.array(targetSchema).max(KEYBOARD_STEP_LIMIT),
@@ -95,6 +97,10 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
         if (el.tabIndex < 0 || !el.matches(focusableSelector) || el.matches(':disabled,[hidden],input[type="hidden"]') || closest(el, '[inert]')) return false
         if (el.shadowRoot?.delegatesFocus) return false
         for (let ancestor = parent(el); ancestor; ancestor = parent(ancestor)) {
+          if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+            const summary = [...ancestor.children].find(child => child.tagName === 'SUMMARY')
+            if (!summary || !contains(summary, el)) return false
+          }
           if ((ancestor.shadowRoot || ancestor instanceof HTMLSlotElement) && ancestor.hasAttribute('tabindex') && (ancestor as HTMLElement).tabIndex < 0) return false
         }
         return el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible'
@@ -463,6 +469,37 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
           indicator: uncertain ? 'unknown' as const : indicator,
         }
       }
+      async function sampleSettled(waitMs: number) {
+        const first = sample()
+        const active = activeElement()
+        if (waitMs <= 0 || !active || !first || 'unknown' in first || first.indicator !== 'unknown') return first
+        const wrapper = parent(active)
+        const nodes = elements(active, 13).nodes
+        if (wrapper && !wrapper.matches('html,body')) nodes.push(wrapper as HTMLElement)
+        const moving = nodes.flatMap(node => node.getAnimations().filter(animation => animation.pending || animation.playState === 'running'))
+        if (!moving.length || moving.some(animation => {
+          if (!(animation instanceof CSSTransition) || !animation.effect || animation.playbackRate <= 0) return true
+          const endTime = animation.effect.getComputedTiming().endTime
+          if (typeof endTime !== 'number') return true
+          const time = typeof animation.currentTime === 'number' ? animation.currentTime : 0
+          const remaining = (endTime - time) / animation.playbackRate
+          return !Number.isFinite(remaining) || remaining > waitMs
+        })) return first
+        // Observe the actual settled paint on the same control. Long motions
+        // and uncertain paint stay unresolved, and loss of focus ends the walk.
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let focusMoved = false
+        const onBlur = () => { focusMoved = true }
+        active.addEventListener('blur', onBlur, { once: true })
+        try {
+          await Promise.race([Promise.allSettled(moving.map(animation => animation.finished)),
+            new Promise<void>(resolve => { timer = setTimeout(resolve, waitMs) })])
+        } finally {
+          clearTimeout(timer)
+          active.removeEventListener('blur', onBlur)
+        }
+        return !focusMoved && active === activeElement() ? sample() : { unknown: true as const }
+      }
       const describe = identity
       function dialogState() {
         const dialog = closest(activeElement(), 'dialog[open],[role="dialog"],[role="alertdialog"]') ??
@@ -534,7 +571,7 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
           triggerConnected: Boolean(opener?.isConnected && visible(opener)), restored: active === opener,
           focusLost: !active || active === document.body || active === document.documentElement || !visible(active) }
       }
-      return { count: candidates.length, limitations, sample, dialogState, openers, trigger,
+      return { count: candidates.length, limitations, sample, sampleSettled, dialogState, openers, trigger,
         opener: (index: number) => ({ ...describe(trigger(index)), kind: openers[index].kind, safe: openers[index].safe && safeTrigger(trigger(index)),
           visible: visible(trigger(index)), open: Boolean(popupFor(index)) }),
         registerPopup, popupState,
@@ -565,10 +602,15 @@ export async function collectKeyboardEvidence(page: Page, deadline: number,
         trap = 'blocked'; reason = 'focus_cycle_persisted'
       } else { trap = 'unknown'; reason = dialog?.dismissControl ? 'dialog_requires_activation' : 'focus_cycle_unresolved' }
     }
+    let focusSettleBudgetMs = FOCUS_SETTLE_BUDGET_MS
     for (let index = 0; index < KEYBOARD_STEP_LIMIT; index++) {
       if (Date.now() >= deadline) { reason = 'deadline_exhausted'; break }
       await page.keyboard.press('Tab')
-      const target = await state.evaluate(value => value.sample())
+      const started = Date.now()
+      const waitMs = Math.max(0, Math.min(MAX_FOCUS_SETTLE_MS, focusSettleBudgetMs, deadline - started))
+      const target = await state.evaluate((value, wait) => value.sampleSettled(wait), waitMs)
+      focusSettleBudgetMs -= Date.now() - started
+      if (Date.now() >= deadline) { reason = 'deadline_exhausted'; break }
       if (!target) {
         if (await state.evaluate(value => value.dialogState())) { await inspectExit(); break }
         complete = !opaqueFocusReached && visited.size === initial.count && await state.evaluate(value => value.inventoryUnchanged())

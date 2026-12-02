@@ -261,6 +261,26 @@ runBrowser('keyboard collector in Chromium', () => {
     expect(checked.assertions.find(assertion => assertion.key === 'focus-styles' && assertion.complete === false))
       .toMatchObject({ passed: false, targets: [{ selector: '#moving' }, { selector: '#pseudo' }] })
   })
+  it('observes the painted focus cue after a short native transition finishes', async () => {
+    await fixture(`<style>
+      button{outline:none;box-shadow:none;transition:box-shadow 80ms linear}
+      button:focus-visible{box-shadow:0 0 0 5px blue}
+    </style><button id="animated">Animated focus indicator</button>`)
+    const observed = await collect()
+    expect(observed).toMatchObject({ complete: true, navigationComplete: true, steps: [{ selector: '#animated', indicator: 'styled' }] })
+    expect(runKeyboardChecks(observed).flags).toEqual([])
+  })
+  it('records an unfinished sequence when the control loses focus during the transition', async () => {
+    await fixture(`<style>
+      button{outline:none;box-shadow:none;transition:box-shadow 180ms linear}
+      button:focus-visible{box-shadow:0 0 0 5px blue}
+    </style><button id="first">First</button><button id="second">Second</button>
+    <script>document.querySelector('#first').addEventListener('focus', () => {
+      setTimeout(() => document.querySelector('#second').focus(), 60)
+    })</script>`)
+    const observed = await collect()
+    expect(observed).toMatchObject({ complete: false, navigationComplete: false, reason: 'focus_scope_changed', steps: [] })
+  })
   it('does not count permanent decoration as a cue identifying the focused control', async () => {
     await fixture('<style>button{outline:3px solid blue;box-shadow:none;transition:box-shadow 150ms}button:focus-visible{outline:3px solid blue;box-shadow:none}</style><button id="one">First</button><button id="two">Second</button>')
     const observed = await collect()
@@ -662,6 +682,20 @@ runBrowser('keyboard collector in Chromium', () => {
     const expired = await collectKeyboardEvidence(page, Date.now() - 1)
     expect(expired).toMatchObject({ complete: false, reason: 'deadline_exhausted', steps: [] })
     expect(runKeyboardChecks(expired).assertions).toEqual([])
+  })
+  it('follows the real Tab sequence through a page with more than 40 controls', async () => {
+    const links = Array.from({ length: 63 }, (_, index) => '<button id="action-' + index + '">Action ' + index + '</button>')
+    await fixture('<style>button:focus-visible{outline:3px solid blue}</style>' + links.join(''))
+    const sample = await collect()
+    expect(sample).toMatchObject({ complete: true, navigationComplete: true, candidateCount: 63, reason: 'document_boundary_observed' })
+    expect(sample.steps.map(step => step.selector)).toEqual(links.map((_, index) => '#action-' + index))
+  })
+  it('matches the initial Tab inventory to the visible summary of a closed native disclosure', async () => {
+    await fixture('<details><summary id="summary">More about monitoring</summary>' +
+      '<a id="collapsed-link" href="/monitoring">See how monitoring works</a></details><button id="next">Continue</button>')
+    const evidence = await collect()
+    expect(evidence).toMatchObject({ candidateCount: 2, navigationComplete: true,
+      steps: [{ selector: '#summary' }, { selector: '#next' }] })
   })
 })
 
