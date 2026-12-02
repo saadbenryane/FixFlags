@@ -83,6 +83,8 @@ Evidence: [current accepted owner verification](../test-results/runtime/current-
 
 The December 2 production cost recheck found four usable estimates among 74 terminal website-wide Watch runs in the prior 14 days. The 52 runs admitted before November 30 had no recorded browser-capacity measurement. On December 1, four of five runs recorded complete browser capacity and three had enough evidence for an estimate. New natural runs still need to establish representative usage and margin. Use the configured estimates alongside actual provider bills and keep the older unmeasured runs visible. [Cohort receipt](../test-results/runtime/production-744336a3/check-cost-coverage-14d.json) · [Coverage by day](../test-results/runtime/production-744336a3/watch-estimate-coverage-by-day.json)
 
+The Growth cost report shows why estimates are missing for each check cohort and for Sites with owned checks. The cost record retains whether the PageSpeed request count was complete at settlement. Earlier rows keep that field unknown. Report separately when an AI response has no measured usage or price. The December 2 production investigation found one otherwise browser-complete Watch run with two repair guidance responses that recorded no usage. The remaining cost stayed unknown. [AI cost evidence](../test-results/runtime/watch-cost-evidence-20261202/live-ai-cost-gaps.json)
+
 ## Required delivery order
 
 Start with the first two work packages in parallel. Correct any reproduced defect in the code that owns the behavior. Keep the evidence and prerequisite for each later release decision visible in the acceptance ledger.

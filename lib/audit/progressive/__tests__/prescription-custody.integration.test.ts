@@ -107,7 +107,7 @@ run('prescription custody in PostgreSQL', () => {
     await persistAuditRunCost(f.audit.id, { ...metrics, phase: 'triage' })
     await persistAuditRunCost(f.audit.id, { ...metrics, pagespeedCalls: 0, phase: 'prescription' })
     const cost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } })
-    expect(cost).toMatchObject({ pagespeedCalls: complete ? 3 : 2, browserCapacityComplete: true,
+    expect(cost).toMatchObject({ pagespeedCalls: complete ? 3 : 2, pagespeedUsageComplete: complete, browserCapacityComplete: true,
       pricingBasis: complete ? 'CONFIGURED_ESTIMATE' : 'UNPRICED' })
     if (complete) expect(cost.estimatedCostUsd?.toNumber()).toBeCloseTo(computeInfraOverheadUsd(3, 1750), 6)
     else expect(cost.estimatedCostUsd).toBeNull()

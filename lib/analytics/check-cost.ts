@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { Prisma } from '@prisma/client'
+import { Prisma, type CostPricingBasis } from '@prisma/client'
 
 /**
  * Configured estimates for terminal runs created within the window.
@@ -8,12 +8,15 @@ import { Prisma } from '@prisma/client'
 export type CostDistribution = { count: number; missing: number; medianUsd: number | null; p90Usd: number | null; totalUsd: number }
 type CheckCostCohort = 'anonymousFirstCheck' | 'watchSiteCheck' | 'watchOutcomeCheck' | 'watchOtherCheck' | 'otherCheck' | 'internalCheck'
 type BrowserCapacityDistribution = { medianMs: number | null; measured: number }
-type CheckDistribution = CostDistribution & { browser: BrowserCapacityDistribution }
+export type CheckCostGap = 'missingReceipt' | 'legacyEstimate' | 'browserUsage' | 'aiCost' | 'pageSpeedUsage' | 'unrecorded'
+type CheckDistribution = CostDistribution & { browser: BrowserCapacityDistribution; gaps: Partial<Record<CheckCostGap, number>> }
 export type CheckCostSummary = Record<CheckCostCohort | 'perActiveSite', CheckDistribution> & { windowDays: number }
 
 const MAX_COST_RUNS = 20_000
 
-type CostRow = { owned: boolean; projectId: string | null; cohort: CheckCostCohort; costUsd: number | null; browserCapacityMs: number | null }
+type CostRow = { owned: boolean; projectId: string | null; cohort: CheckCostCohort; costUsd: number | null; browserCapacityMs: number | null;
+  pricingBasis: CostPricingBasis | null; aiCostKnown: boolean; pagespeedUsageComplete: boolean | null }
+type CostSample = Pick<CostRow, 'costUsd' | 'browserCapacityMs'> & { gaps: ReadonlySet<CheckCostGap> }
 
 /** Reporting queries use the same cost receipt and fixed table alias. */
 export const configuredCheckEstimateSql = Prisma.sql`CASE
@@ -35,24 +38,39 @@ export function distribution(values: readonly (number | null)[]): CostDistributi
   }
 }
 
+function costGaps(row: CostRow): CheckCostGap[] {
+  if (row.costUsd !== null) return []
+  if (!row.pricingBasis) return ['missingReceipt']
+  if (row.pricingBasis === 'LEGACY_ESTIMATE') return ['legacyEstimate']
+  const gaps: CheckCostGap[] = []
+  if (row.browserCapacityMs === null) gaps.push('browserUsage')
+  if (!row.aiCostKnown) gaps.push('aiCost')
+  if (row.pagespeedUsageComplete === false) gaps.push('pageSpeedUsage')
+  return gaps.length ? gaps : ['unrecorded']
+}
+
 export function summarizeCheckCosts(rows: readonly CostRow[], windowDays: number): CheckCostSummary {
-  const cohorts: Record<CheckCostCohort, Array<Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>> = {
+  const cohorts: Record<CheckCostCohort, CostSample[]> = {
     anonymousFirstCheck: [], watchSiteCheck: [], watchOutcomeCheck: [], watchOtherCheck: [], otherCheck: [], internalCheck: [],
   }
-  const perSite = new Map<string, Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>()
+  const perSite = new Map<string, CostSample>()
   for (const row of rows) {
-    cohorts[row.cohort].push(row)
+    const gaps = new Set(costGaps(row))
+    cohorts[row.cohort].push({ costUsd: row.costUsd, browserCapacityMs: row.browserCapacityMs, gaps })
     if (row.cohort === 'internalCheck' || !row.owned || !row.projectId) continue
-    const current = perSite.get(row.projectId) ?? { costUsd: 0, browserCapacityMs: 0 }
+    const current = perSite.get(row.projectId) ?? { costUsd: 0, browserCapacityMs: 0, gaps: new Set<CheckCostGap>() }
     // A Site with any unmeasured run has an unknown total for that dimension.
     perSite.set(row.projectId, {
       costUsd: current.costUsd === null || row.costUsd === null ? null : current.costUsd + row.costUsd,
       browserCapacityMs: current.browserCapacityMs === null || row.browserCapacityMs === null ? null : current.browserCapacityMs + row.browserCapacityMs,
+      gaps: new Set([...current.gaps, ...gaps]),
     })
   }
-  const summary = (cohort: ReadonlyArray<Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>): CheckDistribution => {
+  const summary = (cohort: readonly CostSample[]): CheckDistribution => {
     const browser = cohort.flatMap(row => row.browserCapacityMs === null ? [] : [row.browserCapacityMs]).toSorted((a, b) => a - b)
-    return { ...distribution(cohort.map(row => row.costUsd)), browser: { medianMs: percentile(browser, 0.5), measured: browser.length } }
+    const gaps: CheckDistribution['gaps'] = {}
+    for (const row of cohort) for (const gap of row.gaps) gaps[gap] = (gaps[gap] ?? 0) + 1
+    return { ...distribution(cohort.map(row => row.costUsd)), browser: { medianMs: percentile(browser, 0.5), measured: browser.length }, gaps }
   }
   return {
     anonymousFirstCheck: summary(cohorts.anonymousFirstCheck),
@@ -87,6 +105,7 @@ export async function loadCheckCostSummary(since: Date, windowDays: number, unti
         ELSE 'otherCheck'
       END AS cohort,
       CASE WHEN cost."browserCapacityComplete" THEN cost."browserCapacityMs" END AS "browserCapacityMs",
+      cost."pricingBasis", cost."llmCostUsd" IS NOT NULL AS "aiCostKnown", cost."pagespeedUsageComplete",
       ${configuredCheckEstimateSql} AS "costUsd"
     FROM cohort a LEFT JOIN audit_run_costs cost ON cost."auditId" = a.id
     LEFT JOIN LATERAL (

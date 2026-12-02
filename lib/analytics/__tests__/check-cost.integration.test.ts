@@ -46,7 +46,8 @@ run('physical check cost cohorts', () => {
       await record({ source: 'SEED' }, 0.01, 'LEGACY_ESTIMATE')
       const elapsed = await record({ ...owned }, 0.09)
       await prisma.auditRunCost.update({ where: { auditId: elapsed }, data: { browserCapacityMs: null, browserCapacityComplete: false } })
-      await prisma.auditRunCost.create({ data: { auditId: outcome, durationMs: 100, browserCapacityMs: 0, browserCapacityComplete: true, pricingBasis: 'UNPRICED' } })
+      await prisma.auditRunCost.create({ data: { auditId: outcome, durationMs: 100, browserCapacityMs: 0, browserCapacityComplete: true,
+        llmCostUsd: 0, pagespeedUsageComplete: false, pricingBasis: 'UNPRICED' } })
 
       await prisma.provisionalSite.createMany({ data: [
         { url, canonicalHost: 'cost-cohorts.example', sessionKey: randomUUID(), primaryAuditId: claimed, claimedProjectId: site.id },
@@ -69,11 +70,11 @@ run('physical check cost cohorts', () => {
       expect(await loadCheckCostSummary(since, 30, until)).toMatchObject({
         anonymousFirstCheck: { count: 2, missing: 0, medianUsd: 0.02 },
         watchSiteCheck: { count: 1, missing: 0, medianUsd: 0.6, browser: { medianMs: 10, measured: 1 } },
-        watchOutcomeCheck: { count: 1, missing: 1, browser: { medianMs: 0, measured: 1 } },
+        watchOutcomeCheck: { count: 1, missing: 1, browser: { medianMs: 0, measured: 1 }, gaps: { pageSpeedUsage: 1 } },
         watchOtherCheck: { count: 1, missing: 0, medianUsd: 0.5 },
         otherCheck: { count: 2, missing: 1, medianUsd: 0.25, browser: { medianMs: 10, measured: 1 } },
-        internalCheck: { count: 5, missing: 1, medianUsd: 12, totalUsd: 51 },
-        perActiveSite: { count: 1, missing: 1 },
+        internalCheck: { count: 5, missing: 1, medianUsd: 12, totalUsd: 51, gaps: { legacyEstimate: 1 } },
+        perActiveSite: { count: 1, missing: 1, gaps: { browserUsage: 1, aiCost: 1, pageSpeedUsage: 1 } },
       })
     } finally {
       await prisma.provisionalSite.deleteMany({ where: { primaryAuditId: { in: auditIds } } })

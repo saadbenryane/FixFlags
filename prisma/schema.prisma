@@ -1353,6 +1353,8 @@ model AuditRunCost {
   llmModel                 String?
   llmCostUsd               Decimal? @db.Decimal(10, 6)
   pagespeedCalls           Int      @default(0)
+  /// Null when the cost record predates explicit request coverage or uses a legacy estimate.
+  pagespeedUsageComplete   Boolean?
   pagesReviewed            Int      @default(0)
   openCheckRequests        Int      @default(0)
   estimatedCostUsd         Decimal? @db.Decimal(10, 6)

@@ -219,6 +219,7 @@ export async function persistAuditRunCost(
       llmModel: [prior.model, own.model].filter(Boolean).join(',') || null,
       llmCostUsd: decimalCost(totalLlmCost),
       pagespeedCalls: pageSpeed.calls,
+      pagespeedUsageComplete: progressive ? pageSpeed.complete : null,
       estimatedCostUsd: decimalCost(estimatedCostUsd),
       pricingBasis: (estimatedCostUsd === null ? 'UNPRICED' : 'CONFIGURED_ESTIMATE') as CostPricingBasis,
     }

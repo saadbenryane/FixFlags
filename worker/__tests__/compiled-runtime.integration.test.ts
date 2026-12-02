@@ -27,6 +27,7 @@ import { AUDIT_ERRORS, WATCH_ALERT_DELIVERY } from '@/lib/marketing/copy/errors'
 import { OUTCOME_DETAIL_COPY, SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
 import { outcomeStatusLabel } from '@/lib/sites/outcome-state'
 import { AUTH } from '@/lib/marketing/copy/auth'
+import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
 import { ensureReleasePasswordAccount } from '@/lib/release/fixture-authentication'
 import { repairBriefSchema } from '@/lib/sites/repair-brief-contract'
 import { MCP_PROTOCOL_VERSION, MCP_TOOLS } from '@/lib/mcp/tool-manifest'
@@ -1061,6 +1062,44 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     expect(publicHealth.status).toBe(200)
     expect(await publicHealth.json()).toMatchObject({ credentialValidation: 'not_checked' })
   })
+
+  it.skipIf(!operationsProof)('shows recorded check cost gaps to an administrator', async () => {
+    const route = webOrigin + '/admin/analytics'
+    for (const headers of [new Headers(), new Headers({ cookie: sessionCookie })]) {
+      const denied = await fetch(route, { headers, redirect: 'manual', signal: AbortSignal.timeout(5000) })
+      expect(denied.status).toBe(307)
+    }
+    const audit = await prisma.audit.create({ data: { userId, projectId, url, status: 'COMPLETED' } })
+    const browser = await chromium.launch({ headless: true })
+    try {
+      await prisma.auditRunCost.create({ data: { auditId: audit.id, durationMs: 100, pricingBasis: 'UNPRICED',
+        browserCapacityMs: 0, browserCapacityComplete: true, llmCostUsd: 0, pagespeedUsageComplete: false } })
+      await prisma.user.update({ where: { id: userId }, data: { role: 'admin' } })
+      const context = await browser.newContext({ viewport: { width: 375, height: 812 } })
+      await context.addCookies(sessionCookie.split('; ').map(cookie => {
+        const separator = cookie.indexOf('=')
+        return { name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: webOrigin }
+      }))
+      const page = await context.newPage()
+      expect((await page.goto(route))?.status()).toBe(200)
+      const report = page.getByRole('region', { name: 'Estimated check cost (last 30 days)' })
+      const copy = ADMIN_COPY.analytics.checkCostGaps
+      const details = report.locator('details').filter({ has: page.getByText(copy.labels.pageSpeedUsage, { exact: true }) }).first()
+      const summary = details.getByText(copy.summary, { exact: true })
+      const missingPageSpeed = details.getByText(copy.labels.pageSpeedUsage, { exact: true })
+      await browserExpect(missingPageSpeed).toBeHidden()
+      await summary.focus()
+      await summary.press('Enter')
+      await browserExpect(missingPageSpeed).toBeVisible()
+      await browserExpect(details.getByText('1', { exact: true })).toBeVisible()
+      await summary.press('Enter')
+      await browserExpect(missingPageSpeed).toBeHidden()
+    } finally {
+      await browser.close()
+      await prisma.user.update({ where: { id: userId }, data: { role: 'user' } })
+      await prisma.audit.delete({ where: { id: audit.id } })
+    }
+  }, 45_000)
 
   it('prepares native repair guidance from observed sources with a completed admission fixture and no paid providers', async () => {
     const source = await requestSiteRun({ projectId, userId, scope: 'SITE', source: 'WEB', outcomeIds: [],

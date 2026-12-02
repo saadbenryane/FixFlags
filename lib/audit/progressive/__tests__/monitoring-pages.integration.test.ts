@@ -202,8 +202,10 @@ run('Observed Site page monitoring continuity', () => {
       .toMatchObject({ detail: { complete: false, passed: false, limitation: expect.stringContaining('reached sign-in') } })
     expect(await prisma.flag.count({ where: { auditId: watch.auditId!, pageUrl: origin + '/', checkId: 'broken-page-anchors' } })).toBe(0)
     for (const taskKey of ['keyboard-evidence', 'form-validation', 'mobile-navigation', 'flow']) {
-      expect(await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: watch.auditId!, targetKey: 'task:p0:' + taskKey } }))
-        .toMatchObject({ workState: 'BLOCKED', workAttempts: 1, workErrorCode: 'PAGE_PUBLIC_SIGN_IN_REDIRECT', workResult: null })
+      const task = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: watch.auditId!, targetKey: 'task:p0:' + taskKey } })
+      expect(task).toMatchObject({ workState: 'BLOCKED', workAttempts: 1, workGeneration: 1, browserMeteredGenerations: 1,
+        workErrorCode: 'PAGE_PUBLIC_SIGN_IN_REDIRECT', workResult: null })
+      expect(task.browserCapacityMs).toBeGreaterThan(0)
     }
     expect(await prisma.auditVerificationReceipt.findFirstOrThrow({ where: { auditId: watch.auditId!, pageUrl: origin + '/',
       targetKey: 'module:form-validation' } })).toMatchObject({ detail: { complete: false, passed: false, limitation: expect.stringContaining('reached sign-in') } })
