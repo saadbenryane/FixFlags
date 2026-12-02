@@ -197,6 +197,7 @@ observed status and final URL without creating a failure Flag.
 - Two-factor verification remains passkey-only, with one-time backup-code recovery. Enrollment requires a registered passkey. Public TOTP verification and secret-retrieval paths are disabled; the plugin secret record supports backup-code enrollment only.
 - Email/password + Google OAuth + GitHub OAuth resolved at runtime
 - Email signup responses without a session remain at verification. They cannot trigger an authenticated callback or Site claim. Verification-link retries retain the original post-login destination; the ordinary token-verification and claim routes still establish identity and access.
+- Verification email requests use the shared provider deadline. Resend acceptance and signed delivery events record provider and recipient identity without storing the verification URL or token. These receipts do not grant a session or claim a Site.
 - Passkeys via `@better-auth/passkey` (WebAuthn). Users register passkeys in Settings, sign in with passkey, or use passkey as the second factor after password.
 - Optional passkey 2FA via better-auth `twoFactor` plugin (`skipVerificationOnEnable`, TOTP disabled). Email/password sign-in with `twoFactorEnabled` issues a challenge cookie; completion is passkey assertion or a one-time backup code. Enabling 2FA requires at least one registered passkey.
 - Session cookie: `better-auth.session_token` (dev), `__Secure-*` / `__Host-*` (production)

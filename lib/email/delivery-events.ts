@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { FROM_EMAIL } from './from'
 import { logger } from '@/lib/logger'
-import { emailDeliveryState, type EmailDeliveryView } from './delivery-state'
+import { emailDeliveryState, type EmailDeliveryChannel, type EmailDeliveryView } from './delivery-state'
 import { watchEmailPayloadSchema } from './watch-payload'
 import { uptimeEmailSchema } from './uptime-payload'
 import { hasNotificationReceiptTag, notificationReceiptTags } from './notification-receipt'
@@ -20,6 +20,7 @@ export const emailProviderEventSchema = z.object({
     created_at: z.unknown().optional(), tags: z.unknown().optional() }),
 })
 const providerDate = z.string().datetime({ offset: true })
+const notificationHistoryChannels = ['summary', 'watch', 'uptime', 'onboarding'] as const satisfies readonly EmailDeliveryChannel[]
 export const EMAIL_DELIVERY_RETENTION_MS = 90 * 86400_000
 const eventFields: Record<string, 'deliveredAt' | 'delayedAt' | 'bouncedAt' | 'complainedAt' | 'failedAt' | undefined> = {
   'email.delivered': 'deliveredAt', 'email.delivery_delayed': 'delayedAt', 'email.bounced': 'bouncedAt',
@@ -33,7 +34,7 @@ export async function notificationRecipientAllowed(email: string): Promise<boole
 }
 
 type EmailAcceptance = {
-  providerId: string; userId: string; email: string; channel: 'summary' | 'watch' | 'uptime' | 'onboarding'; sourceId: string; acceptedAt: Date;
+  providerId: string; userId: string; email: string; channel: EmailDeliveryChannel | 'verification'; sourceId: string; acceptedAt: Date;
   firstAttemptAt?: Date;
 }
 
@@ -50,7 +51,8 @@ export async function recordEmailAcceptance(input: EmailAcceptance) {
   await reconcileEmailEvents(input.providerId)
 }
 
-type EmailAcceptanceSource = Pick<Parameters<typeof recordEmailAcceptance>[0], 'channel' | 'sourceId' | 'providerId'>
+type ProjectedEmailAcceptance = EmailAcceptance & { channel: EmailDeliveryChannel }
+type EmailAcceptanceSource = Pick<ProjectedEmailAcceptance, 'channel' | 'sourceId' | 'providerId'>
 
 async function updateEmailAcceptanceSource(source: EmailAcceptanceSource,
   data: { deliveryProjectedAt: Date } | { nextAttemptAt: Date }) {
@@ -72,7 +74,7 @@ export async function deferEmailAcceptanceProjection(source: EmailAcceptanceSour
 
 /** Acceptance already belongs to its durable source receipt. A projection
  * failure must not rewrite that fact into a failed send; maintenance repairs it. */
-export async function projectEmailAcceptance(input: Parameters<typeof recordEmailAcceptance>[0]): Promise<boolean> {
+export async function projectEmailAcceptance(input: ProjectedEmailAcceptance): Promise<boolean> {
   try {
     await recordEmailAcceptance(input)
     await updateEmailAcceptanceSource(input, { deliveryProjectedAt: new Date() })
@@ -218,7 +220,8 @@ export async function loadEmailDeliveryHistory(userId: string): Promise<EmailDel
   // Read acceptance and outstanding attempts from the same database snapshot.
   // An arriving webhook can move an alert between these ledgers during a read.
   const [receipts, savedAcceptances, summaries, monitoring] = await prisma.$transaction([
-    prisma.emailDelivery.findMany({ where: { userId, acceptedAt: { gte: since } }, orderBy: [{ acceptedAt: 'desc' }, { providerId: 'desc' }], take: 5 }),
+    prisma.emailDelivery.findMany({ where: { userId, acceptedAt: { gte: since }, channel: { in: [...notificationHistoryChannels] } },
+      orderBy: [{ acceptedAt: 'desc' }, { providerId: 'desc' }], take: 5 }),
     readUnprojectedEmailAcceptances(prisma, since, 5, { userId }),
     prisma.notificationDigest.findMany({ where: { userId, createdAt: { gte: since }, status: { in: ['PENDING', 'SENDING', 'FAILED'] } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 3, select: { id: true, status: true, attempts: true, leaseUntil: true, createdAt: true } }),
@@ -242,7 +245,7 @@ export async function loadEmailDeliveryHistory(userId: string): Promise<EmailDel
   ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
   const history: EmailDeliveryView[] = receipts.map(receipt => ({ id: receipt.providerId, channel: receipt.channel,
     state: emailDeliveryState(receipt), at: receipt.acceptedAt.toISOString() })).map(receipt => ({ ...receipt,
-      channel: z.enum(['summary', 'watch', 'uptime', 'onboarding']).parse(receipt.channel) }))
+      channel: z.enum(notificationHistoryChannels).parse(receipt.channel) }))
   history.push(...savedAcceptances.map(receipt => ({ id: receipt.providerId, channel: receipt.channel,
     state: 'accepted' as const, at: receipt.acceptedAt.toISOString() })))
   const unsettled = [...monitoring, ...summaries.map(receipt => ({ ...receipt, channel: 'summary' as const, at: receipt.createdAt, ceiling: 5 }))]

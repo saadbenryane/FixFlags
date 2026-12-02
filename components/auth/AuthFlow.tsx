@@ -262,8 +262,7 @@ export function AuthFlow({
     try {
       const { data, error } = await withClientDeadline(signal => authClient.sendVerificationEmail({ email: verificationEmail, callbackURL: resolvedOauthCallbackURL, fetchOptions: { signal } }), owner.signal)
       if (!current()) return
-      if (error) setFormError(error.message || AUTH.emailVerification.error)
-      else if (data?.status === true) setVerificationResent(true)
+      if (!error && data?.status === true) setVerificationResent(true)
       else setFormError(AUTH.emailVerification.error)
     } catch { if (current()) setFormError(AUTH.emailVerification.error) }
     finally { if (current()) { submitting.current = false; setLoading(null) } }

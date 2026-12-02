@@ -3,7 +3,7 @@ export const AUTH = {
   emailVerification: {
     title: 'Check your email',
     address: (email: string) => `Check ${email} for a verification link.`,
-    body: 'Open the link to verify your email and continue.',
+    body: 'Open the link to verify your email and continue. If it doesn’t arrive, request another link here.',
     resend: 'Send another link',
     resending: 'Requesting link',
     resent: 'Another verification link has been requested.',

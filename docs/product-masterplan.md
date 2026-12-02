@@ -87,6 +87,8 @@ The Growth cost report shows why estimates are missing for each check cohort and
 
 The public signup handoff distinguishes a visitor’s weekly allowance from the allowance on their internet connection. Both keep the requested URL for sign-in or signup and explain the available free-account action. Monitor the share of first visits that run into the network limit before changing the allowance. More visits from one connection must stay within an explicit budget. [Original live limit observation](../test-results/runtime/production-e3b9f044/live-owned-preview.json)
 
+Verification email requests use the shared send deadline and record accepted sends in the email delivery ledger. Signed provider events can confirm delivery to the receiving mail server. The verification link independently establishes control of the address. On December 2, the production setting that requires verification before email sign-in was unset. Verify delivery in the live environment before changing the existing signup policy.
+
 ## Required delivery order
 
 Start with the first two work packages in parallel. Correct any reproduced defect in the code that owns the behavior. Keep the evidence and prerequisite for each later release decision visible in the acceptance ledger.
