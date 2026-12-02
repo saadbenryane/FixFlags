@@ -22,6 +22,7 @@ import {
 import { PRESCRIPTION_BATCH_SIZE, prescriptionFlagBatches } from './prescription-plan'
 import { isConditionalInspection } from './prescription-policy'
 import { getScreenshotHint } from './screenshot-hint'
+import { anthropicImageContent, openAIImageContent, type ProviderScreenshot } from './provider-screenshot'
 
 export { prescriptionFlagBatches, prescriptionTaskPlans } from './prescription-plan'
 
@@ -207,26 +208,14 @@ function validateRepairTaskQuality(
 
 async function runAnthropicPrescription(
   context: PrescriptionContext,
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number
 ): Promise<PrescriptionResult> {
   if (!anthropic) throw new Error('ANTHROPIC_API_KEY is not configured')
   const client = anthropic
 
-  const imageContent: Anthropic.ImageBlockParam[] = []
-  if (desktopBase64) {
-    imageContent.push({
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: desktopBase64 },
-    })
-  }
-  if (mobileBase64) {
-    imageContent.push({
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: mobileBase64 },
-    })
-  }
+  const imageContent = anthropicImageContent([desktopScreenshot, mobileScreenshot])
 
   const cfg = getPrescriptionProviderConfig('anthropic', maxTimeoutMs)
   const controller = new AbortController()
@@ -264,7 +253,7 @@ async function runAnthropicPrescription(
                 existingFlags: context.existingFlags,
                 validationFeedback: context.validationFeedback,
                 rubrics: context.rubrics,
-                screenshotHint: getScreenshotHint(desktopBase64, mobileBase64),
+                screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot),
               }),
             },
           ],
@@ -294,27 +283,15 @@ async function runAnthropicPrescription(
 
 async function runOpenAIPrescription(
   context: PrescriptionContext,
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number
 ): Promise<PrescriptionResult> {
   if (!openai) throw new Error('OPENAI_API_KEY is not configured')
   const client = openai
 
-  const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = []
-  if (desktopBase64) {
-    content.push({
-      type: 'image_url',
-      image_url: { url: `data:image/png;base64,${desktopBase64}`, detail: 'low' },
-    })
-  }
-  if (mobileBase64) {
-    content.push({
-      type: 'image_url',
-      image_url: { url: `data:image/png;base64,${mobileBase64}`, detail: 'low' },
-    })
-  }
-  const screenshotHint = getScreenshotHint(desktopBase64, mobileBase64)
+  const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = openAIImageContent([desktopScreenshot, mobileScreenshot])
+  const screenshotHint = getScreenshotHint(desktopScreenshot, mobileScreenshot)
   content.push({
     type: 'text',
     text: buildPrescriptionUserPrompt({
@@ -378,15 +355,15 @@ async function runOpenAIPrescription(
 async function runPrescriptionWithProvider(
   provider: string,
   context: PrescriptionContext,
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number
 ): Promise<PrescriptionResult> {
   switch (provider) {
     case 'openai':
-      return runOpenAIPrescription(context, desktopBase64, mobileBase64, maxTimeoutMs)
+      return runOpenAIPrescription(context, desktopScreenshot, mobileScreenshot, maxTimeoutMs)
     case 'anthropic':
-      return runAnthropicPrescription(context, desktopBase64, mobileBase64, maxTimeoutMs)
+      return runAnthropicPrescription(context, desktopScreenshot, mobileScreenshot, maxTimeoutMs)
     default:
       throw new Error(`Unknown prescription provider: ${provider}`)
   }
@@ -412,19 +389,19 @@ export class PartialPrescriptionError extends Error {
 
 async function runPrescriptionBatch(
   context: PrescriptionContext,
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number
 ): Promise<PrescriptionResult> {
   const deadline = maxTimeoutMs === undefined ? undefined : Date.now() + maxTimeoutMs
   let validationFeedback: string | undefined
   return runLlmWithRetry({
     label: 'prescription',
-    input: { context, desktopBase64, mobileBase64, maxTimeoutMs },
-    attemptFn: async (provider, { context, desktopBase64, mobileBase64, maxTimeoutMs }) => {
+    input: { context, desktopScreenshot, mobileScreenshot, maxTimeoutMs },
+    attemptFn: async (provider, { context, desktopScreenshot, mobileScreenshot, maxTimeoutMs }) => {
       try {
         return await runPrescriptionWithProvider(provider, validationFeedback ? { ...context, validationFeedback } : context,
-          desktopBase64, mobileBase64, deadline === undefined ? maxTimeoutMs : Math.max(1, deadline - Date.now()))
+          desktopScreenshot, mobileScreenshot, deadline === undefined ? maxTimeoutMs : Math.max(1, deadline - Date.now()))
       } catch (error) {
         if (error instanceof JudgeContractError || (error instanceof Error && error.message.startsWith('Invalid prescription output:'))) {
           validationFeedback = error.message.slice(0, 4000)
@@ -444,15 +421,15 @@ async function runPrescriptionBatch(
 
 export async function runPrescriptionWithRetry(
   context: PrescriptionContext,
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number
 ): Promise<PrescriptionResult> {
   const flags = context.existingFlags
   const deadline = maxTimeoutMs === undefined ? undefined : Date.now() + maxTimeoutMs
   const batches = prescriptionFlagBatches(flags, PRESCRIPTION_BATCH_SIZE)
   if (batches.length === 1) {
-    return runPrescriptionBatch(context, desktopBase64, mobileBase64, maxTimeoutMs)
+    return runPrescriptionBatch(context, desktopScreenshot, mobileScreenshot, maxTimeoutMs)
   }
 
   const flagPrescriptions: PrescriptionOutput['flagPrescriptions'] = []
@@ -473,8 +450,8 @@ export async function runPrescriptionWithRetry(
     try {
       result = await runPrescriptionBatch(
         batchContext,
-        desktopBase64,
-        mobileBase64,
+        desktopScreenshot,
+        mobileScreenshot,
         deadline === undefined ? undefined : Math.max(1, deadline - Date.now())
       )
     } catch (error) {

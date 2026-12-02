@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import OpenAI from 'openai'
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
@@ -124,7 +125,8 @@ run('exact interpretation on existing task lineage', () => {
         + 'Product teams coordinate releases and review their recorded work together. '.repeat(10) + '</p><a href="/start">Start free</a></main></body></html>', url)
       metadata.renderedCopy = { version: 1, pageUrl: url, pageText: metadata.pageText, h1s: metadata.h1s, h2s: metadata.h2s, complete: true, textTruncated: false }
       const desktop = pageSpeedMeasurementFixture(url)
-      const input = { url, metadata, desktop, mobile: null, flags: [], desktopBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9YGtNwAAAAASUVORK5CYII=',
+      const capture = await readFile('public/marketing/evidence/site-home.png')
+      const input = { url, metadata, desktop, mobile: null, flags: [], desktopBase64: capture.toString('base64'),
         mobileBase64: null, completeness: 'FULL' as 'FULL' | 'PARTIAL', observationScope: { pageUrl: url, finalUrl: url, profile: 'controlled-public-desktop', access: 'public' } }
       async function observed(f: Awaited<ReturnType<typeof fixture>>, value: Parameters<typeof runTriageStep>[1] = input) {
         return withExecutionOwnership(f.owner, async () => {
@@ -140,6 +142,13 @@ run('exact interpretation on existing task lineage', () => {
       const original = await observed(a)
       const reused = await observed(b, { ...input, desktop: { ...desktop, raw: { ...desktop.raw, fetchTime: 'a fresh native observation timestamp' } } })
       expect(requests).toHaveLength(1)
+      expect(requests[0]).toMatchObject({ messages: [expect.anything(), { content: [
+        { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/webp;base64,/), detail: 'low' } },
+        expect.objectContaining({ type: 'text' }),
+      ] }] })
+      const admitted = await prisma.auditPipelineEvent.findFirstOrThrow({ where: { auditId: a.audit.id, event: 'triage_provider_attempt' } })
+      expect(admitted.detail).toMatchObject({ request: { images: 1, bodyBytes: Buffer.byteLength(JSON.stringify(requests[0])) } })
+      expect(Buffer.byteLength(JSON.stringify(requests[0]))).toBeLessThan(input.desktopBase64.length)
       expect(reused.output).toEqual(original.output)
       expect(reused.usage).toMatchObject({ inputTokens: 0, outputTokens: 0 })
       expect((await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: b.task.id } })).interpretationSourceId).toBe(a.task.id)

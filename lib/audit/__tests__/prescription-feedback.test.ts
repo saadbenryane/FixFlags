@@ -58,7 +58,7 @@ describe('bounded prescription correction', () => {
   ] as const)('describes only the actual %s attachments when mobile is %s', async (name, mobile, expected) => {
     provider.name = name
     provider.create.mockResolvedValueOnce(response(true))
-    await runPrescriptionWithRetry(fixture(undefined), null, mobile)
+    await runPrescriptionWithRetry(fixture(undefined), null, mobile ? { mediaType: 'image/webp', data: mobile } : null)
     const prompt = userText(provider.create.mock.calls[0][0])
     expect(prompt).toContain(expected)
     expect(prompt).not.toContain('You have been given a desktop screenshot')

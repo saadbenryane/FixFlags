@@ -1,5 +1,4 @@
 import { measuredProviderRequest, openAIResponseUsage, anthropicResponseUsage } from './provider-request'
-import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import type { ProviderUsageAdmission } from './provider-usage'
 import {
@@ -16,6 +15,7 @@ import { DeterministicFlag } from './checks'
 import { getTriageProviderConfig, type ProviderConfig } from './judge-config'
 import { createHash } from 'node:crypto'
 import { getScreenshotHint } from './screenshot-hint'
+import { anthropicImageContent, openAIImageContent, type ProviderScreenshot } from './provider-screenshot'
 import { assessTriageRecommendations, triageAssessmentSchema, type TriageAssessment } from './triage-grounding'
 import { validateTriageOutput } from './validate-triage-output'
 import { JudgeContractError } from './validate-judge-output'
@@ -168,20 +168,8 @@ function parseTriageOutput(
     assessment: { ...assessment, admittedCount: output.newFlags.length, rubrics: parsed.data.rubrics, verdict: parsed.data.verdict } }
 }
 
-function anthropicTriageRequest(context: ReturnType<typeof buildTriageContext>, desktopBase64: string | null, mobileBase64: string | null, cfg: ProviderConfig) {
-  const imageContent: Anthropic.ImageBlockParam[] = []
-  if (desktopBase64) {
-    imageContent.push({
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: desktopBase64 },
-    })
-  }
-  if (mobileBase64) {
-    imageContent.push({
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: mobileBase64 },
-    })
-  }
+function anthropicTriageRequest(context: ReturnType<typeof buildTriageContext>, desktopScreenshot: ProviderScreenshot | null, mobileScreenshot: ProviderScreenshot | null, cfg: ProviderConfig) {
+  const imageContent = anthropicImageContent([desktopScreenshot, mobileScreenshot])
   return {
     model: cfg.model,
     max_tokens: cfg.maxTokens,
@@ -203,7 +191,7 @@ function anthropicTriageRequest(context: ReturnType<typeof buildTriageContext>, 
             type: 'text',
             text: buildTriageUserPrompt({
               ...context,
-              screenshotHint: getScreenshotHint(desktopBase64, mobileBase64),
+              screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot),
             }),
           },
         ],
@@ -212,31 +200,13 @@ function anthropicTriageRequest(context: ReturnType<typeof buildTriageContext>, 
   } satisfies Parameters<NonNullable<typeof anthropic>['messages']['create']>[0]
 }
 
-function openAITriageRequest(context: ReturnType<typeof buildTriageContext>, desktopBase64: string | null, mobileBase64: string | null, cfg: ProviderConfig) {
-  const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = []
-  if (desktopBase64) {
-    content.push({
-      type: 'image_url',
-      image_url: {
-        url: `data:image/png;base64,${desktopBase64}`,
-        detail: 'low',
-      },
-    })
-  }
-  if (mobileBase64) {
-    content.push({
-      type: 'image_url',
-      image_url: {
-        url: `data:image/png;base64,${mobileBase64}`,
-        detail: 'low',
-      },
-    })
-  }
+function openAITriageRequest(context: ReturnType<typeof buildTriageContext>, desktopScreenshot: ProviderScreenshot | null, mobileScreenshot: ProviderScreenshot | null, cfg: ProviderConfig) {
+  const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = openAIImageContent([desktopScreenshot, mobileScreenshot])
   content.push({
     type: 'text',
     text: buildTriageUserPrompt({
       ...context,
-      screenshotHint: getScreenshotHint(desktopBase64, mobileBase64),
+      screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot),
     }),
   })
   return {
@@ -259,11 +229,11 @@ function openAITriageRequest(context: ReturnType<typeof buildTriageContext>, des
 
 /** These digests use the very same request builders as SDK dispatch. Native
  * receipt IDs and unused provider timestamps cannot invalidate interpretation. */
-export function triageInterpretationRequestDigests(context: ReturnType<typeof buildTriageContext>, desktopBase64: string | null,
-  mobileBase64: string | null, configurations: readonly (ProviderConfig & { provider: string })[]) {
+export function triageInterpretationRequestDigests(context: ReturnType<typeof buildTriageContext>, desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null, configurations: readonly (ProviderConfig & { provider: string })[]) {
   return configurations.map(config => {
-    const body = config.provider === 'openai' ? openAITriageRequest(context, desktopBase64, mobileBase64, config)
-      : config.provider === 'anthropic' ? anthropicTriageRequest(context, desktopBase64, mobileBase64, config) : null
+    const body = config.provider === 'openai' ? openAITriageRequest(context, desktopScreenshot, mobileScreenshot, config)
+      : config.provider === 'anthropic' ? anthropicTriageRequest(context, desktopScreenshot, mobileScreenshot, config) : null
     if (!body) throw new Error('Unknown triage provider: ' + config.provider)
     return { provider: config.provider, model: config.model, bodySha256: createHash('sha256').update(JSON.stringify(body)).digest('hex') }
   })
@@ -272,8 +242,8 @@ export function triageInterpretationRequestDigests(context: ReturnType<typeof bu
 async function runAnthropicTriage(
   context: ReturnType<typeof buildTriageContext>,
   flags: DeterministicFlag[],
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number,
   onAttempt?: ProviderUsageAdmission
 ): Promise<TriageResult> {
@@ -285,7 +255,7 @@ async function runAnthropicTriage(
   const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs)
 
   try {
-    const requestBody = anthropicTriageRequest(context, desktopBase64, mobileBase64, cfg)
+    const requestBody = anthropicTriageRequest(context, desktopScreenshot, mobileScreenshot, cfg)
     const { response, usage } = await measuredProviderRequest({
       api: 'messages', requestBody,
       model: cfg.model, onAttempt,
@@ -300,7 +270,7 @@ async function runAnthropicTriage(
     }
 
     return {
-      ...parseTriageOutput(toolUse.input, flags, context.pagePurpose?.purpose ?? 'unknown', { ...context, screenshotHint: getScreenshotHint(desktopBase64, mobileBase64) }),
+      ...parseTriageOutput(toolUse.input, flags, context.pagePurpose?.purpose ?? 'unknown', { ...context, screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot) }),
       usage: usage ?? { inputTokens: 0, outputTokens: 0, model: cfg.model },
     }
   } finally {
@@ -311,8 +281,8 @@ async function runAnthropicTriage(
 async function runOpenAITriage(
   context: ReturnType<typeof buildTriageContext>,
   flags: DeterministicFlag[],
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number,
   onAttempt?: ProviderUsageAdmission
 ): Promise<TriageResult> {
@@ -324,7 +294,7 @@ async function runOpenAITriage(
   const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs)
 
   try {
-    const requestBody = openAITriageRequest(context, desktopBase64, mobileBase64, cfg)
+    const requestBody = openAITriageRequest(context, desktopScreenshot, mobileScreenshot, cfg)
     const { response, usage } = await measuredProviderRequest({
       api: 'chat.completions', requestBody,
       model: cfg.model, onAttempt,
@@ -340,7 +310,7 @@ async function runOpenAITriage(
 
     const raw = JSON.parse(rawContent)
     return {
-      ...parseTriageOutput(raw, flags, context.pagePurpose?.purpose ?? 'unknown', { ...context, screenshotHint: getScreenshotHint(desktopBase64, mobileBase64) }),
+      ...parseTriageOutput(raw, flags, context.pagePurpose?.purpose ?? 'unknown', { ...context, screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot) }),
       usage: usage ?? { inputTokens: 0, outputTokens: 0, model: cfg.model },
     }
   } finally {
@@ -352,18 +322,18 @@ async function runTriageWithProvider(
   provider: string,
   context: ReturnType<typeof buildTriageContext>,
   flags: DeterministicFlag[],
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number,
   onAttempt?: ProviderUsageAdmission
 ): Promise<TriageResult> {
   switch (provider) {
     case 'openai':
       if (!openai) throw new Error('OPENAI_API_KEY is not configured')
-      return runOpenAITriage(context, flags, desktopBase64, mobileBase64, maxTimeoutMs, onAttempt)
+      return runOpenAITriage(context, flags, desktopScreenshot, mobileScreenshot, maxTimeoutMs, onAttempt)
     case 'anthropic':
       if (!anthropic) throw new Error('ANTHROPIC_API_KEY is not configured')
-      return runAnthropicTriage(context, flags, desktopBase64, mobileBase64, maxTimeoutMs, onAttempt)
+      return runAnthropicTriage(context, flags, desktopScreenshot, mobileScreenshot, maxTimeoutMs, onAttempt)
     default:
       throw new Error(`Unknown triage provider: ${provider}`)
   }
@@ -384,8 +354,8 @@ export async function runTriageWithRetry(
   desktop: PageSpeedResult | null,
   mobile: PageSpeedResult | null,
   flags: DeterministicFlag[],
-  desktopBase64: string | null,
-  mobileBase64: string | null,
+  desktopScreenshot: ProviderScreenshot | null,
+  mobileScreenshot: ProviderScreenshot | null,
   maxTimeoutMs?: number,
   knownObservations?: TriageContext['knownObservations'],
   onAttempt?: ProviderUsageAdmission
@@ -401,9 +371,9 @@ export async function runTriageWithRetry(
 
   return runLlmWithRetry({
     label: 'triage',
-    input: { context, flags, desktopBase64, mobileBase64, maxTimeoutMs, onAttempt },
-    attemptFn: (provider, { context, flags, desktopBase64, mobileBase64, maxTimeoutMs, onAttempt }) =>
-      runTriageWithProvider(provider, context, flags, desktopBase64, mobileBase64, maxTimeoutMs, onAttempt),
+    input: { context, flags, desktopScreenshot, mobileScreenshot, maxTimeoutMs, onAttempt },
+    attemptFn: (provider, { context, flags, desktopScreenshot, mobileScreenshot, maxTimeoutMs, onAttempt }) =>
+      runTriageWithProvider(provider, context, flags, desktopScreenshot, mobileScreenshot, maxTimeoutMs, onAttempt),
     isRetryable: isTriageAttemptRetryable,
   })
 }

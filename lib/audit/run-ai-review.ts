@@ -18,6 +18,7 @@ import { publicSupportingObservations } from './flag-observations'
 import { isCustomerFlag } from './attention'
 import { requiresPrescriptionPageContext } from './prescription-policy'
 import { nativePrescriptionDefinitions } from './prescription-plan'
+import { prepareProviderScreenshot } from './provider-screenshot'
 
 export type PrescriptionRunUsage = {
   inputTokens: number
@@ -106,6 +107,9 @@ export async function runAiReview(auditId: string, deadline?: number, flagKeys?:
   const { desktopBase64, mobileBase64 } = needsPageContext
     ? await loadAuditScreenshotBase64(auditId) : { desktopBase64: null, mobileBase64: null }
   if (needsPageContext && !desktopBase64) throw new TaskFailure('PRESCRIPTION_PRIMARY_CAPTURE_MISSING', true)
+  const [desktopScreenshot, mobileScreenshot] = await Promise.all([
+    prepareProviderScreenshot(desktopBase64), prepareProviderScreenshot(mobileBase64),
+  ])
   const techStack = technologyNamesForPrompt(await loadTechnologyProfile(auditId))
   const existingFlags = selectedRows.map((flag) => {
     const supportingObservations = publicSupportingObservations(flag.supportingObservations).map(item => ({
@@ -157,8 +161,8 @@ export async function runAiReview(auditId: string, deadline?: number, flagKeys?:
           summary: r.summary ?? '',
         })),
       },
-      desktopBase64,
-      mobileBase64,
+      desktopScreenshot,
+      mobileScreenshot,
       deadline === undefined ? undefined : Math.max(1, deadline - Date.now() - 5000)
     )
   } catch (error) {

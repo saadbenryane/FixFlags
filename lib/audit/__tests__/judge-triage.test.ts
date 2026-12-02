@@ -34,6 +34,10 @@ import { assessTriageRecommendations } from '../triage-grounding'
 import { pageSpeedMeasurementFixture } from './check-fixtures'
 import { observationsForFlag } from '../flag-observations'
 import { getTriageProviderConfig } from '../judge-config'
+import type { ProviderScreenshot } from '../provider-screenshot'
+
+const desktopScreenshot: ProviderScreenshot = { mediaType: 'image/webp', data: 'aGVsbG8=' }
+const mobileScreenshot: ProviderScreenshot = { mediaType: 'image/png', data: 'd29ybGQ=' }
 
 const VALID_OUTPUT = {
   pageJob: 'Sell the product to first-time visitors',
@@ -157,8 +161,8 @@ function runAttempt(provider: string, extra: Record<string, unknown> = {}): void
       attemptFn(provider, {
         context: { url: 'https://example.com', pageText: METADATA.pageText, metadata: METADATA, scores: {}, topOpportunities: [], deterministicFlags: [] },
         flags: FLAGS,
-        desktopBase64: null,
-        mobileBase64: null,
+        desktopScreenshot: null,
+        mobileScreenshot: null,
         ...extra,
       })
   )
@@ -260,7 +264,7 @@ describe('runTriageWithRetry provider paths', () => {
   })
 
   it('runs an OpenAI triage with screenshot content', async () => {
-    runAttempt('openai', { desktopBase64: 'aGVsbG8=' })
+    runAttempt('openai', { desktopScreenshot })
     mocks.openaiCreate.mockResolvedValue({
       choices: [{ message: { content: JSON.stringify(VALID_OUTPUT) } }],
       usage: { prompt_tokens: 10, completion_tokens: 5 },
@@ -271,7 +275,7 @@ describe('runTriageWithRetry provider paths', () => {
       null,
       null,
       FLAGS,
-      'aGVsbG8=',
+      desktopScreenshot,
       null
     )
     assert.equal(result.output.score, 72)
@@ -284,6 +288,7 @@ describe('runTriageWithRetry provider paths', () => {
     const createArgs = mocks.openaiCreate.mock.calls[0][0]
     assert.equal(createArgs.model, 'gpt-4o-mini-2024-07-18')
     assert.equal(createArgs.messages[1].content[0].type, 'image_url')
+    assert.equal(createArgs.messages[1].content[0].image_url.url, 'data:image/webp;base64,aGVsbG8=')
   })
 
   it('discards unsupported model content claims at the provider boundary', async () => {
@@ -325,7 +330,7 @@ describe('runTriageWithRetry provider paths', () => {
   })
 
   it('runs an Anthropic triage and reads tool usage', async () => {
-    runAttempt('anthropic', { desktopBase64: 'aGVsbG8=', mobileBase64: 'd29ybGQ=' })
+    runAttempt('anthropic', { desktopScreenshot, mobileScreenshot })
     mocks.anthropicCreate.mockResolvedValue({
       content: [{ type: 'tool_use', input: VALID_OUTPUT }],
       usage: {
@@ -341,8 +346,8 @@ describe('runTriageWithRetry provider paths', () => {
       null,
       null,
       FLAGS,
-      'aGVsbG8=',
-      'd29ybGQ='
+      desktopScreenshot,
+      mobileScreenshot
     )
     assert.equal(result.output.score, 72)
     assert.equal(result.usage.cacheReadTokens, 12)
@@ -350,6 +355,8 @@ describe('runTriageWithRetry provider paths', () => {
     const createArgs = mocks.anthropicCreate.mock.calls[0][0]
     assert.equal(createArgs.messages[0].content[0].type, 'image')
     assert.equal(createArgs.messages[0].content[1].type, 'image')
+    assert.equal(createArgs.messages[0].content[0].source.media_type, 'image/webp')
+    assert.equal(createArgs.messages[0].content[1].source.media_type, 'image/png')
     // Cache control on the system block for prompt-cache reuse.
     assert.equal(createArgs.system[0].cache_control.type, 'ephemeral')
   })
@@ -392,11 +399,12 @@ describe('triage output schema', () => {
     const after = buildTriageContext(url, METADATA, { ...desktop,
       raw: { ...desktop.raw, fetchTime: 'a later provider observation' }, diagnostics: { differentUnusedDiagnostic: true } }, null, flags('fresh-observation'))
     const configurations = [{ provider: 'openai', ...getTriageProviderConfig('openai') }]
-    const digest = (context: typeof before, image = 'exact-captured-pixels') => triageInterpretationRequestDigests(context, image, null, configurations)
+    const digest = (context: typeof before, image = desktopScreenshot) => triageInterpretationRequestDigests(context, image, null, configurations)
     assert.deepEqual(digest(before), digest(after))
     assert.notDeepEqual(digest(before), digest({ ...after, pageText: 'A newly observed proposition.' }))
-    assert.notDeepEqual(digest(before), digest(after, 'changed-captured-pixels'))
-    assert.notDeepEqual(digest(before), triageInterpretationRequestDigests(after, 'exact-captured-pixels', null,
+    assert.notDeepEqual(digest(before), digest(after, { ...desktopScreenshot, data: 'changed-captured-pixels' }))
+    assert.notDeepEqual(digest(before), digest(after, { ...desktopScreenshot, mediaType: 'image/png' }))
+    assert.notDeepEqual(digest(before), triageInterpretationRequestDigests(after, desktopScreenshot, null,
       configurations.map(config => ({ ...config, maxTokens: config.maxTokens + 1 }))))
   })
   it('accepts the valid output fixture', () => {

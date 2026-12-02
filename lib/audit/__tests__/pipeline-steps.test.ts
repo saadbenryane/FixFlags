@@ -118,7 +118,7 @@ describe('runTriageStep', () => {
       input.desktop,
       input.mobile,
       input.flags,
-      input.desktopBase64,
+      { mediaType: 'image/png', data: input.desktopBase64 },
       input.mobileBase64,
       expect.any(Number),
       undefined,

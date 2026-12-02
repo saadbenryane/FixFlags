@@ -16,6 +16,7 @@ import { getScreenshotHint } from '../screenshot-hint'
 import { exactTriageInterpretation } from '../progressive/interpretation'
 import { captureObservationKey, captureProfileKey, type CaptureObservationScope } from '../browser/observation-scope'
 import { DESKTOP_CAPTURE_PROFILE, MOBILE_CAPTURE_PROFILE } from '../browser/capture-profile'
+import { prepareProviderScreenshot } from '../provider-screenshot'
 
 interface TriageStepInput {
   url: string
@@ -43,20 +44,23 @@ export async function runTriageStep(
   const triageStart = ctx.clock.now().getTime()
   await ctx.events.log({ stage: 'judging', event: 'triage_started' })
 
-  const maxTimeoutMs = Math.max(0, ctx.deadline - ctx.clock.now().getTime() - FINALIZE_RESERVE_MS)
   if (input.metadata.renderedCopy !== undefined && !input.metadata.renderedCopy?.complete) {
     throw new Error('Rendered page copy could not be observed.')
   }
   const knownObservations = await loadKnownObservations(ctx.auditId)
+  const metadata = renderedContentMetadata(input.metadata)
+  const [desktopScreenshot, mobileScreenshot] = await Promise.all([
+    prepareProviderScreenshot(input.desktopBase64), prepareProviderScreenshot(input.mobileBase64),
+  ])
   const evaluate = () => runTriageWithRetry(
     input.url,
-    renderedContentMetadata(input.metadata),
+    metadata,
     input.desktop,
     input.mobile,
     input.flags,
-    input.desktopBase64,
-    input.mobileBase64,
-    maxTimeoutMs,
+    desktopScreenshot,
+    mobileScreenshot,
+    Math.max(0, ctx.deadline - ctx.clock.now().getTime() - FINALIZE_RESERVE_MS),
     knownObservations,
     (model, bound) => beginProviderUsage(ctx.auditId, 'triage', model, bound)
   )
@@ -77,11 +81,11 @@ export async function runTriageStep(
   const eligible = pinned && comparableCoverage && input.metadata.renderedCopy?.complete === true && input.observationScope
     && input.metadata.renderedCopy.pageUrl === input.observationScope.finalUrl
     && captureObservationKey(input.observationScope) !== 'unknown'
-  const context = eligible ? { ...buildTriageContext(input.url, renderedContentMetadata(input.metadata), input.desktop,
-    input.mobile, input.flags, knownObservations), screenshotHint: getScreenshotHint(input.desktopBase64, input.mobileBase64) } : null
+  const context = eligible ? { ...buildTriageContext(input.url, metadata, input.desktop,
+    input.mobile, input.flags, knownObservations), screenshotHint: getScreenshotHint(desktopScreenshot, mobileScreenshot) } : null
   const result = context ? await exactTriageInterpretation({ auditId: ctx.auditId, deadline: ctx.deadline,
     input: () => ({ policy: 'triage-grounding-v2:exact-v2',
-      requests: triageInterpretationRequestDigests(context, input.desktopBase64, input.mobileBase64, configurations),
+      requests: triageInterpretationRequestDigests(context, desktopScreenshot, mobileScreenshot, configurations),
       language: input.metadata.lang, observationScope: input.observationScope, completeness: input.completeness, coverageGaps,
       profilePolicy: { desktop: captureProfileKey(DESKTOP_CAPTURE_PROFILE), mobile: captureProfileKey(MOBILE_CAPTURE_PROFILE) } }),
     evaluate, readEligible: value => reusableTriageInterpretation(value as TriageResult, configurations)
