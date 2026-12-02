@@ -18,6 +18,7 @@ vi.mock('../review-scope', () => ({ selectJourneyRuns: (...args: unknown[]) => {
 import { parseMetadataFromHtml } from '@/lib/audit/metadata'
 import { runJourneyReviewsForAudit } from '../run-journey-reviews'
 import { PageCaptureError, PUBLIC_SIGN_IN_REDIRECT } from '../../browser/page-capture'
+import { AuditDeadlineError } from '../../pipeline-errors'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -49,6 +50,17 @@ describe('journey assessment completeness', () => {
     expect(fixture.record).toHaveBeenCalledOnce()
     expect(fixture.evaluate).not.toHaveBeenCalled()
     expect(assessed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: 'INCOMPLETE', reason: 'provider_failed' }))
+  })
+  it('preserves time for the observation when planning reaches its deadline', async () => {
+    const deadline = Date.now() + 20_000
+    fixture.plan.mockRejectedValue(new AuditDeadlineError('journey planning'))
+    const assessed = vi.fn()
+    await run(assessed, deadline)
+    expect(fixture.plan).toHaveBeenCalledWith('https://example.test/', null, undefined, deadline - 8_000, expect.any(Function))
+    expect(fixture.walk).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ deadlineMs: deadline, plan: null }))
+    expect(fixture.record).toHaveBeenCalledOnce()
+    expect(fixture.evaluate).not.toHaveBeenCalled()
+    expect(assessed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: 'INCOMPLETE', reason: 'budget_unavailable' }))
   })
   it('selects journeys from the current entry metadata and scopes provider accounting to that entry', async () => {
     const startUrl = 'https://example.test/pricing'

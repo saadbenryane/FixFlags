@@ -1,26 +1,56 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderUsageAdmission } from '../../provider-usage'
 
-const provider = vi.hoisted(() => ({ name: 'openai', create: vi.fn() }))
+const provider = vi.hoisted(() => ({ name: 'openai', create: vi.fn(), budget: vi.fn(), run: vi.fn() }))
 vi.mock('../../judge-runner', () => ({
   openai: { chat: { completions: { create: provider.create } } },
   anthropic: { messages: { create: provider.create } },
   isProviderConfigured: () => true,
-  runLlmWithRetry: (options: { attemptFn: (name: string, input: unknown) => Promise<unknown>; input: unknown }) => options.attemptFn(provider.name, options.input),
+  runLlmWithRetry: provider.run,
 }))
-vi.mock('../../judge-config', () => ({ getTriageProviderConfig: () => ({ model: 'requested-model', timeoutMs: 1000, maxTokens: 1000 }) }))
+vi.mock('../../judge-config', () => ({ getTriageProviderConfig: (name: string, remainingMs: number) => {
+  provider.budget(name, remainingMs)
+  return { model: 'requested-model', timeoutMs: remainingMs, maxTokens: 1000 }
+} }))
 import { planJourney } from '../planner'
 import { evaluateJourney } from '../evaluator'
 
 const calls = [
-  { name: 'planner', run: (admit: ProviderUsageAdmission) => planJourney({ url: 'https://example.com/', contract: null,
-    initialTree: 'Recorded page', metadata: { title: 'Recorded', description: '', h1s: [] }, links: [] }, 1000, admit) },
-  { name: 'evaluator', run: (admit: ProviderUsageAdmission) => evaluateJourney({ url: 'https://example.com/',
-    journeyType: 'multi-step-funnel', goalAchieved: false, steps: [], summary: 'Recorded walk', purpose: null }, 1000, admit) },
+  { name: 'planner', run: (admit: ProviderUsageAdmission, deadline = Date.now() + 1_000) => planJourney({ url: 'https://example.com/', contract: null,
+    initialTree: 'Recorded page', metadata: { title: 'Recorded', description: '', h1s: [] }, links: [] }, deadline, admit) },
+  { name: 'evaluator', run: (admit: ProviderUsageAdmission, deadline = Date.now() + 1_000) => evaluateJourney({ url: 'https://example.com/',
+    journeyType: 'multi-step-funnel', goalAchieved: false, steps: [], summary: 'Recorded walk', purpose: null }, deadline, admit) },
 ]
 
 describe.each(calls)('$name provider consumption custody', ({ run }) => {
-  beforeEach(() => { provider.name = 'openai'; provider.create.mockReset() })
+  beforeEach(() => {
+    provider.name = 'openai'
+    provider.create.mockReset()
+    provider.budget.mockClear()
+    provider.run.mockReset().mockImplementation(({ attemptFn, input }) => attemptFn(provider.name, input))
+  })
+
+  it('uses only the time remaining under the original deadline on every attempt', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    provider.create.mockRejectedValue(Error('Provider response unavailable'))
+    provider.run.mockImplementation(async ({ attemptFn, input, deadline }) => {
+      expect(deadline).toBe(11_000)
+      await expect(attemptFn(provider.name, input)).rejects.toThrow('Provider response unavailable')
+      now.mockReturnValue(10_850)
+      await expect(attemptFn(provider.name, input)).rejects.toThrow('Provider response unavailable')
+      now.mockReturnValue(11_000)
+      return attemptFn(provider.name, input)
+    })
+    const admit = vi.fn(async () => async () => undefined)
+    try {
+      await expect(run(admit, 11_000)).rejects.toMatchObject({ code: 'AUDIT_TIMEOUT' })
+      expect(provider.budget.mock.calls).toEqual([['openai', 1_000], ['openai', 150]])
+      expect(admit).toHaveBeenCalledTimes(2)
+      expect(provider.create).toHaveBeenCalledTimes(2)
+    } finally {
+      now.mockRestore()
+    }
+  })
 
   it('refuses the external request when durable admission fails', async () => {
     await expect(run(async () => { throw Error('Admission refused') })).rejects.toThrow('Admission refused')

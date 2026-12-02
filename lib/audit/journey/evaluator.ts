@@ -1,5 +1,6 @@
 import { measuredProviderRequest, openAIResponseUsage, anthropicResponseUsage } from '../provider-request'
 import type { ProviderUsageAdmission } from '../provider-usage'
+import { AuditDeadlineError } from '../pipeline-errors'
 import { getTriageProviderConfig } from '@/lib/audit/judge-config'
 import {
   anthropic,
@@ -162,14 +163,18 @@ async function runEvaluatorWithProvider(
  */
 export async function evaluateJourney(
   input: EvaluatorUserPromptInput,
-  maxTimeoutMs?: number,
+  deadline: number,
   onAttempt?: ProviderUsageAdmission
 ): Promise<EvaluatorResult> {
   return runLlmWithRetry({
     label: 'journey-evaluator',
-    input: { input, maxTimeoutMs },
-    attemptFn: (provider, { input, maxTimeoutMs }) =>
-      runEvaluatorWithProvider(provider, input, maxTimeoutMs, onAttempt),
+    input,
+    deadline,
+    attemptFn: (provider, currentInput) => {
+      const remainingMs = deadline - Date.now()
+      if (remainingMs <= 0) throw new AuditDeadlineError('journey evaluation')
+      return runEvaluatorWithProvider(provider, currentInput, remainingMs, onAttempt)
+    },
     isRetryable: (err) => {
       if (err instanceof Error && err.message.startsWith('Invalid evaluator output:')) return true
       return false

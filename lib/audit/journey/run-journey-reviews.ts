@@ -21,12 +21,14 @@ import { convertEvaluationToFindings, prepareJourneyFindings, type JourneyReview
 import { recordJourneyResult } from './review-persistence'
 import { observeJourneyPlan } from './plan-observation'
 import { PageCaptureError, PUBLIC_SIGN_IN_REDIRECT } from '../browser/page-capture'
+import { AuditDeadlineError } from '../pipeline-errors'
 
 // Keep existing callers on their established API while each responsibility has one owner.
 export { orderJourneysFromContract } from './review-scope'
 export { shouldKeepBrokenPromise, convertEvaluationToFindings, omitRepeatedCustomerFindings } from './review-findings'
 
 const JOURNEY_BUDGET_MS = 55_000
+const JOURNEY_START_WINDOW_MS = 8_000
 
 export async function persistJourneyResult(auditId: string, result: JourneyReviewDraft,
   boundOutcome?: { outcomeId: string; bindingKey: string }, allowedCheckIds?: readonly string[], deferProjectedFlags = false) {
@@ -68,7 +70,7 @@ export async function runJourneyReviewsForAudit(
 
   const browser = await getAuditBrowser()
   let findingCount = 0
-  const remaining = () => Math.max(5_000, options.deadline - Date.now())
+  const phaseDeadline = (reserveMs = 0) => Math.min(options.deadline - reserveMs, Date.now() + JOURNEY_BUDGET_MS)
   const aiGuard = createJourneyAIGuard()
   let usageUnknown = false
   const admitUsage = (phase: ProviderUsagePhase): ProviderUsageAdmission => async (model, bound) => {
@@ -84,7 +86,7 @@ export async function runJourneyReviewsForAudit(
 
   for (const journeyRun of journeyRuns) {
     const journeyType = journeyRun.journeyType
-    if (Date.now() >= options.deadline - 8_000) {
+    if (Date.now() >= options.deadline - JOURNEY_START_WINDOW_MS) {
       options.onAssessment?.({ version: 1, journeyType, state: 'INCOMPLETE', reason: 'budget_unavailable', rejections: [] })
       break
     }
@@ -94,20 +96,21 @@ export async function runJourneyReviewsForAudit(
       let planningIncomplete: 'provider_failed' | 'budget_unavailable' | null = null
       if (journeyType === 'multi-step-funnel' && isPlannerProviderConfigured()) {
         const planGuard = aiGuard.canCall(4_000)
+        const plannerDeadline = phaseDeadline(JOURNEY_START_WINDOW_MS)
         if (!planGuard.allowed) {
           planningIncomplete = 'budget_unavailable'
           logger.info('Skipping journey planner', { reason: planGuard.reason, journeyType })
         } else {
         try {
           const planResult = await observeJourneyPlan(startUrl, contract, options.scanAccess,
-            () => Math.min(JOURNEY_BUDGET_MS, remaining()), admitUsage('journey_planner'))
+            plannerDeadline, admitUsage('journey_planner'))
           plan = planResult.plan
           plannerUsage = planResult.usage
           logger.info('Journey planner succeeded', { journeyType, goal: plan.goal,
             steps: plan.steps.length, confidence: plan.confidence })
         } catch (err) {
           if (err instanceof PageCaptureError && err.code === PUBLIC_SIGN_IN_REDIRECT) throw err
-          planningIncomplete = 'provider_failed'
+          planningIncomplete = err instanceof AuditDeadlineError || Date.now() >= plannerDeadline ? 'budget_unavailable' : 'provider_failed'
           logger.warn('Journey plan unavailable; collecting native observations separately', {
             journeyType,
             err: String(err),
@@ -122,7 +125,7 @@ export async function runJourneyReviewsForAudit(
         auditId,
         startUrl,
         journeyType,
-        deadlineMs: Date.now() + Math.min(JOURNEY_BUDGET_MS, remaining()),
+        deadlineMs: phaseDeadline(),
         scanAccess: options.scanAccess,
         plan,
         plannerUsage: plannerUsage ?? undefined,
@@ -147,10 +150,12 @@ export async function runJourneyReviewsForAudit(
 
       if (journeyType === 'multi-step-funnel' && !planningIncomplete && result.status === 'COMPLETED' && result.steps.length >= 3 && !result.blockedReason) {
         const evalGuard = aiGuard.canCall(4_000)
-        if (!evalGuard.allowed) {
+        const evaluatorDeadline = phaseDeadline()
+        const evaluatorTimeAvailable = Date.now() < evaluatorDeadline
+        if (!evalGuard.allowed || !evaluatorTimeAvailable) {
           options.onAssessment?.({ version: 1, journeyType, state: 'INCOMPLETE', reason: 'budget_unavailable', rejections: [] })
           await logPipelineEvent(auditId, { stage: 'JOURNEY_REVIEW', event: 'assessment_partial', status: 'partial', detail: `${journeyType}: evaluator budget unavailable` })
-          logger.info('Skipping journey evaluator', { reason: evalGuard.reason, journeyType })
+          logger.info('Skipping journey evaluator', { reason: evaluatorTimeAvailable ? evalGuard.reason : 'deadline', journeyType })
         } else {
         try {
           const evalResult = await evaluateJourney(
@@ -162,7 +167,7 @@ export async function runJourneyReviewsForAudit(
               summary: result.abandonedReason ?? `Completed ${result.steps.length} steps`,
               purpose,
             },
-            Math.min(JOURNEY_BUDGET_MS, remaining()),
+            evaluatorDeadline,
             admitUsage('journey_evaluator')
           )
           const assessed = assessJourneyEvaluation(evalResult.evaluation, result.steps, journeyType)
@@ -196,8 +201,9 @@ export async function runJourneyReviewsForAudit(
           }))
           aiGuard.recordOutcome(0, 0, evalResult.usage ? undefined : new Error('Provider usage unavailable'))
         } catch (err) {
-          options.onAssessment?.({ version: 1, journeyType, state: 'INCOMPLETE', reason: 'provider_failed', rejections: [] })
-          await logPipelineEvent(auditId, { stage: 'JOURNEY_REVIEW', event: 'assessment_partial', status: 'partial', detail: `${journeyType}: evaluator failed; native observations retained` })
+          const reason = err instanceof AuditDeadlineError || Date.now() >= evaluatorDeadline ? 'budget_unavailable' : 'provider_failed'
+          options.onAssessment?.({ version: 1, journeyType, state: 'INCOMPLETE', reason, rejections: [] })
+          await logPipelineEvent(auditId, { stage: 'JOURNEY_REVIEW', event: 'assessment_partial', status: 'partial', detail: `${journeyType}: evaluator ${reason}; native observations retained` })
           logger.warn('Journey evaluator failed', { journeyType, err: String(err) })
           aiGuard.recordOutcome(0, 0, err)
         }

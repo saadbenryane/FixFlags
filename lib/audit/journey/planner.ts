@@ -1,5 +1,6 @@
 import { measuredProviderRequest, openAIResponseUsage, anthropicResponseUsage } from '../provider-request'
 import type { ProviderUsageAdmission } from '../provider-usage'
+import { AuditDeadlineError } from '../pipeline-errors'
 import { getTriageProviderConfig } from '@/lib/audit/judge-config'
 import {
   anthropic,
@@ -154,14 +155,18 @@ async function runPlannerWithProvider(
 
 export async function planJourney(
   input: PlannerUserPromptInput,
-  maxTimeoutMs?: number,
+  deadline: number,
   onAttempt?: ProviderUsageAdmission
 ): Promise<PlannerResult> {
   return runLlmWithRetry({
     label: 'journey-planner',
-    input: { input, maxTimeoutMs },
-    attemptFn: (provider, { input, maxTimeoutMs }) =>
-      runPlannerWithProvider(provider, input, maxTimeoutMs, onAttempt),
+    input,
+    deadline,
+    attemptFn: (provider, currentInput) => {
+      const remainingMs = deadline - Date.now()
+      if (remainingMs <= 0) throw new AuditDeadlineError('journey planning')
+      return runPlannerWithProvider(provider, currentInput, remainingMs, onAttempt)
+    },
     isRetryable: (err) => {
       if (err instanceof Error && err.message.startsWith('Invalid planner output:')) return true
       return false

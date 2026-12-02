@@ -20,23 +20,37 @@ beforeEach(() => {
     context: () => ({ close: fixture.close }) }, disposeNetwork: fixture.dispose })
 })
 describe('journey planner collection lifetime', () => {
-  it('uses actual collected facts and the remaining budget after collection, then releases the context', async () => {
+  it('releases the context before requesting a plan from the collected facts', async () => {
     const response = { plan: { goal: 'Follow the observed path' }, usage: { inputTokens: 10 } }
-    fixture.plan.mockResolvedValue(response)
-    const budget = vi.fn(() => { expect(fixture.evaluate).toHaveBeenCalledTimes(2); return 1200 })
+    fixture.plan.mockImplementation(async () => {
+      expect(fixture.dispose).toHaveBeenCalledOnce()
+      expect(fixture.close).toHaveBeenCalledOnce()
+      return response
+    })
+    const deadline = Date.now() + 1_200
     const admission = vi.fn()
-    expect(await observeJourneyPlan('https://example.test/', null, undefined, budget, admission)).toEqual(response)
+    expect(await observeJourneyPlan('https://example.test/', null, undefined, deadline, admission)).toEqual(response)
+    expect(fixture.open).toHaveBeenCalledWith(fixture.browser, 'https://example.test/', expect.objectContaining({ deadline }))
     expect(fixture.plan).toHaveBeenCalledWith(expect.objectContaining({ initialTree: 'Recorded accessibility tree',
       metadata: { title: 'Recorded title', description: 'Recorded description', h1s: ['Recorded heading'] },
-      links: [{ href: 'https://example.test/pricing', text: 'Pricing' }] }), 1200, admission)
-    expect(fixture.dispose).toHaveBeenCalledOnce()
-    expect(fixture.close).toHaveBeenCalledOnce()
+      links: [{ href: 'https://example.test/pricing', text: 'Pricing' }] }), deadline, admission)
   })
   it('propagates collection failure while releasing its actual context and without calling the provider', async () => {
     fixture.tree.mockRejectedValue(new Error('Controlled collection interrupted'))
-    await expect(observeJourneyPlan('https://example.test/', null, undefined, () => 1200)).rejects.toThrow('Controlled collection interrupted')
+    await expect(observeJourneyPlan('https://example.test/', null, undefined, Date.now() + 1_200)).rejects.toThrow('Controlled collection interrupted')
     expect(fixture.plan).not.toHaveBeenCalled()
     expect(fixture.dispose).toHaveBeenCalledOnce()
     expect(fixture.close).toHaveBeenCalledOnce()
+  })
+  it('admits no provider work when the observation owns the entire window', async () => {
+    const deadline = Date.now() + 1_200
+    const now = vi.spyOn(Date, 'now')
+    fixture.close.mockImplementation(async () => { now.mockReturnValue(deadline) })
+    try {
+      await expect(observeJourneyPlan('https://example.test/', null, undefined, deadline)).rejects.toMatchObject({ code: 'AUDIT_TIMEOUT' })
+      expect(fixture.plan).not.toHaveBeenCalled()
+    } finally {
+      now.mockRestore()
+    }
   })
 })
