@@ -155,7 +155,11 @@ export const SITE_ACTION_COPY = {
     devices: { desktop: 'Desktop', mobile: 'Mobile' },
     tracking: {
       source: 'Browser network observation', partial: 'Tracking partially checked', requestsObserved: 'Tracking requests observed', libraryObserved: 'Tracking library resource loaded', runtimeUnknown: 'Tracking behavior remains unverified',
-      deliveryLimit: 'Observed attempts do not prove delivery or provider recording. FixFlags suppresses recognized event requests to avoid adding audit traffic.',
+      responseObserved: 'Tracking endpoint responded',
+      responseLimit: 'The browser confirmed a response. It could not confirm what the analytics provider recorded.',
+      attemptLimit: 'The browser saw a request start. Delivery and provider recording remain unverified.',
+      deliveryLimit: 'FixFlags stopped tracking requests during this check to avoid adding test events. Provider recording remains unverified.',
+      libraryLimit: 'The library loaded during this check. Event delivery remains unverified.',
       consentLimit: 'Consent, intentional blocking, browser limits and unrecognized proxies can affect this scope.',
     },
     keyboard: {

@@ -480,6 +480,37 @@ describe('site card packaging', () => {
     expect(facts.find(fact => fact.area === 'tracking')?.label).not.toBe(SITE_ACTION_COPY.execution.tracking.requestsObserved)
   })
 
+  it.each(['qualified response', 'unqualified response', 'suppressed attempt', 'library transfer'] as const)(
+    'shows what the browser established for a %s without claiming provider recording', kind => {
+      const copy = SITE_ACTION_COPY.execution.tracking
+      const pageUrl = 'https://example.com/'
+      const now = new Date('2026-10-11T12:00:00Z')
+      const library = kind === 'library transfer'
+      const receipt = observedReceipt('measurement', library ? ['tracking-library'] : ['tracking-initiation', 'tracking-http-response'])
+      const assertions = receipt.assertions.map(assertion => {
+        if (assertion.key === 'tracking-initiation') return { ...assertion, disposition: 'observed', complete: true }
+        if (library) return { ...assertion, libraryResponseQualified: true, complete: true }
+        if (kind === 'suppressed attempt') return { ...assertion, passed: false, complete: false,
+          observed: '1 attempt was intentionally stopped by FixFlags before delivery.' }
+        return { ...assertion, complete: true, ...(kind === 'qualified response' ? { eventResponseQualified: true } : {}) }
+      })
+      const facts = buildCoverageFacts({ auditStatus: 'COMPLETED', completedAt: now, now, flags: [],
+        pageScope: { auditId: 'current', pages: [pageUrl], tracking: true, search: false, securityTransport: false },
+        verifierExecutions: [{ targetKey: 'module:measurement', status: 'COMPLETED', detail: { ...receipt,
+          execution: { ...receipt.execution, source: 'browser-network' }, assertions,
+        } }],
+      })
+      const labels = {
+        'qualified response': ['Tracking endpoint responded', 'The browser confirmed a response. It could not confirm what the analytics provider recorded.'],
+        'unqualified response': [copy.requestsObserved, 'The browser saw a request start. Delivery and provider recording remain unverified.'],
+        'suppressed attempt': [copy.requestsObserved, copy.deliveryLimit],
+        'library transfer': [copy.libraryObserved, 'The library loaded during this check. Event delivery remains unverified.'],
+      }
+      expect(facts.find(fact => fact.area === 'tracking')).toMatchObject({ state: 'unknown', evidenced: false,
+        label: labels[kind][0], detail: labels[kind][1],
+      })
+    })
+
   it('retains dated evidence without showing expired health while checking', () => {
     const prior = buildCoverageFacts({
       auditStatus: 'COMPLETED',

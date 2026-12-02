@@ -90,12 +90,15 @@ export function runTrackingChecks(meta: PageMetadata | null, evidence: TrackingE
       observe('tracking-initiation', `${provider}: event request initiated`, 'An event collection request is initiated by the page',
         `${requests.length} request attempt${requests.length === 1 ? '' : 's'} to ${endpoint} ${scope}. Payloads, identifiers and event values were not retained.`, true, context, true)
       const suppressed = requests.filter(request => request.state === 'suppressed').length
+      const allSuppressed = suppressed === requests.length
+      const transportFailed = requests.some(request => request.reason === 'transport_failed')
       const observed = failure ?? unavailable ?? (successful
         ? `${endpoint} returned a successful HTTP response ${scope}.${evidence.truncated ? incompletePhase : ' This establishes an endpoint response, not provider ingestion.'}`
-        : suppressed ? `${suppressed} attempt${suppressed === 1 ? ' was' : 's were'} intentionally stopped by FixFlags before delivery. Destination availability and provider recording remain unknown.`
+        : allSuppressed ? `${suppressed} attempt${suppressed === 1 ? ' was' : 's were'} intentionally stopped by FixFlags before delivery. Destination availability and provider recording remain unknown.`
+          : suppressed ? `${suppressed} of ${requests.length} attempts were stopped by FixFlags. ${transportFailed ? 'Another attempt failed during transfer. ' : ''}A successful response for every attempt was not established.`
           : 'No conclusive destination response was recorded. Browser restrictions, consent policy or the observation window may affect this result.')
       observe('tracking-http-response', `${provider}: destination response`, 'The event destination returns a successful HTTP response', observed,
-        verdict, context, false, !failure && !unavailable && !successful && suppressed ? 'tracking_suppressed' : undefined)
+        verdict, context, false, !failure && !unavailable && allSuppressed ? 'tracking_suppressed' : undefined)
       observe('tracking-provider-recording', `${provider}: provider recording`, 'The provider independently confirms the relevant event was recorded',
         'No independent event-level provider confirmation was obtained. HTTP responses and aggregate audience reports do not certify that this event was recorded.', null, context, false, 'tracking_provider_unverified')
     }

@@ -276,6 +276,16 @@ describe('runtime Tracking assessment', () => {
     expect(runTrackingChecks(meta, evidence([request], true), 'https://example.com/').complete).toBe(false)
     expect(runTrackingChecks(meta, undefined, 'https://example.com/').complete).toBe(false)
   })
+  it('keeps a transport failure visible when another attempt in the same scope was stopped', () => {
+    const suppressed: TrackingRequest = { ...request, role: 'event', endpoint: '/g/collect', method: 'POST',
+      status: null, state: 'suppressed', reason: 'scanner_suppressed' }
+    const failed: TrackingRequest = { ...suppressed, state: 'failed', reason: 'transport_failed' }
+    const result = runTrackingChecks(meta, evidence([suppressed, failed]), 'https://example.com/')
+    const response = result.assertions.find(assertion => assertion.key === 'tracking-http-response')
+    expect(response).toMatchObject({ complete: false, passed: false, observed: expect.stringContaining('1 of 2 attempts') })
+    expect(response?.reason).toBeUndefined()
+    expect(result.flags).toEqual([])
+  })
   it('uses bounded explicit endpoint rules and strips project keys rather than treating arbitrary /collect URLs as analytics', () => {
     expect(classifyTrackingEndpoint('https://cdn.segment.com/analytics.js/v1/PRIVATE/analytics.min.js?secret=1', 'script', 'https://example.com/'))
       .toMatchObject({ provider: 'segment', endpoint: '/analytics.js/v1/[project]/analytics.js' })

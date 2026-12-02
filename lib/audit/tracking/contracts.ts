@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CheckAssertion } from '../checks/assertion'
+import type { CheckAssertion, CheckObservationReason } from '../checks/assertion'
 
 export const MAX_TRACKING_REQUESTS = 64
 export const trackingProviderSchema = z.enum(['google-analytics', 'google-tag-manager', 'posthog', 'plausible', 'segment', 'vercel', 'cloudflare'])
@@ -43,4 +43,14 @@ export function currentTrackingResponseObservation(assertion: Pick<CheckAssertio
   if (assertion.key === 'tracking-http-response') return assertion.eventResponseQualified === true
   if (assertion.key === 'tracking-library') return assertion.libraryResponseQualified === true
   return true
+}
+
+/** Adapt known historical browser observations before presenting coverage or individual results. */
+export function recordedTrackingReason(assertion: CheckAssertion, source: string): CheckObservationReason | undefined {
+  if (assertion.reason) return assertion.reason
+  if (source !== 'browser-network' || assertion.complete !== false || assertion.passed) return undefined
+  if (assertion.key === 'tracking-library' && assertion.name === 'Library loading not established') return 'tracking_no_library'
+  if (assertion.key === 'tracking-initiation' && assertion.name === 'Event initiation not established') return 'tracking_no_event'
+  if (assertion.key === 'tracking-provider-recording') return 'tracking_provider_unverified'
+  if (assertion.key === 'tracking-http-response' && assertion.observed.includes('intentionally stopped by FixFlags before delivery.')) return 'tracking_suppressed'
 }

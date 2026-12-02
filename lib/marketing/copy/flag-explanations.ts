@@ -40,7 +40,7 @@ export const FLAG_EXPLANATIONS: Readonly<Record<string, string>> = {
   // Analytics and security basics
   "tracking-library-http-error": "Your analytics may miss visits. A tracking script failed to download in this check, which can also happen when consent or ad blockers stop it on purpose.",
   "tracking-endpoint-http-error": "Your analytics may miss visits. The service that receives tracking data returned an error.",
-  "measurement-ga-gtm-posthog-missing": "You can’t see how many people visit or what they do. No analytics tool was found on the page. Ignore this if you measure visits another way.",
+  "measurement-ga-gtm-posthog-missing": "We found no recognized analytics snippet in the page we checked. Tracking may run elsewhere, load later, or wait for consent.",
   "security-mixed-content": "Browsers may block parts of the page or show a “not secure” warning. Some files load over an unencrypted address on a secure page.",
 
   // Look and feel

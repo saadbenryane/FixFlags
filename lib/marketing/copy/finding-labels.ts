@@ -222,7 +222,7 @@ export const FINDING_LABEL_COPY: Readonly<Record<string, string>> = {
   'corridor-og-title-drift': 'Different pages share the same link preview title',
   'corridor-og-description-drift': 'Different pages share the same link preview description',
   'favicon-missing': 'The site has no icon for browser tabs',
-  'measurement-ga-gtm-posthog-missing': 'No visitor analytics found on the page',
+  'measurement-ga-gtm-posthog-missing': 'No analytics snippet found in the checked page',
   'tracking-library-http-error': 'An analytics script doesn’t load',
   'tracking-endpoint-http-error': 'Analytics data is being rejected',
 

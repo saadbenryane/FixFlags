@@ -16,6 +16,7 @@ import type { RecordedSearchExecution } from '@/lib/audit/search/contracts'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { primaryActionControlKey, primaryActionResponseControl } from '@/lib/audit/flow/action-context'
 import { matchesRecordedVerifierTask } from '@/lib/improvements/verifier-scope'
+import { recordedTrackingReason } from '@/lib/audit/tracking/contracts'
 
 export type CoverageFact = {
   area: SiteCardArea
@@ -357,19 +358,27 @@ function accessibilityEvidence(executions: CoverageExecution[], modules: Recorde
 /** A browser attempt or library transfer is useful even when delivery remains
  * unknown. Only the recorded browser receipt can supply this observation. */
 function trackingRuntimeEvidence(modules: RecordedModule[], scope?: PageObservationScope) {
-  let captured = false, library = false, requests = false
+  let captured = false, library = false, requests = false, responded = false, suppressed = false
   const expectedPages = scope && new Set(scope.pages)
   for (const { execution, module, receipt } of modules) {
     if (module !== 'measurement' || execution.status !== 'COMPLETED' || receipt.legacy || !receipt.applicable || receipt.failed ||
       receipt.execution?.source !== 'browser-network' || !matchesPageObservation(execution, receipt, scope?.auditId, expectedPages)) continue
     captured = true
     for (const assertion of receipt.assertions) {
+      if (assertion.key === 'tracking-http-response' && assertion.complete === false && !assertion.passed &&
+        recordedTrackingReason(assertion, receipt.execution.source) === 'tracking_suppressed') suppressed = true
       if (assertion.complete !== true || !assertion.passed) continue
+      if (assertion.key === 'tracking-http-response' && assertion.eventResponseQualified && !assertion.disposition) responded = true
       if (assertion.key === 'tracking-initiation' && assertion.disposition === 'observed') requests = true
       if (assertion.key === 'tracking-library' && assertion.disposition !== 'observed') library = true
     }
   }
-  return { captured, observed: requests ? 'requests' : library ? 'library' : null }
+  const copy = SITE_ACTION_COPY.execution.tracking
+  const summary = responded ? { label: copy.responseObserved, detail: copy.responseLimit }
+    : requests ? { label: copy.requestsObserved, detail: suppressed ? copy.deliveryLimit : copy.attemptLimit }
+    : library ? { label: copy.libraryObserved, detail: copy.libraryLimit }
+    : { label: copy.runtimeUnknown, detail: null }
+  return { captured, ...summary }
 }
 
 function areaEvidence(
@@ -537,11 +546,9 @@ export function buildCoverageFacts(input: {
     }
 
     if (area === 'tracking' && tracking.captured) {
-      const copy = SITE_ACTION_COPY.execution.tracking
       const stale = siteCoverageIsStale(checkedAt, input.now, input.coverageMaxAgeMs)
-      return { area, state: 'unknown', label: stale ? SITE_BOARD_COPY.checkOutOfDate
-        : tracking.observed === 'requests' ? copy.requestsObserved : tracking.observed === 'library' ? copy.libraryObserved : copy.runtimeUnknown,
-        detail: stale ? SITE_BOARD_COPY.checkOutOfDateDetail : tracking.observed ? copy.deliveryLimit : null,
+      return { area, state: 'unknown', label: stale ? SITE_BOARD_COPY.checkOutOfDate : tracking.label,
+        detail: stale ? SITE_BOARD_COPY.checkOutOfDateDetail : tracking.detail,
         checkedAt, openFlagCount: 0, evidenced: false, stale, incompleteReason }
     }
 

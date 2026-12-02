@@ -966,7 +966,7 @@ run('current Site evidence publication in PostgreSQL', () => {
       expect((await loadSiteNotificationSummaries(userId))[0].notification.incomplete).toBe(!complete)
     })
 
-  it.each(['fresh', 'expired', 'unqualified historical success'] as const)('keeps delivery unknown when Tracking request evidence is %s', async freshness => {
+  it.each(['fresh', 'expired', 'unqualified historical success', 'qualified response'] as const)('preserves the recorded Tracking scope when request evidence is %s', async freshness => {
     const pageUrl = 'https://example.com/'
     const source = await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })
     const expired = freshness === 'expired'
@@ -976,9 +976,12 @@ run('current Site evidence publication in PostgreSQL', () => {
       prisma.audit.update({ where: { id: auditId }, data: { executionSpec } }),
       prisma.runRequest.update({ where: { id: runId }, data: { executionSpec } }),
     ])
+    const responded = freshness === 'qualified response'
+    const response = responded ? { state: 'completed' as const, status: 204, reason: null, eventResponseQualified: true as const }
+      : { state: 'suppressed' as const, status: null, reason: 'scanner_suppressed' as const }
     const measured = runTrackingChecks(null, { version: 1, phase: 'page_load', durationMs: 100, truncated: false, consentInteraction: 'none',
       requests: [{ provider: 'vercel', role: 'event', hostname: 'example.com', endpoint: '/_vercel/insights/view', method: 'POST',
-        phase: 'page_load', state: 'suppressed', status: null, reason: 'scanner_suppressed', atMs: 15 }] }, pageUrl, { hasAnalytics: true })
+        phase: 'page_load', ...response, atMs: 15 }] }, pageUrl, { hasAnalytics: true })
     expect(measured.assertions).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'tracking-initiation', disposition: 'observed', complete: true }),
       expect.objectContaining({ key: 'tracking-provider-recording', passed: false, complete: false }),
@@ -994,17 +997,20 @@ run('current Site evidence publication in PostgreSQL', () => {
       } } })
     await persistFlagDiffSummary(null, auditId)
     const home = (await loadSiteHome(projectId, { ownerEvidence: true }))!
+    const copy = SITE_ACTION_COPY.execution.tracking
     expect(home.cards.find(card => card.id === 'tracking')).toMatchObject({ state: 'unknown',
-      answer: expired ? SITE_BOARD_COPY.checkOutOfDate : SITE_ACTION_COPY.execution.tracking.requestsObserved })
-    if (!expired) expect(home.cards.find(card => card.id === 'tracking')?.detail).toBe(SITE_ACTION_COPY.execution.tracking.deliveryLimit)
+      answer: expired ? SITE_BOARD_COPY.checkOutOfDate : responded ? copy.responseObserved : copy.requestsObserved,
+      detail: expired ? SITE_BOARD_COPY.checkOutOfDateDetail : responded ? copy.responseLimit : historicalSuccess ? copy.attemptLimit : copy.deliveryLimit,
+    })
     expect(home.presentation.result.state).toBe('could_not_verify')
     expect((await loadSiteSummaries(userId))[0].presentation.result).toEqual(home.presentation.result)
     expect(home.monitoringHistory.find(entry => entry.id === auditId)).toMatchObject({ result: 'COULD_NOT_VERIFY', completionState: 'PARTIAL' })
     expect(await getOwnedRun(userId, runId)).toMatchObject({ result: 'COULD_NOT_VERIFY', coverage: { completeness: 'PARTIAL' } })
     expect((await loadSiteNotificationSummaries(userId))[0].notification.incomplete).toBe(true)
-    if (historicalSuccess) {
+    if (historicalSuccess || responded) {
       const checks = await loadSiteCheckResultPage(home.site, auditId, undefined, undefined, { area: 'tracking' }, true)
-      expect(checks?.results.find(result => result.assertionKey === 'tracking-http-response')).toMatchObject({ status: 'unknown' })
+      expect(checks?.results.find(result => result.assertionKey === 'tracking-http-response')).toMatchObject({ status: responded ? 'passed' : 'unknown' })
+      expect(checks?.results.find(result => result.assertionKey === 'tracking-provider-recording')).toMatchObject({ status: 'unknown' })
       expect(await prisma.auditVerificationReceipt.findUniqueOrThrow({ where: { id: stored.id } })).toEqual(stored)
     }
   })

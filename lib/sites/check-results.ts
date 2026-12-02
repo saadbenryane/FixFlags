@@ -1,7 +1,7 @@
 import { PAGES_CARD_AREA } from './card-areas'
 import { checkAssertionsForVersion, CHECK_MODULES } from '@/lib/audit/checks/definitions'
 import { readCheckReceipt } from '@/lib/audit/checks/receipt'
-import type { CheckAssertion, CheckObservationReason } from '@/lib/audit/checks/assertion'
+import { recordedTrackingReason } from '@/lib/audit/tracking/contracts'
 import { classifyRecordedSearchReceipt } from '@/lib/audit/search/contracts'
 import { SEARCH_DEFINITIONS } from '@/lib/audit/search/definitions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
@@ -30,7 +30,6 @@ export function readModuleCheckResult(auditId: string, receipt: {
     : detail.passed === false ? 'findings' : 'completed'
   return { detail, scopeMismatch, status }
 }
-
 export function projectCheckResults(auditId: string, receipts: Array<{
   id: string; targetKey: string; status: string; pageUrl: string | null;
   updatedAt: Date; detail: unknown;
@@ -86,7 +85,7 @@ export function projectCheckResults(auditId: string, receipts: Array<{
           return [{ id: `${receipt.id}:${assertion.key}${assertion.context ? ':' + assertion.context : ''}${repeated ? ':' + index : ''}`, auditId, ...provenance,
             name: assertion.name, area: definitions[assertion.key]?.area ?? descriptor.area,
             kind: 'assertion' as const, status: assertion.complete === false ? 'unknown' as const : assertion.disposition === 'observed' ? 'observed' as const : assertion.passed ? 'passed' as const : 'findings' as const,
-            reason: assertion.reason ?? historicalTrackingReason(assertion, provenance.source), assertionKey: assertion.key, observation: assertion.observed, expected: assertion.expected, pageUrl: receipt.pageUrl,
+            reason: recordedTrackingReason(assertion, provenance.source), assertionKey: assertion.key, observation: assertion.observed, expected: assertion.expected, pageUrl: receipt.pageUrl,
             checkedAt: execution?.collectedAt ?? receipt.updatedAt.toISOString(), historical,
             limitation: 'This result establishes only the stated assertion in the recorded execution scope.' } satisfies SiteCheckResult]
         }) : []
@@ -100,13 +99,4 @@ export function projectCheckResults(auditId: string, receipts: Array<{
         : status === 'failed' ? 'This check did not complete; its result is unknown.'
         : 'This check returned findings. Their evidence and importance are shown separately.' } satisfies SiteCheckResult]
   })
-}
-
-/** Older receipts lack reason codes. Adapt only known incomplete tracking observations at the read boundary. */
-function historicalTrackingReason(assertion: CheckAssertion, source: string): CheckObservationReason | undefined {
-  if (source !== 'browser-network' || assertion.complete !== false || assertion.passed) return undefined
-  if (assertion.key === 'tracking-library' && assertion.name === 'Library loading not established') return 'tracking_no_library'
-  if (assertion.key === 'tracking-initiation' && assertion.name === 'Event initiation not established') return 'tracking_no_event'
-  if (assertion.key === 'tracking-provider-recording') return 'tracking_provider_unverified'
-  if (assertion.key === 'tracking-http-response' && assertion.observed.includes('intentionally stopped by FixFlags before delivery.')) return 'tracking_suppressed'
 }
