@@ -37,7 +37,9 @@ describe('Site results gate', () => {
     expect(live).toContainElement(screen.getByText(C.checks['title-presence'].action))
     expect(screen.getByText(C.checks['title-presence'].action)).toBeVisible()
     expect(screen.getByText(C.checks['page-response'].passed)).toBeVisible()
-    expect(screen.getByText(C.limited)).toBeVisible()
+    const coverage = screen.getByText('We couldn’t confirm the page description and mobile viewport for this page.')
+    expect(coverage).toBeVisible()
+    expect(live).toContainElement(coverage)
     expect(screen.queryByRole('list', { name: C.ready.title(running.host) })).not.toBeInTheDocument()
   })
 
@@ -148,6 +150,15 @@ describe('Site results gate', () => {
     expect(start).toHaveAttribute('href', '/#analyze')
     expect(start.compareDocumentPosition(screen.getByRole('link', { name: C.signUp })))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('shows all confirmed preview results without inheriting a broader coverage warning', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, limitedCoverage: true, observations: [
+      { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'attention' },
+      { check: 'description-presence', result: 'passed' }, { check: 'viewport-presence', result: 'passed' },
+    ] }} />)
+    expect(screen.getByRole('heading', { name: C.observations })).toBeVisible()
+    expect(screen.queryByText(/couldn’t confirm the|coverage was limited/i)).not.toBeInTheDocument()
   })
 
   it.each([false, true])('confirms a retry on the same Site when the POST response was lost = %s', async lost => {

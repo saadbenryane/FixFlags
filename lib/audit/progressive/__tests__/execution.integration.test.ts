@@ -1444,7 +1444,7 @@ run('migrated progressive execution', () => {
         .toContainEqual({ check: 'title-presence', result: expect.any(String) }), { timeout: 25_000, interval: 150 })
       await completeDocumentScope(auditId)
       const ready = readSitePreview(await loadSiteResultsGate(access.site, false), admitted.siteId)
-      expect(ready).toMatchObject({ state: 'ready', limitedCoverage: true })
+      expect(ready).toMatchObject({ state: 'ready', limitedCoverage: status === 503 })
       expect(await selectPreview()).toEqual(firstReceipt)
       const viewer = { userId: null, visitorKey, anonymousAuditIds: [auditId] }
       if (status === 200) {

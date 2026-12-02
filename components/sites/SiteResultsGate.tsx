@@ -7,7 +7,8 @@ import { Check, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
-import { readSitePreview, SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER, type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
+import { readSitePreview, SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER, unconfirmedPublicPreviewChecks,
+  type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
 import styles from './SiteResultsGate.module.css'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -138,6 +139,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const primaryHref = (view.continuation === 'claim' ? `/post-login?next=${next}` : `/sign-up?next=${next}`) as Route
   const observations = unavailable ? [] : [...view.observations].sort((a, b) => Number(b.result === 'attention') - Number(a.result === 'attention'))
   const hasObservations = observations.length > 0
+  const unconfirmedChecks = !unavailable && !running ? unconfirmedPublicPreviewChecks(observations) : []
   const retryAuditId = view.retryAuditId
   const emptyCompleted = view.state === 'ready' && !hasObservations
   const showSave = hasObservations || !running || view.continuation === 'claim'
@@ -194,6 +196,9 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
             })}
           </ul>
         </section>}
+        {hasObservations && unconfirmedChecks.length > 0
+          ? <p className={styles.body}>{C.unconfirmedChecks(unconfirmedChecks.map(check => C.checks[check].title.toLowerCase()))}</p>
+          : null}
       </div>
       {running && <ol className={styles.stages} aria-label={title}>
         {C.stages.map((label, index) => {
@@ -213,7 +218,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         {!queued && elapsed !== null && elapsed >= 3 ? <p>{C.slow}</p> : null}
         {disconnected ? <div className="mt-3 space-y-2"><p role="status">{C.disconnected}</p><Button ref={retryControl} variant="outline" onClick={() => retryRead.current?.()}>{C.retry}</Button></div> : null}
       </div> : null}
-      {!unavailable && !emptyCompleted && view.limitedCoverage && <p className={styles.body}>{hasObservations ? C.limited : C.unavailable}</p>}
+      {!unavailable && view.state === 'failed' && !hasObservations && <p className={styles.body}>{C.unavailable}</p>}
       {unavailable ? <div className={styles.actions}>
         <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>
         <p className={styles.signIn}><Link href={view.continuation === 'claim' ? '/dashboard' : '/sign-in?next=%2Fdashboard'}>{C.noAccess.saved}</Link></p>
