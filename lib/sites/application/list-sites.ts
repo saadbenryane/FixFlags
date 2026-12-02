@@ -30,6 +30,7 @@ import { executionPageCoverage } from '../page-coverage'
 import { projectUptimeStatus, uptimeStatusProjectSelect } from '@/lib/uptime/status'
 import { loadOutcomeSummaryReferencesForProjects } from './outcome-references'
 import { customerFindingLabel } from '../finding-label'
+import { siteOwnerIdsForViewer } from '@/lib/teams/access'
 
 export type SiteSummary = {
   id: string
@@ -61,7 +62,9 @@ async function loadWatchedOutcomeSummaries(projectIds: string[]) {
  * assessment state is read in one batch because it contributes to Site health.
  */
 export async function loadSiteSummaries(userId: string): Promise<SiteSummary[]> {
-  return (await loadAccountSiteSummaryFacts(userId)).map(({ id, name, hostname, presentation, lastUsefulChangeAt }) =>
+  // Websites lists the account's own Sites and those shared with it through a
+  // team. Membership is read again with the final ownership batch.
+  return (await loadAccountSiteSummaryFacts(userId, new Date(), undefined, () => siteOwnerIdsForViewer(userId))).map(({ id, name, hostname, presentation, lastUsefulChangeAt }) =>
     ({ id, name, hostname, presentation, lastUsefulChangeAt }))
 }
 
@@ -76,9 +79,10 @@ export async function loadSiteNotificationSummaries(userId: string, now = new Da
 
 /** Email and the website board share current incidents, recovery proofs and
  * coverage. A targeted check cannot replace the whole website's results. */
-async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), siteIds?: readonly string[]): Promise<SiteNotificationSummary[]> {
+async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), siteIds?: readonly string[],
+  ownerIds: () => Promise<string[]> = async () => [userId]): Promise<SiteNotificationSummary[]> {
   const projects = await prisma.project.findMany({
-    where: { userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' }, ...(siteIds ? { id: { in: [...siteIds] } } : {}) },
+    where: { userId: { in: await ownerIds() }, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' }, ...(siteIds ? { id: { in: [...siteIds] } } : {}) },
     orderBy: { updatedAt: 'desc' },
     select: {
       ...uptimeStatusProjectSelect,
@@ -205,7 +209,7 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), sit
   // Evidence spans several independent reads. Revalidate only the originally
   // selected Sites in one batch, preserving other Sites when one changes owner.
   const authorized = new Set((await prisma.project.findMany({
-    where: { id: { in: projectIds }, userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+    where: { id: { in: projectIds }, userId: { in: await ownerIds() }, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
     select: { id: true },
   })).map(project => project.id))
   return projects.filter(project => authorized.has(project.id)).map((project): SiteNotificationSummary => {

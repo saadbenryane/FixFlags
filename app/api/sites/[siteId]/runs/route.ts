@@ -5,6 +5,8 @@ import { apiError, handleRouteError } from '@/lib/api/errors'
 import { auth } from '@/lib/auth'
 import { requestSiteRun } from '@/lib/sites/application/run-requests'
 import { requireSiteAccess } from '@/lib/sites/request-access'
+import { siteCapabilityGrant } from '@/lib/teams/permissions'
+import { actorScopedIdempotencyKey } from '@/lib/teams/access'
 import { categoryAreaSchema } from '@/lib/sites/domain/execution-spec'
 import { SITE_ASSESSMENT_COPY } from '@/lib/marketing/copy/site-assessment'
 
@@ -32,11 +34,10 @@ export async function POST(
     if (!session?.user?.id) return apiError(SITE_ASSESSMENT_COPY.signInToRun, 401)
 
     const { siteId } = await context.params
-    const access = await requireSiteAccess(siteId)
-    if (!access.ok) return apiError(access.message, access.status)
-    if (access.decision.role !== 'owner' || !access.decision.site.projectId) {
-      return apiError(SITE_ASSESSMENT_COPY.claimToRun, 403)
-    }
+    const resolved = await requireSiteAccess(siteId)
+    if (!resolved.ok) return apiError(resolved.message, resolved.status)
+    const access = siteCapabilityGrant(resolved.decision, 'run_checks', session.user.id)
+    if (!access.ok) return apiError(SITE_ASSESSMENT_COPY.claimToRun, 403)
 
     const parsed = requestSchema.safeParse(await request.json().catch(() => null))
     if (!parsed.success) return apiError(SITE_ASSESSMENT_COPY.invalidSelection, 400)
@@ -46,14 +47,15 @@ export async function POST(
     }
 
     const result = await requestSiteRun({
-      projectId: access.decision.site.projectId,
+      projectId: access.projectId,
       outcomeIds: parsed.data.outcomeIds,
-      userId: session.user.id,
+      // Team members run checks through the Site owner's allowance and execution authority.
+      userId: access.actingUserId,
       source: 'WEB',
       scope: parsed.data.scope === 'site' ? 'SITE' : parsed.data.scope === 'category' ? 'CATEGORY' : 'OUTCOMES',
       categoryArea: parsed.data.area,
       environment: parsed.data.environment,
-      idempotencyKey,
+      idempotencyKey: actorScopedIdempotencyKey(access.actorUserId, access.actingUserId, idempotencyKey)!,
       context: { action: parsed.data.scope === 'site' ? 'run_site_care' : parsed.data.scope === 'category' ? 'run_category' : 'run_outcomes', area: parsed.data.area },
     })
     return NextResponse.json(result, { status: result.reused ? 200 : 202 })

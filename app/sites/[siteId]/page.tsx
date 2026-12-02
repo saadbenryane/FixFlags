@@ -22,7 +22,7 @@ export default async function SiteDashboardPage({
   // stays on the provisional board, which is the only one that visitor can open.
   const resolvedId = access.decision.site.siteId
   // The starting visitor sees a scoped preview. Claiming preserves the Site and evidence.
-  if (access.decision.role !== 'owner') {
+  if (access.decision.role === 'provisional_session') {
     const gate = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
     return <AuditShell session={null}><SiteResultsGate initial={gate} /></AuditShell>
   }
@@ -30,6 +30,7 @@ export default async function SiteDashboardPage({
   if (view === 'monitoring') redirect(`/sites/${resolvedId}?view=timeline#timeline`)
   const home = await loadSiteHome(resolvedId, {
     ownerEvidence: true,
+    viewerRole: access.decision.role,
     viewerAuthenticated: access.decision.authenticated,
     site: access.decision.site,
   })

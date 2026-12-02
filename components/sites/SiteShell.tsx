@@ -20,7 +20,7 @@ import { SiteResourceBoundary } from './SiteResourceBoundary'
 import { watchNextCheck } from '@/lib/sites/monitoring-schedule'
 import { MONITORING_SCHEDULE_COPY } from '@/lib/marketing/copy/monitoring'
 import { watchFirstCheckPending } from '@/lib/sites/watch-state'
-import { siteContinuationHref, type SiteViewerActions } from '@/lib/sites/viewer-actions'
+import { siteContinuationHref, siteViewerManages, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { BRAND } from '@/lib/marketing/copy/brand'
@@ -84,7 +84,9 @@ function SiteShellContent({
   useSiteNavigationContinuity(siteId)
   const signedIn = Boolean(user)
   const ownsSite = actions.ownership === 'owner'
-  const showSettings = true
+  // Team members work on the Site; settings and Site questions stay with its owner.
+  const managesSite = siteViewerManages(actions)
+  const showSettings = managesSite || !ownsSite
   const navigationHref = (route: SiteRoute) => route === 'settings' && !ownsSite
     ? siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings`) as Route
     : routeHref(siteId, route)
@@ -116,8 +118,8 @@ function SiteShellContent({
       <ReportMobileNav showAdmin={user?.isAdmin} />
     </>} mobileNavigation={<SiteWorkspaceNavigation activeRoute={activeRoute} label="Mobile Site" showSettings={showSettings} foldIntegrations mobile className={cn(customerMobileBarClass, 'md:hidden')}
       renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />}
-    overlay={<LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${ownsSite}`} siteId={siteId}
-      host={host} ownsSite={ownsSite} ownerId={ownsSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />}>
+    overlay={<LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${managesSite}`} siteId={siteId}
+      host={host} ownsSite={managesSite} ownerId={managesSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />}>
         <SiteWorkspaceHeader identity={<>
         {canvasTitle == null ? <h1 tabIndex={-1} className={styles.siteTitle}><Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link></h1>
           : <Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link>}
@@ -129,12 +131,12 @@ function SiteShellContent({
             state={watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : watch.state === 'watching' && !firstCheckPending ? 'healthy' : 'unknown'}
             nextCheck={firstCheckPending ? MONITORING_SCHEDULE_COPY.firstCheckPending : watchNextCheck(watch.state, watch.nextRunAt)}
             reviewRecovery={watch.reviewRecovery}
-            priorityChecks={ownsSite ? watch.priorityChecks?.map(check => ({
+            priorityChecks={managesSite ? watch.priorityChecks?.map(check => ({
               ...check, href: siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(check.id)}`,
                 { siteId, viewMode: activeRoute === 'settings' ? 'home' : activeRoute, selectedCard: null }) as Route,
             })) : undefined}
             manageLabel={!ownsSite ? SITE_ACTION_COPY.access.monitoring : watch.interval ? undefined : SITE_BOARD_COPY.watchSetup}
-            manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} /> : null}{headerAction}
+            manageHref={managesSite ? `/sites/${siteId}/settings#watch` as Route : ownsSite ? undefined : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} /> : null}{headerAction}
           </>} />
         {statusMessage ? <p role="status" className="text-sm">{statusMessage}</p> : null}
         {children}

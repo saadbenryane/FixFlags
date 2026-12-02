@@ -1,4 +1,4 @@
-const privatePaths = ['/share', '/reset-password', '/cli/authorize', '/sites', '/report']
+const privatePaths = ['/share', '/reset-password', '/cli/authorize', '/sites', '/report', '/join']
 const authContinuationPaths = ['/sign-in', '/sign-up', '/two-factor', '/post-login']
 
 export function isPrivateDocumentPath(pathname: string): boolean {

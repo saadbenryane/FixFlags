@@ -62,11 +62,12 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
   const access = await requireSiteResultsPage(siteId, `/sites/${encodeURIComponent(siteId)}/flags/${encodeURIComponent(flagId)}`)
 
   const resolvedId = access.decision.site.siteId
-  const ownsSite = access.decision.role === 'owner'
+  // The owner and team members work on the Site; management stays with the owner.
+  const ownsSite = access.decision.role === 'owner' || access.decision.role === 'member'
   const connectionViewsPromise = access.decision.site.projectId ? loadSiteConnectionViews(access.decision.site.projectId) : Promise.resolve(null)
   void connectionViewsPromise.catch(() => undefined)
   const detailPromise = loadSiteBoardFlag(resolvedId, flagId, access.decision.site)
-  const homePromise = loadSiteHome(resolvedId, { ownerEvidence: ownsSite, viewerAuthenticated: access.decision.authenticated, site: access.decision.site, connections: connectionViewsPromise })
+  const homePromise = loadSiteHome(resolvedId, { ownerEvidence: ownsSite, viewerRole: access.decision.role, viewerAuthenticated: access.decision.authenticated, site: access.decision.site, connections: connectionViewsPromise })
   const detail = await detailPromise
   if (!detail) {
     await homePromise.catch(() => undefined)

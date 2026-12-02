@@ -248,4 +248,5 @@ export const AUDIT_PROGRESS = {
 
 export const SITE_ERRORS = {
   notFound: 'Site not found',
+  ownerOnly: 'Only the Site owner can change this.',
 } as const

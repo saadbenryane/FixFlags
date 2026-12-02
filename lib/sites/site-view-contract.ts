@@ -49,13 +49,14 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
   schemaVersion: z.literal(2),
   readAt: z.number().int().nonnegative().optional(),
   readScope: z.enum(['overview', 'settings']).optional(),
-  actions: z.object({ ownership: z.enum(['owner', 'provisional']),
+  actions: z.object({ ownership: z.enum(['owner', 'provisional']), manage: z.boolean().optional(),
     check: z.enum(['available', 'sign_in', 'claim']), copy: z.enum(['available', 'sign_in', 'claim']),
     monitoring: z.enum(['available', 'sign_in', 'claim']), integrations: z.enum(['available', 'sign_in', 'claim']),
     history: z.enum(['available', 'sign_in', 'claim']) }).superRefine((actions, context) => {
       const values = [actions.check, actions.copy, actions.monitoring, actions.integrations, actions.history]
       if (actions.ownership === 'owner' ? values.some(value => value !== 'available') : values.some(value => value === 'available') || new Set(values).size !== 1)
         context.addIssue({ code: 'custom', message: 'Inconsistent Site action authority' })
+      if (actions.manage && actions.ownership !== 'owner') context.addIssue({ code: 'custom', message: 'Inconsistent Site management authority' })
     }),
   counts: z.object({ flags: count, checkedPages: count, recordedPages: count, savedPages: count, categories: z.record(area, count), pages: z.record(text, count) }),
   captures: z.array(z.object({ auditId: text, device: z.enum(['desktop', 'mobile']), previous: z.boolean(),

@@ -3,6 +3,8 @@ import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { apiError, handleRouteError } from '@/lib/api/errors'
 import { requireSiteAccess } from '@/lib/sites/request-access'
+import { siteCapabilityGrant } from '@/lib/teams/permissions'
+import { actorScopedIdempotencyKey } from '@/lib/teams/access'
 import { requestOutcomeRun } from '@/lib/sites/application/run-requests'
 
 export async function POST(
@@ -13,16 +15,16 @@ export async function POST(
     const session = await auth.api.getSession({ headers: await headers() }).catch(() => null)
     if (!session?.user?.id) return apiError('Sign in to verify this Outcome.', 401)
     const { siteId, outcomeId } = await context.params
-    const access = await requireSiteAccess(siteId)
-    if (!access.ok) return apiError(access.message, access.status)
-    if (access.decision.role !== 'owner' || !access.decision.site.projectId) {
-      return apiError('Claim this Site before verifying an Outcome.', 403)
-    }
-    const idempotencyKey = req.headers.get('idempotency-key') ?? undefined
+    const resolved = await requireSiteAccess(siteId)
+    if (!resolved.ok) return apiError(resolved.message, resolved.status)
+    const access = siteCapabilityGrant(resolved.decision, 'verify_fixes', session.user.id)
+    if (!access.ok) return apiError('Claim this Site before verifying an Outcome.', 403)
+    const idempotencyKey = actorScopedIdempotencyKey(access.actorUserId, access.actingUserId, req.headers.get('idempotency-key') ?? undefined)
     const result = await requestOutcomeRun({
-      projectId: access.decision.site.projectId,
+      projectId: access.projectId,
       outcomeId,
-      userId: session.user.id,
+      // Team members verify through the Site owner's allowance and execution authority.
+      userId: access.actingUserId,
       source: 'WEB',
       idempotencyKey,
     })

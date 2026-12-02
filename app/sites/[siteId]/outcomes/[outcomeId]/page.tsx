@@ -31,7 +31,7 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
   const origin = await searchParams ?? {}
   const access = await requireSiteResultsPage(siteId, `/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(outcomeId)}`)
   const [home, outcome] = await Promise.all([
-    loadSiteHome(access.decision.site.siteId, { ownerEvidence: access.decision.role === 'owner', viewerAuthenticated: access.decision.authenticated, site: access.decision.site }),
+    loadSiteHome(access.decision.site.siteId, { ownerEvidence: access.decision.role !== 'provisional_session', viewerRole: access.decision.role, viewerAuthenticated: access.decision.authenticated, site: access.decision.site }),
     loadSiteOutcomeDetail(access.decision.site, outcomeId),
   ])
   if (!home || !outcome) notFound()

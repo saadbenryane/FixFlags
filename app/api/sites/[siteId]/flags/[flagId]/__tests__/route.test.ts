@@ -3,7 +3,7 @@ import { GET } from '../route'
 const mocks = vi.hoisted(() => ({ access: vi.fn(), flag: vi.fn(), verification: vi.fn(), after: vi.fn(), read: vi.fn() }))
 vi.mock('next/server', async importOriginal => ({ ...await importOriginal<typeof import('next/server')>(), after: (callback: () => Promise<unknown>) => mocks.after(callback) }))
 vi.mock('@/lib/analytics/site-evidence-read', () => ({ recordSiteEvidenceRead: mocks.read }))
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.access }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.access }))
 vi.mock('@/lib/sites/application/queries', () => ({ loadSiteBoardFlag: mocks.flag }))
 vi.mock('@/lib/sites/application/flag-verification-state', () => ({ loadSiteFlagVerification: mocks.verification }))
 const context = { params: Promise.resolve({ siteId: 'visitor', flagId: 'flag-1' }) }
@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.read.mockResolvedValue(undefined)
   mocks.after.mockImplementation(callback => { void callback() })
-  // requireSiteOwner refuses the visitor who started the check until signup.
+  // requireSiteCapability refuses the visitor who started the check until signup.
   mocks.access.mockResolvedValue({ ok: false, status: 401, message: 'Sign in required' })
   mocks.flag.mockResolvedValue({ site: { userId: 'private-user' }, flag: {
     id: 'flag-1', sourceAuditId: 'audit', problem: 'Problem', evidence: 'Observation', evidenceMissing: false,

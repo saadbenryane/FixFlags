@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const prismaMock = vi.hoisted(() => ({
   provisionalSite: { findUnique: vi.fn() },
+  teamMembership: { findFirst: vi.fn().mockResolvedValue(null) },
 }))
 const loadSiteRecord = vi.hoisted(() => vi.fn())
 
@@ -99,5 +100,16 @@ describe('resolveSiteAccess', () => {
       ok: false,
       reason: 'not_found',
     })
+  })
+
+  it('grants team members of the current owner and nobody else', async () => {
+    loadSiteRecord.mockResolvedValue({ siteId: 'proj_1', kind: 'project', userId: 'owner', provisionalSiteId: null, projectId: 'proj_1' })
+    prismaMock.teamMembership.findFirst.mockImplementation(async ({ where }: { where: { userId: string; team: { ownerUserId: string } } }) =>
+      where.userId === 'member' && where.team.ownerUserId === 'owner' ? { teamId: 'team', role: 'MEMBER' } : null)
+    await expect(resolveSiteAccess('proj_1', { userId: 'member' })).resolves.toMatchObject({
+      ok: true, role: 'member', authenticated: true, team: { teamId: 'team', teamRole: 'MEMBER' } })
+    await expect(resolveSiteAccess('proj_1', { userId: 'stranger' })).resolves.toEqual({ ok: false, reason: 'denied' })
+    await expect(resolveSiteAccess('proj_1', {})).resolves.toEqual({ ok: false, reason: 'denied' })
+    prismaMock.teamMembership.findFirst.mockResolvedValue(null)
   })
 })

@@ -1,7 +1,7 @@
 import { after, NextResponse } from 'next/server'
 import { recordSiteEvidenceRead } from '@/lib/analytics/site-evidence-read'
 import { apiError, handleRouteError } from '@/lib/api/errors'
-import { requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteCapability } from '@/lib/sites/request-access'
 import { loadSiteBoardFlag } from '@/lib/sites/application/queries'
 import { loadSiteFlagVerification } from '@/lib/sites/application/flag-verification-state'
 import { viewerRepairGuidance } from '@/lib/sites/viewer-projection'
@@ -10,8 +10,7 @@ import { flagVerificationStatusSchema, siteFlagPanelSchema } from '@/lib/sites/f
 export async function GET(request: Request, context: { params: Promise<{ siteId: string; flagId: string }> }) {
   try {
     const { siteId, flagId } = await context.params
-    // Results require the account that owns the Site.
-    const access = await requireSiteOwner(siteId)
+    const access = await requireSiteCapability(siteId, 'read_results')
     if (!access.ok) return apiError(access.message, access.status)
     const verificationAuditId = new URL(request.url).searchParams.get('verification')
     if (verificationAuditId !== null) {

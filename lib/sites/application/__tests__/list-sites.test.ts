@@ -22,6 +22,7 @@ vi.mock('@/lib/db', () => ({
     $queryRaw: mocks.categoryIds,
     provisionalSite: { findMany: mocks.provisionalFindMany },
     project: { findMany: mocks.projectFindMany },
+    teamMembership: { findMany: async () => [] },
     audit: { findMany: mocks.auditFindMany },
     auditVerificationReceipt: { findMany: mocks.receiptFindMany },
     improvement: { findMany: async (query: unknown) => (await mocks.improvementFindMany(query)).map((row: {

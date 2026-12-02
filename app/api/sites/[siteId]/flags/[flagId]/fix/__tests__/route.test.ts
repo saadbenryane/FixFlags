@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   executeSiteCommand: vi.fn(),
 }))
 
-vi.mock('@/lib/sites/request-access', () => ({ requireSiteOwner: mocks.requireSiteOwner }))
+vi.mock('@/lib/sites/request-access', () => ({ requireSiteCapability: mocks.requireSiteOwner }))
 vi.mock('@/lib/sites/flags', () => ({ loadSiteFlagDetail: mocks.flag }))
 vi.mock('@/lib/sites/application/commands', () => ({ executeSiteCommand: mocks.executeSiteCommand }))
 

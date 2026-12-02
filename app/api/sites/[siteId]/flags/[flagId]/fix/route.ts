@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { executeSiteCommand } from '@/lib/sites/application/commands'
 import { loadSiteFlagCopyTask } from '@/lib/sites/application/flag-copy-task'
 import { SiteRunRefusal } from '@/lib/sites/application/run-refusal'
-import { requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteCapability } from '@/lib/sites/request-access'
 import { handleRouteError, apiError } from '@/lib/api/errors'
 
 const schema = z.object({
@@ -20,7 +20,7 @@ export async function POST(
 ) {
   try {
     const { siteId, flagId } = await context.params
-    const access = await requireSiteOwner(siteId)
+    const access = await requireSiteCapability(siteId, 'verify_fixes')
     if (!access.ok) return apiError(access.message, access.status)
     const userId = access.decision.site.userId
     if (!userId) return apiError('Claim this Site first.', 403)

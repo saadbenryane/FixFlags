@@ -79,6 +79,11 @@ model User {
   siteAgentMessages        SiteAgentMessage[]
   siteLifecycleEvents      SiteLifecycleEvent[]
   requestedRuns            RunRequest[]                 @relation("RunRequester")
+  ownedTeam                Team?                        @relation("TeamOwner")
+  teamMemberships          TeamMembership[]             @relation("TeamMember")
+  teamMembershipsGranted   TeamMembership[]             @relation("TeamMembershipInviter")
+  teamInvitationsSent      TeamInvitation[]             @relation("TeamInviter")
+  teamInvitationsAccepted  TeamInvitation[]             @relation("TeamInvitationAcceptor")
   requestedRunKeys         RunRequestKey[]
   oauthAuthorizationCodes  OAuthAuthorizationCode[]
   oauthRefreshTokens       OAuthRefreshToken[]
@@ -2643,6 +2648,19 @@ enum OutcomeAssessmentState {
   COULD_NOT_VERIFY
 }
 
+/// Team access roles. The owner is implicit (Team.ownerUserId) and never a membership row.
+enum TeamRole {
+  ADMIN
+  MEMBER
+}
+
+enum TeamInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
 enum Plan {
   FREE
   BUILDER
@@ -3332,4 +3350,69 @@ model SupportDraft {
   @@unique([actorId, sessionId])
   @@index([updatedAt])
   @@map("support_drafts")
+}
+
+/// A shared team anchored to one owner account. Every Site that account owns
+/// (Project.userId) belongs to the team; the owner remains the Site authority for
+/// execution, credentials, billing and notifications. Members receive the bounded
+/// Site permissions in lib/teams/permissions.ts. See docs/site-v2-migration.md.
+model Team {
+  id          String           @id @default(cuid())
+  ownerUserId String           @unique
+  name        String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  owner       User             @relation("TeamOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  memberships TeamMembership[]
+  invitations TeamInvitation[]
+
+  @@map("teams")
+}
+
+model TeamMembership {
+  id              String   @id @default(cuid())
+  teamId          String
+  userId          String
+  role            TeamRole @default(MEMBER)
+  invitedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user            User     @relation("TeamMember", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy       User?    @relation("TeamMembershipInviter", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([teamId, userId])
+  @@index([userId])
+  @@index([invitedByUserId])
+  @@map("team_memberships")
+}
+
+/// Email invitation. Only a SHA-256 hash of the bearer token is stored. A partial
+/// unique index in the migration keeps one PENDING invitation per team and email.
+model TeamInvitation {
+  id               String               @id @default(cuid())
+  teamId           String
+  /// Lowercased, trimmed address. Acceptance requires a verified account with this address.
+  email            String
+  role             TeamRole             @default(MEMBER)
+  tokenHash        String               @unique
+  status           TeamInvitationStatus @default(PENDING)
+  invitedByUserId  String?
+  acceptedByUserId String?
+  expiresAt        DateTime
+  respondedAt      DateTime?
+  emailSentAt      DateTime?
+  emailProviderId  String?
+  emailError       String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  team             Team                 @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  invitedBy        User?                @relation("TeamInviter", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  acceptedBy       User?                @relation("TeamInvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([teamId, status])
+  @@index([email, status])
+  @@index([invitedByUserId])
+  @@index([acceptedByUserId])
+  @@map("team_invitations")
 }

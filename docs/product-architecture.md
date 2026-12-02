@@ -180,6 +180,8 @@ Account
 
 No Reports, raw Runs, Tests, MCP analytics, or Agent workspace in primary navigation.
 
+Account settings include Team: the people who work on the owner's Sites, pending invitations and an invite form, plus the Teams the viewer belongs to. Invitations open `/join/[token]`, which works signed out and continues through sign-up or sign-in. Team Sites appear in Websites alongside the viewer's own. A member sees the same Site Overview, Timeline and Flag detail, can start checks, copy fix instructions and request verification, and does not see Settings or Site questions.
+
 ### Site
 
 ```text
@@ -218,8 +220,8 @@ Use this walk from public landing page to signed-out return to review mobile, ke
 | Trigger     | Purpose                                     | Authority                                |
 | ----------- | ------------------------------------------- | ---------------------------------------- |
 | Schedule    | keep selected important Outcomes current    | Monitoring policy                        |
-| Human UI    | analyze, run or verify intentionally        | authenticated owner/session              |
-| MCP         | coding agent requests independent evidence  | scoped token/key acting for owner        |
+| Human UI    | analyze, run or verify intentionally        | authenticated owner, team member or session |
+| MCP         | coding agent requests independent evidence  | scoped token/key acting for owner or member |
 | Deployment  | focus monitoring after a successful release | verified provider adapter + Site mapping |
 | API         | external automation requests a run          | scoped credential                        |
 | Integration | connection detects a relevant change        | authorized connection principal          |
@@ -246,6 +248,7 @@ The first post-launch machine-facing binding should be deterministic HTTP/API ve
 
 ## Access and privacy
 
+- A Team grants access to every Site its owner account owns; the owner remains the Site authority. Member permissions are an explicit allowlist; everything else stays owner-only.
 - Tenant identity is explicit through Site, RunRequest, Outcome, Flag, connection, queue payload, storage key, rate limit, support packet, and MCP token.
 - Hostnames, URLs, public report IDs, and opaque object IDs are never authorization.
 - Public URL execution remains behind SSRF-safe target validation and per-redirect/DNS checks.

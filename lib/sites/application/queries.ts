@@ -96,6 +96,8 @@ async function loadLatestWatchAlert(projectId: string | null | undefined, ownerU
 
 type SiteReadOptions = {
   ownerEvidence?: boolean
+  /** A team member reads owner evidence without Site management. */
+  viewerRole?: 'owner' | 'member' | 'provisional_session'
   viewerAuthenticated?: boolean
   site?: SiteRecord | null
   readScope?: 'overview' | 'settings'
@@ -112,7 +114,7 @@ export async function loadSiteHome(siteId: string, options: SiteReadOptions = {}
 async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise<SiteHomeView> {
   const siteId = site.siteId
   const now = new Date()
-  const settingsEvidence = options.readScope === 'settings' && options.ownerEvidence
+  const settingsEvidence = options.readScope === 'settings' && options.ownerEvidence && options.viewerRole !== 'member'
   const recentFixWindow = { since: new Date(now.getTime() - 7 * 86_400_000), through: now, urgentOnly: false }
 
   const selection = await loadSiteAnalysisSelection(site)
@@ -263,7 +265,7 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     schemaVersion: 2,
     readAt: now.getTime(),
     readScope: options.readScope ?? 'overview',
-    actions: siteViewerActions(Boolean(options.ownerEvidence && site.projectId), options.viewerAuthenticated),
+    actions: siteViewerActions(Boolean(options.ownerEvidence && site.projectId), options.viewerAuthenticated, { member: options.viewerRole === 'member' }),
     counts: siteScopeCounts(flags, checkedPages, pageCount),
     captures, captureAvailability: siteCaptureAvailability(captures, audit), uptime,
     uptimeEvents,

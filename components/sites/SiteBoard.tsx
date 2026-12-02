@@ -4,6 +4,7 @@ import { AfterCheckPasskeyPrompt } from '@/components/auth/AfterCheckPasskeyProm
 
 
 import { AuditFailurePanel } from '@/components/audit/AuditFailurePanel'
+import { siteViewerManages } from '@/lib/sites/viewer-actions'
 import { SiteAnalysisDetails } from '@/components/layout/AnalysisDetails'
 import { ProductBoardCard } from '@/components/sites/BoardCard'
 import { SiteOverview } from '@/components/sites/SiteOverview'
@@ -209,7 +210,7 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
           lead={primaryProblem ? <SiteTopProblem siteId={siteId} flag={primaryProblem} copyAvailability={view.actions.copy}
             copyReady={view.actions.copy !== 'available' || Boolean(primaryProblem.fix.trim())} technologies={technologies} reportedBuilder={reportedBuilder} onOpen={openFlag}
             // The answer points fix instructions at the owner's tool, so it is asked inside the fix card.
-            builderQuestion={ownsSite && !detectedBuilder(technologies) ? <SiteBuilderQuestion siteId={siteId} onAnswer={setReportedBuilder} /> : null} /> : undefined} captures={view.captures ?? []} captureAvailability={view.captureAvailability} capturePriority summaryItems={summaryItems}
+            builderQuestion={siteViewerManages(view.actions) && !detectedBuilder(technologies) ? <SiteBuilderQuestion siteId={siteId} onAnswer={setReportedBuilder} /> : null} /> : undefined} captures={view.captures ?? []} captureAvailability={view.captureAvailability} capturePriority summaryItems={summaryItems}
           notice={checking && !disconnected && !currentReadUnavailable ? liveActivityLine(view.executionProgress?.tasks) ?? SITE_ACTION_COPY.execution.live : undefined}
           onSelectSummary={item => {
             if (item.id === 'pages') { openWorkspace('pages'); return }

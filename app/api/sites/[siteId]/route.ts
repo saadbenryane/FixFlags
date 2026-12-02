@@ -34,7 +34,7 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
     return NextResponse.json(identity)
   }
   // The provisional visitor gets the public page preview through the same read as the page.
-  if (access.decision.role !== 'owner') {
+  if (access.decision.role === 'provisional_session') {
     const view = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
     if (view.state === 'ready' && request.headers.get(SITE_PREVIEW_VERSION_HEADER) !== SITE_PREVIEW_VERSION) {
       // Earlier clients only accept a retry ID on an interrupted check.
@@ -46,7 +46,8 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
     const ownerSignal = await readSiteEvidence(access.decision.site, async () => ({ kind: 'site_owned', siteId }))
     return NextResponse.json(ownerSignal)
   }
-  const home = await loadSiteHome(access.decision.site.siteId, { ownerEvidence: true, viewerAuthenticated: access.decision.authenticated, site: access.decision.site,
+  if (scope === 'settings' && access.decision.role !== 'owner') return apiError(SITE_ERRORS.notFound, 404)
+  const home = await loadSiteHome(access.decision.site.siteId, { ownerEvidence: true, viewerRole: access.decision.role, viewerAuthenticated: access.decision.authenticated, site: access.decision.site,
     readScope: scope === 'settings' ? 'settings' : 'overview' })
   return home ? NextResponse.json(home) : apiError(SITE_ERRORS.notFound, 404)
 }

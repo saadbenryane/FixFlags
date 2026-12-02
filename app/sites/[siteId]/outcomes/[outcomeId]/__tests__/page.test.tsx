@@ -182,7 +182,7 @@ describe('Outcome proof card', () => {
     const site = { siteId: 'site-1', projectId: 'project-1', userId: 'authorized-owner' }
     mocks.requireSiteAccess.mockResolvedValue({ ok: true, decision: { role: 'owner', authenticated: true, site } })
     await OutcomeDetailPage({ params: Promise.resolve({ siteId: 'site-1', outcomeId: 'outcome-1' }) })
-    expect(mocks.loadSiteHome).toHaveBeenLastCalledWith('site-1', { ownerEvidence: true, viewerAuthenticated: true, site })
+    expect(mocks.loadSiteHome).toHaveBeenLastCalledWith('site-1', { ownerEvidence: true, viewerRole: 'owner', viewerAuthenticated: true, site })
     expect(mocks.loadSiteOutcomeDetail).toHaveBeenLastCalledWith(site, 'outcome-1')
   })
 
