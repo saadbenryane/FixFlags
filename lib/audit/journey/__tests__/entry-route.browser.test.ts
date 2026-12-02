@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { JourneyType } from '../types'
 import type { JourneyPlan } from '../planner-schema'
+import type { JourneyObservation } from '../../checks/journey-evidence'
 
 const activationFault = vi.hoisted(() => ({ enabled: false, pendingFont: false, fontLoading: false }))
 
@@ -33,7 +34,7 @@ import { journeyAssertions, nativeJourneyFlags } from '../../checks/journey-evid
 const run = process.env.KEYBOARD_BROWSER_REQUIRED === 'true' ? describe : describe.skip
 run('recorded entry route assessment', () => {
   afterAll(closeBrowser)
-  async function walk(journeyType: JourneyType, mode: 'email' | 'no-email' | 'contact-destination' | 'no-links' | 'safety-refusal' | 'button-route' | 'destination-links' | 'oauth-route' | 'inert-signup' | 'no-signup-controls' | 'plain-link' | 'telephone-contact' | 'intentional-revisit' | 'planned-signup' | 'email-signup' | 'username-signup', plan?: JourneyPlan) {
+  async function walk(journeyType: JourneyType, mode: 'email' | 'no-email' | 'contact-destination' | 'no-links' | 'safety-refusal' | 'button-route' | 'destination-links' | 'oauth-route' | 'inert-signup' | 'no-signup-controls' | 'plain-link' | 'telephone-contact' | 'intentional-revisit' | 'planned-signup' | 'email-signup' | 'username-signup' | 'recorded-route', plan?: JourneyPlan, expectedJourneyRoute?: JourneyObservation['route']) {
     let mutatingRequests = 0
     const requestedPaths: string[] = []
     const server = createServer((request, response) => {
@@ -54,6 +55,8 @@ run('recorded entry route assessment', () => {
         ? '<main><h1>Equipment pricing</h1><p>Review equipment pricing and public information.</p><a href="/">View equipment</a><a href="/privacy">Privacy</a><p>Contact: verification@fixflags.com</p></main>'
         : request.url === '/contact'
         ? '<main><h1>Office information</h1><p>Read our public information.</p></main>'
+        : mode === 'recorded-route' && request.url === '/'
+        ? '<main><h1>Equipment for your next outdoor adventure</h1><a href="/pricing">Pricing</a><a href="/members">Sign up</a><a id="original" href="/members">View features</a><button id="changed" onclick="location.href=\'/other\'">View features</button></main>'
         : '<main><h1>Equipment for your next outdoor adventure</h1><button>Add to cart</button>' +
           (mode === 'intentional-revisit' ? '<a href="/">View products</a>' : '') +
           (['no-links', 'button-route'].includes(mode) ? '' : '<a href="/pricing">Equipment pricing</a><a href="/signup">Create account</a><a href="/login">Log in</a><a href="/privacy">Privacy</a>') +
@@ -102,7 +105,7 @@ run('recorded entry route assessment', () => {
           telephoneHref = await page.getByRole('link', { name: 'Call +971555555555' }).getAttribute('href')
         } finally { await controlContext.close() }
       }
-      const result = await runJourneyTemplate(await getAuditBrowser(), { auditId: 'controlled-contact-route', startUrl, journeyType,
+      const result = await runJourneyTemplate(await getAuditBrowser(), { auditId: 'controlled-contact-route', startUrl, journeyType, expectedJourneyRoute,
         plan: plan ?? (mode === 'intentional-revisit' ? { goal: 'Intentionally compare repeated public routes', confidence: 1, estimatedDurationMs: 10000,
           steps: ['/', '/pricing', '/', '/pricing', '/'].map((target, index) => ({ stepNumber: index + 1, action: 'navigate' as const, target, expectedResult: 'Revisit the chosen public page', evidence: [] })) } : null) })
       return { ...result, requestedPaths, mutatingRequests, workingButtonDestination, workingDestinationContinuation, signupControlDestination, telephoneHref }
@@ -112,6 +115,25 @@ run('recorded entry route assessment', () => {
   }
   const planned = (steps: JourneyPlan['steps']): JourneyPlan => ({ goal: 'Inspect recorded public navigation', confidence: 1, estimatedDurationMs: 10000, steps })
   const action = (stepNumber: number, kind: JourneyPlan['steps'][number]['action'], target: string) => ({ stepNumber, action: kind, target, expectedResult: 'Unverified planner expectation of a successful account.', evidence: [] })
+  it('records the exact replayed link even when it shares a destination with a higher-ranked control', async () => {
+    const route = [{ selector: '#original', label: 'View features' }]
+    const result = await walk('first-visit', 'recorded-route', undefined, route)
+    expect(result.steps[1]).toMatchObject({ url: result.startUrl + 'members', elementRef: '#original',
+      actionDetail: { href: result.startUrl + 'members', text: 'View features' } })
+    expect(result.pageObservations).toContainEqual(expect.objectContaining({ phase: 'destination', route }))
+    expect(result.requestedPaths).not.toContain('/pricing')
+    expect(result.mutatingRequests).toBe(0)
+  })
+  it.each(['#missing', '#changed'])('does not activate an unavailable recorded link %s or pick its replacement', async selector => {
+    const result = await walk('first-visit', 'recorded-route', undefined, [{ selector, label: 'View features' }])
+    expect(result).toMatchObject({ status: 'ABANDONED', blockedReason: 'recorded_route_not_observed', goalAchieved: false })
+    expect(result.steps).toHaveLength(1)
+    expect(result.requestedPaths).not.toContain('/pricing')
+    expect(result.requestedPaths).not.toContain('/other')
+    expect(result.pageObservations).toContainEqual(expect.objectContaining({ phase: 'landing', pathComplete: false }))
+    expect(result.pageObservations?.some(observation => observation.phase === 'destination')).toBe(false)
+    expect(result.mutatingRequests).toBe(0)
+  })
   it('starts the actual plan at its observed landing page and keeps expectations out of action facts', async () => {
     const result = await walk('multi-step-funnel', 'planned-signup', planned([action(1, 'navigate', 'Create account'), action(2, 'evaluate', 'Signup page')]))
     expect(result.steps.map(step => new URL(step.url).pathname)).toEqual(['/', '/signup', '/signup'])

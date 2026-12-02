@@ -83,5 +83,6 @@ export const JOURNEY_ROUTE_COPY = {
     fix: '1. Review the recorded steps and any planned revisits.\n2. If a return is unintended and prevents progress, correct the affected navigation.\n3. Recheck the intended task through its actual completion.',
   },
   continuationRouteNotSelected: 'No eligible continuation link was selected from the recorded page. This route check did not activate unlinked controls or establish whether another action can continue.',
+  recordedRouteNotObserved: 'FixFlags could not follow the previously recorded link on this page. The original destination could not be rechecked.',
   contactRouteNotSelected: 'No matching contact or help route was selected from the recorded links. This route check does not establish whether a contact method is available on the page.',
 } as const

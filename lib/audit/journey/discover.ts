@@ -3,7 +3,7 @@ import type { Page } from 'playwright'
 import { scoreCtaLink, classifyLinkCategory } from '@/lib/audit/flow/link-scoring'
 import { collectRenderedActionInventory, flowCtaSelector } from '../flow/discover-cta'
 import { classifyCtaHref } from '../flow/link-scoring'
-import { rankScoredCtaCandidate, scoreCtaCandidates } from '../flow/score-cta-candidates'
+import { FLOW_IDX_ATTR, rankScoredCtaCandidate, scoreCtaCandidates } from '../flow/score-cta-candidates'
 import type { JourneyType } from './types'
 
 export interface JourneyLinkCandidate {
@@ -16,10 +16,18 @@ export interface JourneyLinkCandidate {
 }
 
 /** One rendered cohort supplies primary action, ranked routes and exact click targets. */
-export async function observeJourneyControls(page: Page, origin: string) {
+export async function observeJourneyControls(page: Page, origin: string, recordedSelector?: string) {
   const inventory = await collectRenderedActionInventory(page, true, false)
+  const recordedIndex = recordedSelector ? await page.evaluate(({ selector, marker, pageUrl }) => {
+    if (location.href !== pageUrl) return null
+    try {
+      const matches = document.querySelectorAll(selector)
+      return matches.length === 1 ? matches[0].getAttribute(marker) : null
+    } catch { return null }
+  }, { selector: recordedSelector, marker: FLOW_IDX_ATTR, pageUrl: inventory.pageUrl }) : null
   const raw = inventory.pageUrl === page.url() ? inventory.controls.filter(control => control.enabled && control.labelComplete) : []
   const out: JourneyLinkCandidate[] = []
+  let recordedLink: (JourneyLinkCandidate & { selector: string }) | null = null
   for (const link of raw) {
     if (link.tag !== 'a' || !link.resolvedHref || !classifyCtaHref(link.href, {
       baseUrl: inventory.pageUrl, resolvedHref: link.resolvedHref, hashTargetExists: link.hashTargetExists,
@@ -27,13 +35,16 @@ export async function observeJourneyControls(page: Page, origin: string) {
     const resolved = link.resolvedHref, target = new URL(resolved)
     if (!['http:', 'https:'].includes(target.protocol) || target.origin !== origin) continue
     const score = scoreCtaLink(resolved, link.text)
-    if (score === 0) continue
-    out.push({
+    const recorded = recordedIndex === String(link.idx)
+    if (score === 0 && !recorded) continue
+    const candidate = {
       href: resolved,
       text: link.text.slice(0, 80), selector: flowCtaSelector(link.idx), opensInNewTab: link.opensInNewTab,
       score,
       category: classifyLinkCategory(resolved, link.text),
-    })
+    }
+    if (recorded) recordedLink = candidate
+    if (score > 0) out.push(candidate)
   }
   const seen = new Set<string>()
   const links = out.sort((a, b) => b.score - a.score).filter(link => {
@@ -46,7 +57,7 @@ export async function observeJourneyControls(page: Page, origin: string) {
     controls.find(control => control.tag === 'button' || control.tag === 'input' && ['button', 'submit'].includes(control.inputType ?? '') || control.role === 'button' || control.styledAction)
   const complete = inventory.complete && inventory.pageUrl === page.url()
   const viewportComplete = inventory.viewportComplete && inventory.pageUrl === page.url()
-  return { pageUrl: inventory.pageUrl, links, pathComplete: complete || links.length > 0,
+  return { pageUrl: inventory.pageUrl, links, recordedLink, pathComplete: complete || links.length > 0,
     primaryAction: { found: Boolean(control), text: control?.text.slice(0, 60) ?? null, complete: viewportComplete || Boolean(control) } }
 }
 export type JourneyControlObservation = Awaited<ReturnType<typeof observeJourneyControls>>

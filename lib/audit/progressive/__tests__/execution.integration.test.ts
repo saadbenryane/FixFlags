@@ -5986,6 +5986,11 @@ run('migrated progressive execution', () => {
         expect(await prisma.improvementAttempt.findUniqueOrThrow({ where: { id: fix.attemptId } }), mode).toMatchObject({
           outcome: mode === 'healthy' ? 'IMPROVED' : comparable ? 'UNCHANGED' : 'INCONCLUSIVE', comparable })
         expect(await prisma.auditExecutionTask.count({ where: { auditId: verified.verificationAuditId!, workKind: 'journeys', workState: 'COMPLETED' } })).toBe(1)
+        if (mode === 'reranked') {
+          const route = await prisma.journeyStep.findFirstOrThrow({ where: { journeyReview: { auditId: verified.verificationAuditId!, journeyType: 'signup' }, stepNumber: 2 } })
+          expect(route).toMatchObject({ url: origin + '/journey-signup', elementRef: '#signup-entry',
+            actionDetail: { href: origin + '/journey-signup', text: 'Get started' } })
+        }
         if (mode === 'healthy') expect(await getOwnedRun(owner, verified.runId)).toMatchObject({ result: 'CLEAR' })
         else expect((await getOwnedRun(owner, verified.runId))?.result, mode).not.toBe('CLEAR')
         if (mode === 'blank' || mode === 'challenge') expect(await prisma.flag.count({ where: { auditId: verified.verificationAuditId!, checkId: 'journey-signup-no-form' } }), mode).toBe(0)

@@ -197,7 +197,8 @@ export async function runJourneyTemplate(
     })
 
     const hasHeadline = await pageHasClearHeadline(page)
-    const landingControls = await observeJourneyControls(page, origin)
+    const recordedControl = options.expectedJourneyRoute?.[0]
+    const landingControls = await observeJourneyControls(page, origin, recordedControl?.selector)
     const cta = landingControls.primaryAction
     if (!hasHeadline) {
       findings.push(
@@ -235,13 +236,17 @@ export async function runJourneyTemplate(
       )
     }
 
-    const links = landingControls.links
-    const target = pickTargetForJourney(options.journeyType, links)
+    const target = recordedControl ? landingControls.recordedLink : pickTargetForJourney(options.journeyType, landingControls.links)
     const landing = await observeJourneyPage(page, options.journeyType, 'landing', route,
       { headline: hasHeadline, primaryAction: cta.found, nextPath: Boolean(target), fieldCount: 0 }, refusedFromStep !== null, documentResponse, landingControls)
     if (landing) pageObservations.push(landing)
     if (options.plan && options.journeyType === 'multi-step-funnel' && !options.expectedJourneyRoute?.length && !options.journeyPageOnly) {
       return await runMultiStepFunnel()
+    }
+    if (recordedControl && (!target || target.opensInNewTab)) {
+      blockedReason = 'recorded_route_not_observed'
+      abandonedReason = JOURNEY_ROUTE_COPY.recordedRouteNotObserved
+      return await finalize('ABANDONED')
     }
     if (!target && options.journeyType === 'contact-support') {
       blockedReason = 'contact_route_not_selected'
@@ -254,7 +259,7 @@ export async function runJourneyTemplate(
       return await finalize('ABANDONED')
     }
     if (options.journeyPageOnly && !options.expectedJourneyRoute?.length) return await finalize('ABANDONED')
-    if (target.opensInNewTab && !options.expectedJourneyRoute?.length) return await finalize('ABANDONED')
+    if (target.opensInNewTab) return await finalize('ABANDONED')
 
     if (Date.now() > deadline || steps.length >= maxSteps) {
       return await finalize('ABANDONED')
@@ -262,13 +267,19 @@ export async function runJourneyTemplate(
 
     const beforeClick = await shot(page, options.auditId, `journey-${options.journeyType}-02-before`, deadline)
     let navigated = false
-    const clickSelector = options.expectedJourneyRoute?.[0]?.selector ?? await journeyClickSelector(page, target)
+    const clickSelector = recordedControl
+      ? `a${target.selector}:is(${recordedControl.selector})`
+      : await journeyClickSelector(page, target)
 
     if (clickSelector) {
       const phase = journeyPhase + '_nav'
       let inspected = await overlayRecorder.inspect(clickSelector, 'nav', phase)
       const control = inspected.observation?.controls[0]
-      if (options.expectedJourneyRoute?.length && (!control || control.selector !== options.expectedJourneyRoute[0].selector || control.label !== options.expectedJourneyRoute[0].label)) return await finalize('ABANDONED')
+      if (recordedControl && (!control || control.selector !== recordedControl.selector || control.label !== recordedControl.label)) {
+        blockedReason = 'recorded_route_not_observed'
+        abandonedReason = JOURNEY_ROUTE_COPY.recordedRouteNotObserved
+        return await finalize('ABANDONED')
+      }
       if (control) route.push({ selector: control.selector, label: control.label })
       if (!inspected.matchesExpected) return await finalize('ABANDONED')
       if (options.overlayExpectedTargets?.length && !overlayRecorder.activationRequired(phase) &&
