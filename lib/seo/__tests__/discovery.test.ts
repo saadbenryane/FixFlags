@@ -7,7 +7,8 @@ import robots from '@/app/robots'
 import { buildPublicSitemap as sitemap } from '@/app/sitemap.xml/entries'
 import { GET as getSitemap } from '@/app/sitemap.xml/route'
 import { dynamic, GET } from '@/app/llms.txt/route'
-import nextConfig from '@/next.config'
+import configureNext from '@/next.config'
+import { PHASE_TEST } from 'next/constants'
 import { getIndexableIssueCheckIds } from '@/lib/graph/queries'
 import { BLOG_POSTS, BRAND, SITE_URL } from '@/lib/marketing/copy-barrel'
 import { buildLlmsTxt } from '@/lib/marketing/llms-txt'
@@ -21,6 +22,7 @@ import { docsMarkdownPath } from '@/lib/docs/markdown-path'
 vi.mock('@/lib/graph/queries', () => ({ getIndexableIssueCheckIds: vi.fn() }))
 
 const baseUrl = SITE_URL.replace(/\/$/, '')
+const nextConfig = configureNext(PHASE_TEST)
 const issue = {
   checkId: 'missing-alt-text',
   siteCount: 20,

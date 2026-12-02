@@ -26,7 +26,7 @@ beforeEach(() => {
 
 it('counts active progressive work when the bootstrap queue is idle', async () => {
   expect(await getWorkerExecutionCounts()).toEqual({ activeJobs: 3, waitingJobs: 286, delayedJobs: 3 })
-  expect(mocks.tasks.mock.calls.map(([resource]) => resource)).toEqual(['http', 'browser', 'pagespeed', 'google', 'provider', 'evaluate', 'availability'])
+  expect(mocks.tasks.mock.calls.map(([resource]) => resource)).toEqual(['http', 'browser', 'pagespeed', 'crux', 'google', 'provider', 'evaluate', 'availability'])
 })
 
 it('does not turn unavailable queue observations into zero work', async () => {

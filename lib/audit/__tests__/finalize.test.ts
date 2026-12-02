@@ -53,6 +53,7 @@ vi.mock('@/lib/improvements/service', () => ({
 
 vi.mock('@/lib/audit/pipeline-log', () => ({
   logPipelineEvent: mocks.logPipelineEvent,
+  reportPipelineEventsWhere: { event: { not: 'task_recovery_expired' } },
 }))
 
 vi.mock('@/lib/audit/usage', () => ({

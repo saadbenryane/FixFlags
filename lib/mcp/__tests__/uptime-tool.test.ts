@@ -25,7 +25,7 @@ import { SiteRunRefusal } from '@/lib/sites/application/run-refusal'
 const now = new Date()
 const project = { id: 'owned-project', url: 'https://example.com/', deletedAt: null, name: 'Example', canonicalHost: 'example.com',
   watchInterval: 'WEEKLY' as const, watchNextRunAt: now, user: { id: 'owner', lifecycleStatus: 'ACTIVE' as const }, siteOutcomes: [] }
-const monitor = { targetUrl: project.url, state: 'offline', enabled: true, lastCheckedAt: now, nextProbeAt: now, confirmationDueAt: null }
+const monitor = { targetUrl: project.url, version: 1, incidents: [], state: 'offline', enabled: true, lastCheckedAt: now, nextProbeAt: now, confirmationDueAt: null }
 const summary = { ...projectUptimeStatus(project, monitor, now), openIncidentCount: 1, segments: [] }
 const ownedSite = { kind: 'project', siteId: 'site-alias', projectId: project.id, userId: 'owner' }
 const handlers = new Map<string, { schema: z.ZodType; call: (input: never) => Promise<{ structuredContent: Record<string, unknown>; isError?: boolean }> }>()

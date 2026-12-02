@@ -15,7 +15,7 @@ describe('shared product story contracts', () => {
     expect(SIGNATURE_SEQUENCE.steps.map(step => step.tab)).toEqual(PRODUCT_STORY.loop)
     expect([...PUBLIC_SITE_COPY.howItWorks.steps.map(step => step.label), PUBLIC_SITE_COPY.howItWorks.repeat.label]).toEqual(PRODUCT_STORY.loop)
     expect(AI_BUILDERS_PAGE.loop.map(step => step.label)).toEqual(PRODUCT_STORY.loop)
-    expect(PUBLIC_SITE_COPY.howItWorks.steps[0].body).toMatch(/save your website.*scheduled checks/i)
+    expect(PUBLIC_SITE_COPY.howItWorks.steps[0].body).toMatch(/save your website.*monitoring schedule/i)
     expect(SEO.home.description).toBe(PRODUCT_STORY.description)
     expect(SEO.home.description).toMatch(/scheduled checks/i)
     expect(CARE_HOME.hero.body).toBe('More visitors. More customers. Fewer things going wrong. FixFlags helps your website perform better, every day.')

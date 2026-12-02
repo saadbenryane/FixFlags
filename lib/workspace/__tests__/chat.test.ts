@@ -51,7 +51,7 @@ describe('runWorkspaceChat', () => {
     const record = vi.fn(), admit = vi.fn(async () => record)
     const result = await runWorkspaceChat({ message: 'Explain', url: 'https://example.com', status: 'COMPLETED', flags }, admit)
     expect(result.usage).toBeNull()
-    expect(record).toHaveBeenCalledWith(null)
+    expect(record).toHaveBeenCalledWith({ outcome: 'response', usage: null, durationMs: expect.any(Number) })
     expect(admit).toHaveBeenCalledBefore(fakeCreate)
   })
 
@@ -63,8 +63,9 @@ describe('runWorkspaceChat', () => {
     const record = vi.fn()
     const result = await runWorkspaceChat({ message: 'Explain', url: 'https://example.com', status: 'COMPLETED', flags }, async () => record)
     expect(result.usage).toEqual({ inputTokens: 120, outputTokens: 18, model: 'gpt-4o-mini' })
-    expect(record).toHaveBeenCalledWith(expect.objectContaining({ inputTokens: 40, cacheReadTokens: 80,
-      outputTokens: 18, provider: 'openai', api: 'chat.completions', serviceTier: 'default', providerResponseId: 'response-1' }))
+    expect(record).toHaveBeenCalledWith({ outcome: 'response', durationMs: expect.any(Number),
+      usage: expect.objectContaining({ inputTokens: 40, cacheReadTokens: 80,
+        outputTokens: 18, provider: 'openai', api: 'chat.completions', serviceTier: 'default', providerResponseId: 'response-1' }) })
   })
 
   it('does not dispatch when durable admission fails', async () => {

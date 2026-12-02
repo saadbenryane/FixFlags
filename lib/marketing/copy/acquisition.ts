@@ -282,7 +282,7 @@ type Campaign = {
 export const CAMPAIGNS = {
   'losing-customers': {
     title: 'Your website could be losing customers right now.',
-    description: 'See whether a broken link, slow page or blocked step is getting in the way. Start where customers are most likely to act.',
+    description: 'See whether a broken link, slow page or blocked step is getting in the way. Start with the page where customers act.',
     destination: PRODUCT_PAGES.conversion,
     fieldHint: 'Enter a page where visitors buy, book, sign up or get in touch.',
   },
