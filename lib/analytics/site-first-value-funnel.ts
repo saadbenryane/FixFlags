@@ -370,7 +370,7 @@ export function calculateSiteFirstValueFunnel(input: {
         continue
       }
       const cutoff = new Date(Math.min(asOf.getTime(), event.createdAt.getTime() + FOLLOWUP_MS))
-      // Dispatch precedes the start receipt, so completion can legitimately be logged first.
+      // Older deployments wrote the start receipt after dispatch. Preserve valid historical completion times.
       if (completionTimes.get(auditId)?.some(time => time >= audit.createdAt && time <= cutoff)) resultJourneyIds.add(journeyId)
       if (matchesClaim(audit, event.createdAt, cutoff)) claimedJourneyIds.add(journeyId)
       else if ((audit.userId || audit.projectId) && !matchesClaim(audit, event.createdAt)) unresolvedClaimJourneys.add(journeyId)

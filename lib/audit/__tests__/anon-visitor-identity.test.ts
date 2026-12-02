@@ -127,8 +127,8 @@ vi.mock('@/lib/sites/visitor-identity', () => ({
   rotateVisitorKey: vi.fn(async () => 'anon-v1:bbbbbbbbbbbbbbbb'),
 }))
 
-vi.mock('@/lib/queue/client', () => ({
-  getAuditQueue: () => ({ add: vi.fn(async () => undefined) }),
+vi.mock('@/lib/audit/dispatch', () => ({
+  dispatchAudit: vi.fn(async () => true),
 }))
 
 vi.mock('@/lib/audit/ai-report-entitlement', () => ({
@@ -144,7 +144,7 @@ vi.mock('@/lib/audit/ensure-product-project', () => ({
 }))
 
 vi.mock('@/lib/analytics/site-events', () => ({
-  recordSiteLifecycleEvent: vi.fn(async () => undefined),
+  createSiteLifecycleEvent: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/billing/usage-period', () => ({

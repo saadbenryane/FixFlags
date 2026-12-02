@@ -48,24 +48,35 @@ function safeProperties(properties: Record<string, string | number | boolean | n
   ) as Prisma.InputJsonObject
 }
 
-/** Durable, idempotent lifecycle telemetry. Never stores customer content or raw URLs. */
-export async function recordSiteLifecycleEvent(input: {
+type SiteLifecycleEventInput = {
   name: SiteLifecycleEventName
   idempotencyKey: string
   userId?: string | null
   projectId?: string | null
   properties?: Record<string, string | number | boolean | null | undefined>
-}, db: Pick<Prisma.TransactionClient, 'siteLifecycleEvent'> = prisma) {
+}
+
+function eventData(input: SiteLifecycleEventInput) {
+  return {
+    name: input.name,
+    version: SITE_EVENT_VERSION,
+    idempotencyKey: input.idempotencyKey,
+    userId: input.userId ?? null,
+    projectId: input.projectId ?? null,
+    properties: safeProperties(input.properties),
+  }
+}
+
+/** Create the first event for a new entity in the transaction that owns its admission. */
+export async function createSiteLifecycleEvent(input: SiteLifecycleEventInput, tx: Pick<Prisma.TransactionClient, 'siteLifecycleEvent'>) {
+  return tx.siteLifecycleEvent.create({ data: eventData(input) })
+}
+
+/** Durable, idempotent lifecycle telemetry. Never stores customer content or raw URLs. */
+export async function recordSiteLifecycleEvent(input: SiteLifecycleEventInput, db: Pick<Prisma.TransactionClient, 'siteLifecycleEvent'> = prisma) {
   return db.siteLifecycleEvent.upsert({
     where: { idempotencyKey: input.idempotencyKey },
-    create: {
-      name: input.name,
-      version: SITE_EVENT_VERSION,
-      idempotencyKey: input.idempotencyKey,
-      userId: input.userId ?? null,
-      projectId: input.projectId ?? null,
-      properties: safeProperties(input.properties),
-    },
+    create: eventData(input),
     update: {},
   })
 }

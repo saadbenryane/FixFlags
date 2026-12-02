@@ -48,7 +48,7 @@ const prismaMock = vi.hoisted(() => ({
     findUnique: vi.fn(),
   },
   siteLifecycleEvent: {
-    upsert: vi.fn(),
+    create: vi.fn(),
   },
 }))
 
@@ -155,7 +155,7 @@ describe('createAndEnqueueAudit', () => {
     prismaMock.provisionalSite.findUnique.mockResolvedValue(null)
     prismaMock.provisionalSite.findMany.mockResolvedValue([])
     prismaMock.user.findUnique.mockResolvedValue(signedInUser())
-    prismaMock.siteLifecycleEvent.upsert.mockResolvedValue({ id: 'event-1' })
+    prismaMock.siteLifecycleEvent.create.mockResolvedValue({ id: 'event-1' })
     queueAdd.mockResolvedValue({ id: 'job-1' })
     checkAnonymousAuditAllowed.mockResolvedValue({ allowed: true })
     resolveIncludeAiForNewAudit.mockResolvedValue(false)
@@ -991,9 +991,8 @@ describe('createAndEnqueueAudit', () => {
         guideEntry,
       } })
 
-    expect(prismaMock.siteLifecycleEvent.upsert).toHaveBeenCalledWith({
-      where: { idempotencyKey: 'analyze_started:audit-1' },
-      create: expect.objectContaining({
+    expect(prismaMock.siteLifecycleEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
         idempotencyKey: 'analyze_started:audit-1',
         properties: expect.objectContaining({
           anonymous: true,
@@ -1001,7 +1000,6 @@ describe('createAndEnqueueAudit', () => {
           guideEntry,
         }),
       }),
-      update: {},
     })
     expect(prismaMock.audit.create).toHaveBeenCalledWith({
       data: expect.not.objectContaining({ journeyId }),

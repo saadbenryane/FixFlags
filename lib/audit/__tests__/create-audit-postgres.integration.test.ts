@@ -191,8 +191,40 @@ runPostgres('visitor-owned anonymous reuse PostgreSQL boundary', () => {
     checkAnonymousAuditAllowed.mockReset().mockResolvedValue({ allowed: true })
   })
   afterEach(async () => {
+    const audits = await prisma.audit.findMany({ where: { url: { in: [url, landingUrl] } }, select: { id: true } })
+    await prisma.siteLifecycleEvent.deleteMany({
+      where: { idempotencyKey: { in: audits.map(({ id }) => `analyze_started:${id}`) } },
+    })
     await prisma.audit.deleteMany({ where: { url: { in: [url, landingUrl] } } })
     await prisma.provisionalSite.deleteMany({ where: { sessionKey: { startsWith: visitorKey } } })
+  })
+
+  it('keeps one start receipt and resumes the same pending check for a returning browser after interruption', async () => {
+    const input = { admission: { kind: 'new-check' } as const, url, visitorKey }
+    const interruption = new Error('Response interrupted while saving browser access')
+    trackAnonymousAuditId.mockRejectedValueOnce(interruption)
+    await expect(createAndEnqueueAudit(input)).rejects.toBe(interruption)
+
+    const audit = await prisma.audit.findFirstOrThrow({ where: { url }, select: { id: true, status: true, dispatchState: true } })
+    const key = `analyze_started:${audit.id}`
+    expect(audit).toMatchObject({ status: 'QUEUED', dispatchState: 'PENDING' })
+    expect(await prisma.siteLifecycleEvent.findUnique({ where: { idempotencyKey: key } })).toMatchObject({
+      name: 'analyze_started', userId: null, projectId: null,
+      properties: { anonymous: true, publicPreviewVersion: 1, firstCheck: true, trigger: 'manual' },
+    })
+    const site = await prisma.provisionalSite.findUniqueOrThrow({ where: { sessionKey_canonicalHost: { sessionKey: visitorKey, canonicalHost: 'example.com' } } })
+    expect(site.primaryAuditId).toBe(audit.id)
+    expect(queueAdd).not.toHaveBeenCalled()
+
+    const recovered = await createAndEnqueueAudit(input)
+    expect(recovered).toMatchObject({ auditId: audit.id, siteId: `p_${site.id}`, reused: true })
+    expect(await createAndEnqueueAudit(input)).toEqual(recovered)
+    expect(queueAdd).toHaveBeenCalledOnce()
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: audit.id }, select: { dispatchState: true } }))
+      .toEqual({ dispatchState: 'SENT' })
+    expect(trackAnonymousAuditId.mock.calls).toEqual([[audit.id], [audit.id], [audit.id]])
+    expect(await prisma.audit.count({ where: { url } })).toBe(1)
+    expect(await prisma.siteLifecycleEvent.count({ where: { idempotencyKey: key } })).toBe(1)
   })
 
   it.each(['COMPLETED', 'CHECKING'] as const)('reuses the same visitor’s %s scan and refreshes claim access', async status => {

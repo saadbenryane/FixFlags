@@ -104,8 +104,9 @@ leave a full seven days of follow-up across reporting timezones. A joined
 start must share the exact key and fall within the exported dates in the
 reported timezone. The completion receipt must date from admission through
 seven days after the start receipt. The exact claim must date from that
-start through the same deadline. Dispatch can complete before the start
-receipt is written.
+start through the same deadline. The check, its Site and the start receipt
+now commit together before dispatch. Historical dispatches could complete
+before their start receipt was written.
 
 The admin report shows observed counts from partial exports and withholds
 their percentages. The provider check treats a mismatch between the total

@@ -53,7 +53,7 @@ import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
 import { ANONYMOUS_CHECK_LIMIT_COPY, PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 import { anonymousReviewDepth, asReviewDepth, type ReviewDepth } from '@/lib/audit/review-depth'
 import type { Plan } from '@prisma/client'
-import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
+import { createSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { PUBLIC_PREVIEW_RETRY_STARTED, PUBLIC_PREVIEW_TELEMETRY_VERSION } from '@/lib/analytics/public-preview-event'
 import { PUBLIC_PREVIEW_RETRY, publicPreviewRoot, privatePublicPreview, publicPreviewRetrySpecWhere } from './public-preview-scope'
 import { hasPublicPageFailure } from '@/lib/sites/results-gate-contract'
@@ -327,6 +327,24 @@ export async function createAndEnqueueAudit(
     }
     const site = await ensureSiteForAudit({ allowRemovedForCleanup: Boolean(options.operator && executionSpec.scope === 'ACCOUNT_CHECKS' && executionSpec.accountChecks?.mode === 'cleanup'), url, auditId: row.id, userId, projectId, sessionKey: visitorKey || null }, tx)
     if (!site.siteId?.trim()) throw new Error('Site board identity was empty after admission')
+    if (!row.reused) {
+      // The audit, its Site and the start receipt commit before dispatch or response cookies.
+      const name = previewRetry ? PUBLIC_PREVIEW_RETRY_STARTED : 'analyze_started'
+      await createSiteLifecycleEvent({
+        name,
+        idempotencyKey: `${name}:${row.id}`,
+        userId,
+        projectId: site.projectId,
+        properties: {
+          anonymous: !userId,
+          trigger: options.recheckTrigger ?? 'manual',
+          firstCheck: row.parentId === null,
+          publicPreviewVersion: isAnonTeaser && executionSpec.scope === 'SITE' ? PUBLIC_PREVIEW_TELEMETRY_VERSION : undefined,
+          journeyId: attribution?.journeyId,
+          guideEntry: isAnonTeaser ? attribution?.guideEntry : undefined,
+        },
+      }, tx)
+    }
     return { ...row, site }
   }
   const isWatchReview = options.recheckTrigger === 'WATCH'
@@ -692,8 +710,6 @@ export async function createAndEnqueueAudit(
     })
   }
 
-  const site = audit.site
-
   if (!userId && (!options.parentId || options.retryParent)) {
     // Claimed before the reuse return: reuse is now scoped to this visitor's
     // own board, so the audit is always theirs to claim. Without this, a
@@ -701,41 +717,16 @@ export async function createAndEnqueueAudit(
     await trackAnonymousAuditId(audit.id)
   }
 
-  if (audit.reused) {
-    if (previewRetry && audit.status === 'QUEUED') await dispatchAudit(audit.id)
-    return {
-      auditId: audit.id,
-      status: audit.status,
-      reused: true,
-      parentId: audit.parentId,
-      siteId: site.siteId,
-    }
-  }
-
-  await dispatchAudit(audit.id)
-
-  const startEvent = previewRetry ? PUBLIC_PREVIEW_RETRY_STARTED : 'analyze_started'
-  await recordSiteLifecycleEvent({
-    name: startEvent,
-    idempotencyKey: `${startEvent}:${audit.id}`,
-    userId: userId ?? null,
-    projectId: projectId ?? null,
-    properties: {
-      anonymous: !userId,
-      trigger: options.recheckTrigger ?? 'manual',
-      firstCheck: !options.parentId,
-      publicPreviewVersion: isAnonTeaser && executionSpec.scope === 'SITE' ? PUBLIC_PREVIEW_TELEMETRY_VERSION : undefined,
-      journeyId: options.attribution?.journeyId ?? undefined,
-      guideEntry: !userId && !options.parentId ? options.attribution?.guideEntry : undefined,
-    },
-  }).catch(() => undefined)
+  // A repeated request can resume a due pending dispatch after an interrupted
+  // response. The existing dispatch claim also fences work already sent.
+  if (audit.status === 'QUEUED') await dispatchAudit(audit.id)
 
   return {
     auditId: audit.id,
     status: audit.status,
-    reused: false,
+    reused: audit.reused,
     parentId: audit.parentId,
-    siteId: site.siteId,
+    siteId: audit.site.siteId,
     ...(audit.admittedOutcomeIds ? { admittedOutcomeIds: audit.admittedOutcomeIds } : {}),
   }
 }
