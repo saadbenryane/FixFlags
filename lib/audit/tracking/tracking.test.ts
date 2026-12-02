@@ -280,6 +280,12 @@ describe('runtime Tracking assessment', () => {
     expect(classifyTrackingEndpoint('https://cdn.segment.com/analytics.js/v1/PRIVATE/analytics.min.js?secret=1', 'script', 'https://example.com/'))
       .toMatchObject({ provider: 'segment', endpoint: '/analytics.js/v1/[project]/analytics.js' })
     expect(classifyTrackingEndpoint('https://google-analytics.com.evil.test/g/collect', 'fetch', 'https://example.com/')).toBeNull()
+    expect(classifyTrackingEndpoint('https://www.google.com/g/collect?v=2&tid=G-PRIVATE', 'fetch', 'https://example.com/')).toEqual({
+      provider: 'google-analytics', role: 'event', hostname: 'www.google.com', endpoint: '/g/collect',
+    })
+    expect(classifyTrackingEndpoint('https://www.google.com/other', 'fetch', 'https://example.com/')).toBeNull()
+    expect(classifyTrackingEndpoint('https://www.google.com.evil.test/g/collect', 'fetch', 'https://example.com/')).toBeNull()
+    expect(classifyTrackingEndpoint('https://other.www.google.com/g/collect', 'fetch', 'https://example.com/')).toBeNull()
     expect(classifyTrackingEndpoint('https://example.com/collect', 'fetch', 'https://example.com/')).toBeNull()
     expect(classifyTrackingEndpoint('https://example.com/_vercel/insights/view', 'fetch', 'https://example.com/')).toMatchObject({ provider: 'vercel', role: 'event' })
     expect(classifyTrackingEndpoint('https://other.test/_vercel/insights/view', 'fetch', 'https://example.com/')).toBeNull()

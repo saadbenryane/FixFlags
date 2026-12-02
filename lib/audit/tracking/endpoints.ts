@@ -2,7 +2,7 @@ import type { TrackingProvider, TrackingRequest } from './contracts'
 import type { Request } from 'playwright'
 
 type Endpoint = Pick<TrackingRequest, 'provider' | 'role' | 'hostname' | 'endpoint'>
-type Rule = { provider: TrackingProvider; role: Endpoint['role']; host?: string; path: RegExp; redactedPath?: string; firstParty?: true }
+type Rule = { provider: TrackingProvider; role: Endpoint['role']; host?: string; exactHost?: true; path: RegExp; redactedPath?: string; firstParty?: true }
 export const PLAUSIBLE_LIBRARY_ENDPOINT = '/js/script.js'
 
 /** Older browser snapshots may still carry a site's personalized filename. */
@@ -17,6 +17,7 @@ const RULES: Rule[] = [
   { provider: 'google-tag-manager', role: 'library', host: 'googletagmanager.com', path: /^\/gtm\.js$/ },
   { provider: 'google-analytics', role: 'library', host: 'google-analytics.com', path: /^\/(?:analytics|ga)\.js$/ },
   { provider: 'google-analytics', role: 'event', host: 'google-analytics.com', path: /^\/(?:g\/|j\/|mp\/)?collect\/?$/ },
+  { provider: 'google-analytics', role: 'event', host: 'www.google.com', exactHost: true, path: /^\/g\/collect\/?$/ },
   { provider: 'posthog', role: 'library', host: 'posthog.com', path: /^\/static\/array(?:\.full)?\.js$/ },
   { provider: 'posthog', role: 'event', host: 'posthog.com', path: /^\/(?:i\/v0\/)?(?:e|s|batch|capture)\/?$/ },
   { provider: 'plausible', role: 'library', host: 'plausible.io', path: /^\/js\/[^/]+\.js$/, redactedPath: PLAUSIBLE_LIBRARY_ENDPOINT },
@@ -36,7 +37,7 @@ export function classifyTrackingEndpoint(url: string, resourceType: string, page
     if (!['https:', 'http:'].includes(parsed.protocol)) return null
     for (const rule of RULES) {
       const host = parsed.hostname.toLowerCase()
-      const matchesHost = rule.firstParty ? parsed.origin === origin.origin : host === rule.host || host.endsWith('.' + rule.host)
+      const matchesHost = rule.firstParty ? parsed.origin === origin.origin : host === rule.host || !rule.exactHost && host.endsWith('.' + rule.host)
       if (!matchesHost || !rule.path.test(parsed.pathname)) continue
       if (rule.role === 'library' && resourceType !== 'script') continue
       // A recognized event route stays protected regardless of how the browser requests it.

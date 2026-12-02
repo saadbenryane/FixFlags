@@ -132,14 +132,15 @@ runBrowser('shared Tracking collector in Chromium', () => {
     expect(session.safetyRestrictions).toEqual([])
     session.disposeNetwork()
   })
-  it.each([['google-analytics', 'https://www.google-analytics.com/g/collect'], ['cloudflare', '/cdn-cgi/rum?private=discard']])(
+  it.each([['google-analytics', 'https://www.google-analytics.com/g/collect'], ['google-analytics', 'https://www.google.com/g/collect?v=2&tid=G-PRIVATE'],
+    ['cloudflare', '/cdn-cgi/rum?private=discard']])(
     'keeps recognized %s telemetry from invalidating independent keyboard navigation', async (provider, url) => {
     const session = await fixture(`<button onfocus="navigator.sendBeacon('${url}','PRIVATE_PAYLOAD')">Details</button><button>Next</button>`)
     const keyboard = await collectKeyboardEvidence(page, Date.now() + 8000)
     expect(keyboard.navigationComplete).toBe(true)
     expect(keyboard.limitations).not.toContain('protected_action_refused')
     expect(session.tracking().requests).toMatchObject([{ provider, role: 'event', state: 'suppressed', status: null }])
-    expect(JSON.stringify(session.tracking())).not.toMatch(/PRIVATE_PAYLOAD|private=/)
+    expect(JSON.stringify(session.tracking())).not.toMatch(/PRIVATE_PAYLOAD|G-PRIVATE|private=/)
     session.disposeNetwork()
   })
 
