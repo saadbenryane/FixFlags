@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client'
  * Unknown and legacy costs stay unpriced.
  */
 export type CostDistribution = { count: number; missing: number; medianUsd: number | null; p90Usd: number | null; totalUsd: number }
-type CheckCostCohort = 'anonymousFirstCheck' | 'watchSiteCheck' | 'watchOutcomeCheck' | 'watchOtherCheck' | 'otherCheck'
+type CheckCostCohort = 'anonymousFirstCheck' | 'watchSiteCheck' | 'watchOutcomeCheck' | 'watchOtherCheck' | 'otherCheck' | 'internalCheck'
 type BrowserCapacityDistribution = { medianMs: number | null; measured: number }
 type CheckDistribution = CostDistribution & { browser: BrowserCapacityDistribution }
 export type CheckCostSummary = Record<CheckCostCohort | 'perActiveSite', CheckDistribution> & { windowDays: number }
@@ -37,12 +37,12 @@ export function distribution(values: readonly (number | null)[]): CostDistributi
 
 export function summarizeCheckCosts(rows: readonly CostRow[], windowDays: number): CheckCostSummary {
   const cohorts: Record<CheckCostCohort, Array<Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>> = {
-    anonymousFirstCheck: [], watchSiteCheck: [], watchOutcomeCheck: [], watchOtherCheck: [], otherCheck: [],
+    anonymousFirstCheck: [], watchSiteCheck: [], watchOutcomeCheck: [], watchOtherCheck: [], otherCheck: [], internalCheck: [],
   }
   const perSite = new Map<string, Pick<CostRow, 'costUsd' | 'browserCapacityMs'>>()
   for (const row of rows) {
     cohorts[row.cohort].push(row)
-    if (!row.owned || !row.projectId) continue
+    if (row.cohort === 'internalCheck' || !row.owned || !row.projectId) continue
     const current = perSite.get(row.projectId) ?? { costUsd: 0, browserCapacityMs: 0 }
     // A Site with any unmeasured run has an unknown total for that dimension.
     perSite.set(row.projectId, {
@@ -60,26 +60,27 @@ export function summarizeCheckCosts(rows: readonly CostRow[], windowDays: number
     watchOutcomeCheck: summary(cohorts.watchOutcomeCheck),
     watchOtherCheck: summary(cohorts.watchOtherCheck),
     otherCheck: summary(cohorts.otherCheck),
+    internalCheck: summary(cohorts.internalCheck),
     perActiveSite: summary([...perSite.values()]),
     windowDays,
   }
 }
 
-export async function loadCheckCostSummary(since: Date, windowDays: number): Promise<CheckCostSummary | null> {
+export async function loadCheckCostSummary(since: Date, windowDays: number, until = new Date()): Promise<CheckCostSummary | null> {
   // Attribute each physical execution once. A Watch key may attach a duty to
   // an execution already requested elsewhere without starting a second check.
   const rows = await prisma.$queryRaw<CostRow[]>`
     WITH cohort AS MATERIALIZED (
-      SELECT id, "userId", "parentId", "projectId", "recheckTrigger", "auditMode", "executionSpec"->>'scope' AS scope
-      FROM audits WHERE "createdAt" >= ${since} AND status IN ('COMPLETED', 'FAILED')
+      SELECT id, "userId", "parentId", "projectId", "recheckTrigger", "auditMode", source,
+        "executionSpec"->>'scope' AS scope, "executionSpec"->>'environment' AS environment
+      FROM audits WHERE "createdAt" >= ${since} AND "createdAt" < ${until} AND status IN ('COMPLETED', 'FAILED')
       LIMIT ${MAX_COST_RUNS + 1}
     )
     SELECT a."userId" IS NOT NULL AS owned, a."projectId",
-      CASE WHEN EXISTS (
-          SELECT 1 FROM run_requests r WHERE r."auditId" = a.id AND r."projectId" = a."projectId" AND r.source = 'WATCH'
-        ) OR (a."recheckTrigger" = 'WATCH' AND a."projectId" IS NOT NULL AND NOT EXISTS (
-          SELECT 1 FROM run_requests r WHERE r."auditId" = a.id AND r."projectId" = a."projectId"
-        )) THEN CASE a.scope WHEN 'SITE' THEN 'watchSiteCheck' WHEN 'OUTCOMES' THEN 'watchOutcomeCheck' ELSE 'watchOtherCheck' END
+      CASE WHEN a.source = 'SEED' OR a.environment <> 'production' OR admission.environment <> 'production' OR admission.source = 'INTERNAL'
+          OR admission.context ? 'adminOperationId' THEN 'internalCheck'
+        WHEN admission.source = 'WATCH' OR (admission.source IS NULL AND a."recheckTrigger" = 'WATCH' AND a."projectId" IS NOT NULL)
+          THEN CASE a.scope WHEN 'SITE' THEN 'watchSiteCheck' WHEN 'OUTCOMES' THEN 'watchOutcomeCheck' ELSE 'watchOtherCheck' END
         WHEN a."parentId" IS NULL AND a."auditMode" = 'SINGLE' AND (a."userId" IS NULL OR EXISTS (
           SELECT 1 FROM provisional_sites p WHERE p."primaryAuditId" = a.id AND p."claimedProjectId" = a."projectId"
         )) THEN 'anonymousFirstCheck'
@@ -88,6 +89,11 @@ export async function loadCheckCostSummary(since: Date, windowDays: number): Pro
       CASE WHEN cost."browserCapacityComplete" THEN cost."browserCapacityMs" END AS "browserCapacityMs",
       ${configuredCheckEstimateSql} AS "costUsd"
     FROM cohort a LEFT JOIN audit_run_costs cost ON cost."auditId" = a.id
+    LEFT JOIN LATERAL (
+      SELECT r.source, r.environment, r.context FROM run_requests r
+      WHERE r."auditId" = a.id AND r."projectId" = a."projectId"
+      ORDER BY r."requestedAt", r.id LIMIT 1
+    ) admission ON TRUE
   `
   return rows.length > MAX_COST_RUNS ? null : summarizeCheckCosts(rows, windowDays)
 }
