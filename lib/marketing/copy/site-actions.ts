@@ -149,7 +149,7 @@ export const SITE_ACTION_COPY = {
     flagsSoFar: 'Flags so far', pagesChecking: 'Checking pages…',
     areaChecking: (name: string) => `Checking ${name.toLowerCase()}…`,
     kinds: { http: 'Public response', 'search-resources': 'Robots and sitemaps', browser: 'Rendered content and semantics', keyboard: 'Keyboard navigation', captures: 'Desktop and mobile captures',
-      pagespeed: 'PageSpeed evidence', check: 'Website check', search: 'Public Search checks', google: 'Search Console evidence',
+      pagespeed: 'PageSpeed evidence', crux: 'Mobile visitor responsiveness', check: 'Website check', search: 'Public Search checks', google: 'Search Console evidence',
       flow: 'Main action', 'slow-replay': 'Slow-connection evidence', journeys: 'Customer journeys', 'fixture-setup': 'Signup setup dry run', bindings: 'Configured responsibility',
       judge: 'Evidence explanation', discovery: 'Page discovery', 'cross-page': 'Checked-page comparison', finalize: 'Execution summary' },
     devices: { desktop: 'Desktop', mobile: 'Mobile' },

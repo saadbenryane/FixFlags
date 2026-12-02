@@ -52,7 +52,7 @@ export const checkReceiptSchema = z.object({
   execution: z.object({ auditId: z.string().min(1), taskId: z.string().min(1), checkVersion: z.number().int().positive(),
     /** Individual check identities admitted in the frozen execution scope. */
     checkVersions: z.record(z.string().min(1).max(200), z.number().int().positive()).refine(value => Object.keys(value).length <= 1000, 'Too many check versions').optional(),
-    source: z.enum(['http', 'original-html', 'rendered-dom', 'pagespeed-desktop', 'pagespeed-mobile', 'axe', 'keyboard', 'browser-network', 'browser-console', 'browser-accessibility']),
+    source: z.enum(['http', 'original-html', 'rendered-dom', 'pagespeed-desktop', 'pagespeed-mobile', 'crux', 'axe', 'keyboard', 'browser-network', 'browser-console', 'browser-accessibility']),
     collectedAt: z.string().datetime() }).strict().optional(),
 }).superRefine((receipt, context) => {
   if (!CHECK_MODULES[receipt.module]) context.addIssue({ code: 'custom', message: 'Unregistered execution module' })

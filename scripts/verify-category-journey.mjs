@@ -75,6 +75,7 @@ try {
     FIXFLAGS_LOCAL_STANDALONE_SERVER: resolve(webRuntime, 'server.js'),
     NEXT_PUBLIC_APP_URL: appOrigin, BETTER_AUTH_URL: appOrigin, FIXFLAGS_LOCAL_APP_PORT: String(appPort), FIXFLAGS_LOCAL_FIXTURE_PORT: String(fixturePort), BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     TOKEN_ENCRYPTION_KEY: '11'.repeat(32), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', PAGESPEED_API_KEY: '',
+    CRUX_FIELD_ENABLED: 'false', CRUX_API_KEY: '',
     R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', RESEND_API_KEY: '', META_CAPI_TOKEN: '' })
   if (['e2e/anonymous-claim.spec.ts', 'e2e/customer-reliability.spec.ts'].includes(journeySuite)) env.REQUIRE_EMAIL_VERIFICATION = 'true'
   run(process.execPath, ['scripts/build-worker.mjs'], env)

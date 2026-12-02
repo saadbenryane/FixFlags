@@ -10,6 +10,7 @@ export function checkResultSourceLabel(source: string, area: SiteCardArea): stri
   if (area === 'search' && Object.hasOwn(SEARCH_COPY.sources, source))
     return SEARCH_COPY.sources[source as keyof typeof SEARCH_COPY.sources]
   if (source === 'http' || source === 'original-html') return SEARCH_COPY.sources[source]
+  if (source === 'crux') return SITE_BOARD_COPY.cruxSource
   if (['pagespeed-desktop', 'pagespeed-mobile'].includes(source)) return SITE_BOARD_COPY.pageSpeedSource
   if (['rendered-dom', 'browser-network', 'browser-console', 'browser-accessibility', 'axe', 'keyboard'].includes(source))
     return SITE_BOARD_COPY.browserSource

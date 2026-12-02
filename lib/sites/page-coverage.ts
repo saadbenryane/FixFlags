@@ -17,7 +17,7 @@ type LabAssertions = Readonly<Record<string, VersionedChecks>>
 export type RecordedPageEvidenceScope = PageObservationScope & {
   search: boolean; securityTransport: boolean; accessibility?: { automated: boolean; keyboard: boolean }; tracking?: boolean;
   conversion?: ReadonlyMap<string, readonly string[]>;
-  performance?: { desktop: LabAssertions; mobile: LabAssertions; field?: VersionedChecks };
+  performance?: { desktop: LabAssertions; mobile: LabAssertions; field?: VersionedChecks; fieldSource?: 'pagespeed-mobile' | 'crux' };
 }
 
 function pageUrls(input: PageScope, spec: ExecutionSpec | null): string[] {
@@ -65,7 +65,7 @@ export function recordedPageEvidenceScope(audit: { id: string; executionSpec?: u
   const desktop = labAssertions('performance'), mobile = labAssertions('mobile')
   const field = Object.entries(spec.checks).filter(([id]) => isFieldInpCheck(id))
   const performance = (!spec.category || spec.category.area === 'performance') && (Object.keys(desktop).length || Object.keys(mobile).length || field.length)
-    ? { desktop, mobile, ...(field.length ? { field } : {}) } : undefined
+    ? { desktop, mobile, ...(field.length ? { field, fieldSource: spec.fieldCollection === 'crux-v1' ? 'crux' : 'pagespeed-mobile' } as const : {}) } : undefined
   if (!search && !securityTransport && !accessibility && !tracking && !conversion && !performance) return undefined
   return { auditId: audit.id, search, securityTransport, accessibility, tracking, ...(conversion ? { conversion } : {}),
     ...(performance ? { performance } : {}), pages: pageUrls({

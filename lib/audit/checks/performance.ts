@@ -1,5 +1,6 @@
 import type { PageSpeedResult } from '../pagespeed'
 import { readCruxMetric, type CruxEvidence, type CruxMetric } from '../crux'
+import { describeFieldInp, type FieldInpMeasurement } from '../crux-api'
 import type { DeterministicFlag } from '../flag-types'
 import { PERFORMANCE_RESOURCE_THRESHOLDS, RESOURCE_REPAIR_RULE, resourceAuditContext, resourceCheckPolicy } from '../pagespeed-opportunities'
 import { scopePerformanceFlags } from '../performance-measurement'
@@ -199,12 +200,12 @@ export function runLabVitalsChecks(ps: PageSpeedResult): DeterministicFlag[] {
   })) : findings
 }
 
-export function runInpChecks(mobile: PageSpeedResult): DeterministicFlag[] {
+export function runInpChecks(mobile: PageSpeedResult | null, direct?: FieldInpMeasurement): DeterministicFlag[] {
   const findings: DeterministicFlag[] = []
-  const field = readCruxMetric(mobile.crux, 'inp'), inp = field?.value ?? mobile.inp
+  const field = readCruxMetric(mobile?.crux ?? null, 'inp'), inp = direct?.value ?? field?.value ?? mobile?.inp ?? null
   if (inp === null) return findings
-  const scope = field?.cohort.scope === 'origin' ? 'Origin-level mobile' : 'Mobile'
-  const evidence = field
+  const scope = (direct?.scope ?? field?.cohort.scope) === 'origin' ? 'Origin-level mobile' : 'Mobile'
+  const evidence = direct ? describeFieldInp(direct) : field
     ? `CrUX INP p75: ${inp}ms on mobile, ${field.cohort.scope ?? 'unknown scope'} scope${field.cohort.url ? ` (${field.cohort.url})` : ''}, trailing ${field.cohort.reportingWindowDays ?? 28} days. This is field data, not a measurement of the current audit interaction.`
     : `Recorded INP: ${inp}ms on mobile. Reporting scope and collection window are unavailable.`
 

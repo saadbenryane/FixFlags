@@ -1,6 +1,7 @@
 import type { PageMetadata } from '../metadata'
 import type { PageSpeedResult } from '../pagespeed'
 import { readCruxMetric } from '../crux'
+import { describeFieldInp, type FieldInpMeasurement } from '../crux-api'
 import type { CheckAssertion } from './assertion'
 import { RESOURCE_CHECK_POLICIES, resourceAuditContext, type ResourceAudit } from '../pagespeed-opportunities'
 import { securityHeaderObservations } from './security-headers'
@@ -38,12 +39,14 @@ function recordResourceObservations(data: PageSpeedResult | null, url: string): 
     ids: policy.key === 'image-optimization' && currentImages ? ['uses-optimized-images'] : policy.ids }))
 }
 
-export function recordInpObservation(mobile: PageSpeedResult): CheckAssertion {
-  const field = readCruxMetric(mobile.crux, 'inp'), complete = field !== null
+export function recordInpObservation(mobile: PageSpeedResult | null, direct?: FieldInpMeasurement, limitation?: string): CheckAssertion {
+  const field = readCruxMetric(mobile?.crux ?? null, 'inp')
+  const value = direct?.value ?? field?.value
   return { key: 'inp', name: 'Mobile field responsiveness', expected: 'CrUX p75 INP is at most 200ms',
-    observed: field ? `CrUX p75 INP ${field.value}ms, ${field.cohort.scope ?? 'unknown scope'} scope${field.cohort.url ? ` (${field.cohort.url})` : ''}, trailing ${field.cohort.reportingWindowDays ?? 28} days. This window does not verify an immediate repair.`
-      : 'No CrUX INP measurement is available. Current responsiveness remains unknown.',
-    passed: field !== null && field.value <= 200, complete, disposition: 'observed' }
+    observed: direct ? describeFieldInp(direct) : field
+      ? `CrUX p75 INP ${field.value}ms, ${field.cohort.scope ?? 'unknown scope'} scope${field.cohort.url ? ` (${field.cohort.url})` : ''}, trailing ${field.cohort.reportingWindowDays ?? 28} days. This window does not verify an immediate repair.`
+      : limitation ?? 'No CrUX INP measurement is available. Current responsiveness remains unknown.',
+    passed: value !== undefined && value <= 200, complete: value !== undefined, disposition: 'observed' }
 }
 
 /** Positive observations come from inspected inputs, never from missing Flags. */

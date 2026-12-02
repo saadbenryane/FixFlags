@@ -129,7 +129,7 @@ export function SiteCheckResults({ results, siteId, area, pageUrl, nextCursor = 
             {display.observation !== result.observation ? <p className="mb-2">{result.observation}</p> : null}
             {result.expected ? <p className="mb-2">{A.expected}: {result.expected}</p> : null}
             <p className="text-muted-foreground">{result.limitation}</p>
-            <dl className="mt-2 space-y-1 break-all text-xs text-muted-foreground"><div><dt>Source</dt><dd>{result.source === 'browser-network' ? A.execution.tracking.source : result.source}</dd></div><div><dt>Recorded execution</dt><dd>{result.evidenceReference.executionId}</dd></div><div><dt>Analysis</dt><dd>{result.auditId}</dd></div></dl>
+            <dl className="mt-2 space-y-1 break-all text-xs text-muted-foreground"><div><dt>Source</dt><dd>{result.source === 'browser-network' ? A.execution.tracking.source : result.source === 'crux' ? C.cruxSource : result.source}</dd></div><div><dt>Recorded execution</dt><dd>{result.evidenceReference.executionId}</dd></div><div><dt>Analysis</dt><dd>{result.auditId}</dd></div></dl>
           </details>
         </li> })}</ul>
       </div>

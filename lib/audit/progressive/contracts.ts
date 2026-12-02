@@ -10,10 +10,11 @@ export const TASK_RECOVERY_MS = 30 * 60_000
 // Control history shares those behavior tasks rather than increasing this bound.
 // Independent browser profiles add at most one task per admitted page while
 // preserving the former graph's remaining allowance for Site obligations.
-export const MAX_TASKS_PER_AUDIT = 1312
+// An independent visitor-data lookup adds at most one task per admitted page.
+export const MAX_TASKS_PER_AUDIT = 1336
 export const TASK_CRASH_LIMIT = 3
 export const MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
-export const taskKindSchema = z.enum(['http', 'search-resources', 'browser', 'motion', 'overlays', 'keyboard', 'captures', 'pagespeed', 'check', 'search', 'google', 'flow', 'slow-replay', 'journeys', 'bindings', 'fixture-setup', 'automatic-accounts', 'judge', 'prescription', 'discovery', 'cross-page', 'finalize'])
+export const taskKindSchema = z.enum(['http', 'search-resources', 'browser', 'motion', 'overlays', 'keyboard', 'captures', 'pagespeed', 'crux', 'check', 'search', 'google', 'flow', 'slow-replay', 'journeys', 'bindings', 'fixture-setup', 'automatic-accounts', 'judge', 'prescription', 'discovery', 'cross-page', 'finalize'])
 export type TaskKind = z.infer<typeof taskKindSchema>
 export const COMPLETION_TASK_KINDS = ['finalize', 'prescription'] as const
 export function runsAfterCompletion(kind: string | null) { return COMPLETION_TASK_KINDS.some(value => value === kind) }

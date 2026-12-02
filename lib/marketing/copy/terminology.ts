@@ -164,6 +164,7 @@ export const SITE_BOARD_COPY = {
   checking: 'Checking',
   browserSource: 'FixFlags browser',
   pageSpeedSource: 'Google PageSpeed',
+  cruxSource: 'Chrome UX Report',
   searchConsoleSource: 'Search Console',
   analyticsSource: 'Google Analytics',
   addCard: 'Add to this Site',

@@ -30,7 +30,7 @@ const evidenceSchema = z.object({ version: z.literal(1), cohorts: z.array(cohort
 export const cruxEvidenceSchema = z.union([evidenceSchema, legacyMetricsSchema])
 export type CruxEvidence = z.infer<typeof cruxEvidenceSchema>
 
-function fieldPage(value: unknown): URL | null {
+export function fieldPage(value: unknown): URL | null {
   if (typeof value !== 'string' || value.length > 8192) return null
   try {
     const url = new URL(value)

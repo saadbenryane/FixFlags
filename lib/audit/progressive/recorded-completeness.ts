@@ -3,7 +3,7 @@ import { MAX_TASKS_PER_AUDIT, taskIsSettled } from './contracts'
 
 /** PageSpeed, Search Console, and written review can exhaust without a measurement.
  * That does not make the collected website evidence unfinished. */
-const enrichmentWithoutSiteRecovery = ['pagespeed', 'google', 'judge'] as const
+const enrichmentWithoutSiteRecovery = ['pagespeed', 'crux', 'google', 'judge'] as const
 const excludedFromSiteRecovery = ['prescription', ...enrichmentWithoutSiteRecovery] as const
 
 /** Exhaustion records interrupted execution, unlike a completed inconclusive

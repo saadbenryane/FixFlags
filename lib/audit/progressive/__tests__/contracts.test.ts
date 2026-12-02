@@ -140,12 +140,13 @@ describe('durable bounded work contracts', () => {
     expect(pageTaskPlan(input, { ...base, browserCollection: 'per-profile-v1', checks: { 'title-missing': 1 } })
       .filter(task => task.kind === 'browser')).toHaveLength(1)
     const pages = Array.from({ length: 24 }, (_, i) => i ? input.pageUrl + 'page-' + i : input.pageUrl)
-    const full = initialTaskPlan({ ...base, browserCollection: 'per-profile-v1', reviewDepth: 3,
+    const full = initialTaskPlan({ ...base, browserCollection: 'per-profile-v1', fieldCollection: 'crux-v1', reviewDepth: 3,
       monitoringPages: pages, monitoringEntryPages: pages,
       outcomes: Array.from({ length: 45 }, (_, i) => ({ id: 'availability-' + i, kind: 'AVAILABILITY', expectation: null,
         bindingPolicy: 'ALL_REQUIRED', bindings: [{ key: 'http', version: 1, mechanism: 'HTTP_AVAILABILITY', required: true, config: { startUrl: input.pageUrl } }] })),
       checks: Object.fromEntries(Object.entries(CHECK_REGISTRY).map(([id, check]) => [id, check.version])) })
     expect(full.filter(task => task.kind === 'browser')).toHaveLength(48)
+    expect(full.filter(task => task.kind === 'crux')).toHaveLength(24)
     validateTaskGraph(full)
   })
   it('keeps entry behavior on retained pages without duplicating bindings or deepening discovered-only pages', () => {

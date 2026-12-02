@@ -155,6 +155,7 @@ export async function buildExecutionSpec(input: { projectId: string; targetUrl: 
   let accountChecks = (['SITE', 'ACCOUNT_CHECKS'].includes(input.scope) || category?.area === 'conversion' || input.verificationTarget?.kind === 'DIAGNOSTIC' && input.verificationTarget.checkId.startsWith('account-')) ? await accountAdmission(input.projectId, input.verificationTarget?.kind === 'DIAGNOSTIC' && input.verificationTarget.checkId === 'account-signup-failed' ? 'retest' : input.accountMode) : undefined
   if (accountChecks?.siteUrl && new URL(accountChecks.siteUrl).origin !== new URL(input.targetUrl).origin) accountChecks = undefined
   const spec = executionSpecSchema.parse({ version: 1, engine: 'progressive-v1', browserCollection: 'per-profile-v1', engagementCollection: 'split-v1', targetUrl, environment: input.environment,
+    ...(process.env.CRUX_FIELD_ENABLED === 'true' ? { fieldCollection: 'crux-v1' } : {}),
     scope: input.scope, ...(category ? { category } : {}), checks: Object.fromEntries(Object.entries(CHECK_REGISTRY)
       .filter(([, definition]) => !category || definition.area === category.area)
       .map(([id, definition]) => [id, definition.version])),
@@ -209,5 +210,5 @@ export function executionIntentHash(spec: ExecutionSpec) {
   return createHash('sha256').update(canonicalIntent({ ...spec, outcomes: spec.scope === 'SITE' || spec.scope === 'CATEGORY' ? [] : canonicalExecutionOutcomes(spec.outcomes),
     targetUrl: spec.category ? undefined : spec.targetUrl,
     category: spec.category ? { area: spec.category.area } : undefined,
-    browserCollection: undefined, engagementCollection: undefined, scanAccess: undefined, reviewDepth: undefined, monitoringPages: undefined, monitoringEntryPages: undefined, monitoringBehaviors: undefined, verificationScopes: undefined, verificationSources: undefined, consoleObservationMs: undefined, consoleObservationScopes: undefined })).digest('hex')
+    browserCollection: undefined, engagementCollection: undefined, fieldCollection: undefined, scanAccess: undefined, reviewDepth: undefined, monitoringPages: undefined, monitoringEntryPages: undefined, monitoringBehaviors: undefined, verificationScopes: undefined, verificationSources: undefined, consoleObservationMs: undefined, consoleObservationScopes: undefined })).digest('hex')
 }

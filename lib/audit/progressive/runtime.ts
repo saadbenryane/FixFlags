@@ -93,6 +93,7 @@ export function startProgressiveWorkers() {
       finally { activeTasks-- }
     }, {
       concurrency: config.concurrency, lockDuration: 90_000, maxStalledCount: 0,
+      ...('limiter' in config ? { limiter: config.limiter } : {}),
     })
     worker.on('error', error => logger.error('Execution task worker error', { resource, message: error.message }))
     worker.on('failed', (job, error) => {

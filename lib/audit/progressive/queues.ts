@@ -6,6 +6,8 @@ export const TASK_QUEUES = {
   http: { name: 'audit-task-http', concurrency: publicHttpCapacity.capacity },
   browser: { name: 'audit-task-browser', concurrency: browserCapacity.capacity },
   pagespeed: { name: 'audit-task-pagespeed', concurrency: configuredLimit('AUDIT_PAGESPEED_CONCURRENCY', 2) },
+  // Every task makes at most two requests against the project's 150/minute quota.
+  crux: { name: 'audit-task-crux', concurrency: 2, limiter: { max: 1, duration: 1000 } },
   google: { name: 'audit-task-google', concurrency: configuredLimit('AUDIT_GOOGLE_CONCURRENCY', 2) },
   // Retain this queue for AI and deliveries published before resource isolation.
   provider: { name: 'audit-task-provider', concurrency: configuredLimit('AUDIT_PROVIDER_CONCURRENCY', 2) },
@@ -24,7 +26,7 @@ export function priorityForTask(kind: TaskKind, input: TaskInput, attempts = 0, 
   // A resumed HTTP cohort must eventually compete with new primary requests.
   // This promotes queue order without increasing delivery or worker capacity.
   if (continuation && ageMs >= 2 * DELIVERY_RECHECK_MS && ['http', 'discovery', 'search', 'check'].includes(kind)) return 1
-  if (['pagespeed', 'google', 'judge'].includes(kind)) return input.primary ? 1 : 3
+  if (['pagespeed', 'crux', 'google', 'judge'].includes(kind)) return input.primary ? 1 : 3
   if (queueForTask(kind, input) === 'browser') {
     if (ageMs >= 2 * DELIVERY_RECHECK_MS) return 1
     return input.primary ? continuation ? 2 : 1 : continuation ? 4 : 3
@@ -36,6 +38,7 @@ const routing: Array<{ kinds: TaskKind[]; modules?: string[]; queue: TaskQueue }
   { kinds: ['bindings'], modules: ['HTTP_AVAILABILITY'], queue: 'availability' },
   { kinds: ['browser', 'motion', 'overlays', 'keyboard', 'captures', 'flow', 'slow-replay', 'journeys', 'bindings', 'fixture-setup', 'automatic-accounts'], queue: 'browser' },
   { kinds: ['pagespeed'], queue: 'pagespeed' }, { kinds: ['google'], queue: 'google' },
+  { kinds: ['crux'], queue: 'crux' },
   { kinds: ['judge', 'prescription'], queue: 'provider' },
   { kinds: ['search'], modules: ['search-canonical', 'search-crawl'], queue: 'http' },
   // Destination requests use HTTP capacity, keeping local evaluation independent.

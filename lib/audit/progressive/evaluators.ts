@@ -36,6 +36,7 @@ import { capturedPageLinks, checkPublicLinks, missingPublicLinkEvidence, origina
 import { runInteractionChecks, type InteractionEvidence } from '../checks/interaction'
 import { loadingDelayObservation, MOBILE_LOADING_DELAY_MS, mobileLoadingDelayFlag } from '../checks/loading-evidence'
 import { applyMotionObservation, motionObservationSchema } from '../checks/motion-evidence'
+import { cruxArtifactSchema, fieldInpLimitation, fieldInpMatches } from '../crux-api'
 import { assessPageResponse } from '../checks/page-response'
 import { isBotInterstitialDocument, isPublicSignInRedirect, PUBLIC_SIGN_IN_REDIRECT } from '../browser/page-capture'
 import { renderedDocumentForSearch, renderedResponseHeadersForSearch } from '../browser/document-evidence'
@@ -94,12 +95,17 @@ export const evaluatorHandlers: TaskHandler[] = [
       const selected = Object.entries(checkVersions)
       if (!selected.length) throw new TaskFailure('CHECK_NOT_ADMITTED', false)
       const publicPreview = checkModule === 'og-image' && usesPublicPreview(checkVersions)
+      const inpOnly = checkModule === 'performance' && context.input.device === 'mobile'
+      const directField = inpOnly && spec?.fieldCollection === 'crux-v1'
       const sourceKind = checkModule === 'keyboard' ? 'keyboard' : definition.input === 'http' || publicPreview || checkModule === 'security-headers' ? 'http'
-        : checkModule === 'performance' || checkModule === 'mobile' ? 'pagespeed' : 'browser'
+        : directField ? 'crux' : checkModule === 'performance' || checkModule === 'mobile' ? 'pagespeed' : 'browser'
       const { source: browserSource, desktopDiverted, mobileDiverted } = readBrowserPageCheckEvidence(context.dependencies.values())
       const browser = browserSource?.data ?? null, response = httpEvidence(context), speed = speedEvidence(context)
       const speedDevice = checkModule === 'mobile' || context.input.device === 'mobile' ? 'mobile' : 'desktop'
       const sourceTask = dependency(context, sourceKind)
+      const visitorResult = directField && sourceTask?.workResult ? cruxArtifactSchema.parse(readArtifact(sourceTask.workResult, 'crux').data) : null
+      const visitorMeasurement = visitorResult?.measurement
+      const visitorMatches = !visitorMeasurement || fieldInpMatches(context.input.pageUrl, visitorMeasurement)
       const labRedirected = sourceKind === 'pagespeed' && !speed?.[speedDevice] && sourceTask?.workErrorCode === PAGESPEED_PUBLIC_SIGN_IN_REDIRECT
       const nativeHttp = nativeHttpCollection(context.replayHttpEvidence)
       const metadata = definition.input === 'http' ? response?.metadata : browser?.metadata
@@ -208,21 +214,18 @@ export const evaluatorHandlers: TaskHandler[] = [
         }
         limitation = 'This targeted execution evaluates the recorded mobile loading window. Other mobile layout responsibilities remain separate.'
       } else if (checkModule === 'performance' || checkModule === 'mobile') {
-        const inpOnly = checkModule === 'performance' && context.input.device === 'mobile'
         const device = checkModule === 'mobile' || inpOnly ? 'mobile' : 'desktop'
         const recorded = speed?.[device]
         const measurement = recorded?.strategy === device ? recorded : null
         // Lab assertions belong to the admitted check IDs. The field result
         // has no repair assertion and stays with its independent evaluator.
-        assertions = inpOnly ? [measurement ? recordInpObservation(measurement)
-          : { key: 'inp', name: 'Mobile field responsiveness', expected: 'CrUX p75 INP is at most 200ms',
-              observed: 'No CrUX INP measurement is available. Current responsiveness remains unknown.',
-              passed: false, complete: false, disposition: 'observed' }]
+        assertions = inpOnly ? [recordInpObservation(directField ? null : measurement, visitorMatches ? visitorMeasurement : undefined,
+          directField ? fieldInpLimitation(visitorMatches ? visitorResult?.status : 'invalid_response') : undefined)]
           : recordCheckObservations(checkModule, { url: pageUrl, metadata: null,
             desktop: device === 'desktop' ? measurement : null, mobile: device === 'mobile' ? measurement : null })
         const currentLab = !inpOnly && measurement !== null && hasCurrentPageSpeedLabMeasurement(measurement, pageUrl)
         flags = []
-        if (measurement && inpOnly && assertions[0].complete) flags = runInpChecks(measurement)
+        if (inpOnly && assertions[0].complete) flags = runInpChecks(directField ? null : measurement, visitorMeasurement)
         if (measurement && currentLab) {
           flags = device === 'mobile' ? runMobileChecks(measurement, pageUrl) : runPerformanceChecks(measurement, null, pageUrl)
         }
@@ -303,7 +306,7 @@ export const evaluatorHandlers: TaskHandler[] = [
         kind: 'site-module-check', version: 1, module: checkModule, passed: summary.passed, applicable, pageUrl, assertions,
         ...(complete !== undefined ? { complete, limitation } : {}),
         ...(evidenceCollectedAt ? { execution: { auditId: context.audit.id, taskId: context.task.id, checkVersion: definition.version, checkVersions: Object.fromEntries(selected),
-          source: labRedirected || collectedDestinations || definition.input === 'http' ? 'http' : checkModule === 'console' ? 'browser-console' : checkModule === 'keyboard' ? 'keyboard' : ['measurement', 'network'].includes(checkModule) ? 'browser-network' : ['security', 'security-headers', 'auth-checkout', 'og-image'].includes(checkModule) ? 'http' : checkModule === 'performance' ? `pagespeed-${speedDevice}`
+          source: labRedirected || collectedDestinations || definition.input === 'http' ? 'http' : checkModule === 'console' ? 'browser-console' : checkModule === 'keyboard' ? 'keyboard' : ['measurement', 'network'].includes(checkModule) ? 'browser-network' : ['security', 'security-headers', 'auth-checkout', 'og-image'].includes(checkModule) ? 'http' : directField ? 'crux' : checkModule === 'performance' ? `pagespeed-${speedDevice}`
             : checkModule === 'mobile' ? 'pagespeed-mobile' : checkModule === 'accessibility' ? 'browser-accessibility' : 'rendered-dom',
           collectedAt: evidenceCollectedAt } } : {}),
       } }))

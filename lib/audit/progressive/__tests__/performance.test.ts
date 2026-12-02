@@ -252,6 +252,28 @@ describe('progressive Performance evidence', () => {
       assertions: [{ key: 'inp', complete: false, passed: false, observed: expect.stringContaining('unknown') }] })
   })
 
+  it('uses the admitted visitor provider, retains its collection dates and rejects incompatible receipts', async () => {
+    const task = context(measurement({ inp: 50, crux: { lcp: null, cls: null, fcp: null, ttfb: null, inp: 50,
+      formFactor: null, effectiveConnectionType: null, scope: 'page', url: pageUrl } }), 'performance', 'mobile')
+    task.audit.executionSpec = { ...(task.audit.executionSpec as object), fieldCollection: 'crux-v1' }
+    const response = { scope: 'page', url: pageUrl, value: 650, firstDate: '2026-10-06', lastDate: '2026-11-02' }
+    for (const mode of ['recorded', 'foreign', 'no data', 'older collector'] as const) {
+      task.dependencies.delete('crux')
+      if (mode !== 'older collector') task.dependencies.set('crux', { workKind: 'crux', workState: 'COMPLETED', workResult: serializeArtifact('crux',
+        mode === 'no data' ? { status: 'no_data', requests: 2 } : { status: 'measured', requests: 1,
+          measurement: { ...response, url: mode === 'foreign' ? 'https://other.example.com/pricing' : pageUrl } }) } as TaskContext['task'])
+      const result = checkArtifactSchema.parse(readArtifact(await evaluate(task), 'check').data)
+      expect(result.receipt).toMatchObject({ passed: false, complete: mode === 'recorded' })
+      expect(result.flags.map(flag => flag.checkId)).toEqual(mode === 'recorded' ? ['inp-critical'] : [])
+      expect(result.receipt.execution?.source).toBe(mode === 'older collector' ? undefined : 'crux')
+      if (mode === 'recorded') {
+        expect(result.receipt.assertions[0].observed).toContain('2026-10-06 to 2026-11-02')
+        expect(assertionForTarget(result.receipt, 'inp-critical')).toBeUndefined()
+      }
+      if (mode === 'no data') expect(result.receipt.limitation).toContain('Google returned no mobile visitor responsiveness data')
+    }
+  })
+
   it('does not turn healthy field data into proof of an immediate repair', async () => {
     const data = measurement({ inp: 100, crux: { lcp: null, cls: null, fcp: null, ttfb: null,
       inp: 100, formFactor: null, effectiveConnectionType: null, scope: 'origin', url: 'https://example.com/', reportingWindowDays: 28 } })

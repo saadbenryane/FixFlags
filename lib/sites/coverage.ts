@@ -197,7 +197,7 @@ function performanceEvidence(modules: RecordedModule[], scope?: RecordedPageEvid
   const desktop = device('desktop'), mobile = device('mobile')
   const fieldChecks = required.field
   const field = fieldChecks?.length ? pageCheckEvidence(modules, 'performance', receipt => {
-    if (receipt.execution?.source !== 'pagespeed-mobile') return undefined
+    if (receipt.execution?.source !== (required.fieldSource ?? 'pagespeed-mobile')) return undefined
     const observed = fieldChecks.every(([id, version]) => recordedCheckVersion(receipt, id) === version)
       ? receipt.assertions.find(item => item.key === 'inp' && item.complete === true && item.disposition === 'observed') : undefined
     const complete = receipt.applicable && !receipt.failed && Boolean(observed)
@@ -305,7 +305,7 @@ function observationTimes(modules: RecordedModule[], search: ReturnType<typeof s
 function failedModuleArea(module: string): SiteCardArea | undefined {
   if (isSearchProviderModule(module)) return undefined
   if (module.startsWith('search-')) return 'search'
-  if (module === 'pagespeed' || module === 'slow-replay') return 'performance'
+  if (module === 'pagespeed' || module === 'crux' || module === 'slow-replay') return 'performance'
   if (module === 'journeys') return 'conversion'
   return CHECK_MODULES[module]?.area
 }

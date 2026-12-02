@@ -50,6 +50,12 @@ The query also groups admitted AI requests by phase, model and observed outcome.
 
 On December 2, the compiled worker resumed the same browser task after its original lease expired. Another Site finished while that lease was still active. The compiled uptime runtime confirmed an outage with two HTTP 503 observations in the same slot and independently recorded an HTTP 200 recovery in the next ten-minute slot. Both rehearsals used disposable services and the real schedule. [Browser interruption receipt](../test-results/runtime/production-744336a3/native-interruption-observations.json) · [Uptime receipt](../test-results/runtime/production-744336a3/natural-uptime-observations.json)
 
+## Direct visitor responsiveness
+
+The visitor source uses a separate queue with one task start per second across workers sharing Redis. A task requests mobile INP for an admitted public page and can request its origin once when Google confirms there is no page measurement. The result retains the data scope, collection dates and settled request count. The worker skips protected scans, strips query strings and fragments, and sends the Google API key only in the request header. [Chrome UX Report API](https://developer.chrome.com/docs/crux/api) · [Google API key guidance](https://docs.cloud.google.com/docs/authentication/api-keys-best-practices)
+
+Deploy both services before setting `CRUX_FIELD_ENABLED=true`. Give the worker a restricted `CRUX_API_KEY` through the existing secret store. First verify an authorized measurement on a public URL with CrUX data and a public URL where data is absent. Check the saved mobile observation and provider usage through a normal analysis. Newly admitted checks with the direct source use its result even when the provider cannot complete the request. Previously admitted checks keep their recorded source.
+
 ## PostgreSQL storage pressure
 
 Compare Railway volume usage and its growth trend with the database's relation sizes before choosing a cleanup. When PostgreSQL accepts connections, run `psql -X -f ops/postgres-storage-audit.sql` inside an approved environment using its existing connection configuration. The read-only report shows table, index and TOAST bytes, estimated live and dead rows, vacuum timestamps, and retained WAL due to replication slots. Run again with `-v deep=true` on a restored copy to count event and task payloads, including exact same-generation duplicates. It emits no evidence payloads or customer records.

@@ -190,6 +190,23 @@ JOIN audit_execution_tasks t ON t.id = e."executionId" AND t."auditId" = a.id AN
 GROUP BY 1, 2, 3, 4
 ORDER BY 5 DESC, 1, 2, 3, 4;
 
+-- Count settled visitor-data requests separately from PageSpeed. Unsettled
+-- work cannot attest its actual provider usage.
+WITH watch_audits AS (
+  SELECT DISTINCT a.id
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+)
+SELECT t."workResult"#>>'{data,status}' AS visitor_data_state,
+       t."workResult"#>>'{data,measurement,scope}' AS measurement_scope,
+       count(*) AS recorded_tasks, sum((t."workResult"#>>'{data,requests}')::numeric) AS settled_requests
+FROM watch_audits a JOIN audit_execution_tasks t ON t."auditId" = a.id
+WHERE t."workKind" = 'crux' AND t."workState" = 'COMPLETED'
+  AND t."workResult"->>'kind' = 'crux' AND t."workResult"->'version' = '1'::jsonb
+  AND t."workResult"#>'{data,requests}' IN ('0'::jsonb, '1'::jsonb, '2'::jsonb)
+GROUP BY 1, 2 ORDER BY 1, 2;
+
 -- Count each admitted AI request once by joining its durable settlement. A
 -- failed request and a reply with unavailable usage both leave spend unknown.
 WITH watch_audits AS (

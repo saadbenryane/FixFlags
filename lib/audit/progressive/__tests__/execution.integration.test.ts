@@ -6862,6 +6862,48 @@ run('migrated progressive execution', () => {
     }
   }, 180_000)
 
+  it('runs independent visitor checks through the worker and records the outcome without a speed request', async () => withNativeScenario(async ({ projectId, userId }) => {
+    await getAuditTaskQueue('crux').resume()
+    const pageUrl = origin + '/performance-fixture?view=detail#details'
+    const forwarded = globalThis.fetch
+    const providerRequests: unknown[] = []
+    let mode: 'measured' | 'quota' | 'protected' = 'measured'
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+      if (String(input) !== 'https://chromeuxreport.googleapis.com/v1/records:queryRecord') return forwarded(input, options)
+      providerRequests.push(JSON.parse(String(options?.body)))
+      expect(new Headers(options?.headers).get('x-goog-api-key')).toBe('local-crux-fixture')
+      if (mode === 'quota') return new Response(null, { status: 429 })
+      return Response.json({ record: { key: { formFactor: 'PHONE', url: origin + '/performance-fixture' },
+        metrics: { interaction_to_next_paint: { percentiles: { p75: 650 } } },
+        collectionPeriod: { firstDate: { year: 2026, month: 10, day: 6 }, lastDate: { year: 2026, month: 11, day: 2 } } } })
+    })
+    vi.stubEnv('CRUX_API_KEY', 'local-crux-fixture')
+    try {
+      for (const scenario of ['measured', 'quota', 'protected'] as const) {
+        mode = scenario
+        const spec = { version: 1 as const, engine: 'progressive-v1' as const, scope: 'DIAGNOSTIC' as const,
+          fieldCollection: 'crux-v1' as const, targetUrl: pageUrl, environment: 'production', outcomes: [], checks: { 'inp-critical': 1 },
+          verificationTarget: { kind: 'DIAGNOSTIC' as const, pageUrl, checkId: 'inp-critical', parentAuditId: 'source', attemptId: 'attempt' },
+          ...(scenario === 'protected' ? { scanAccess: { kind: 'explicit' as const, origin } } : {}) }
+        const graph = initialTaskPlan(spec)
+        expect(graph.map(task => task.kind).sort()).toEqual(['check', 'crux', 'finalize'])
+        const audit = await prisma.audit.create({ data: { projectId, userId, url: pageUrl, status: 'CHECKING', executionSpec: spec } })
+        await persistTaskPlan(audit.id, graph)
+        await dispatchReadyTasks(await reconcileTasks(audit.id))
+        await vi.waitFor(async () => expect(await prisma.audit.findUnique({ where: { id: audit.id } }))
+          .toMatchObject({ status: 'COMPLETED' }), { timeout: 20_000, interval: 100 })
+        const collected = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId: audit.id, workKind: 'crux' } })
+        expect(readArtifact(collected.workResult, 'crux').data).toMatchObject({ requests: scenario === 'protected' ? 0 : 1,
+          status: scenario === 'protected' ? 'not_eligible' : scenario })
+        const receipt = await prisma.auditVerificationReceipt.findFirstOrThrow({ where: { auditId: audit.id, targetKey: 'module:performance' } })
+        expect(receipt.detail).toMatchObject({ execution: { source: 'crux', auditId: audit.id }, assertions: [expect.objectContaining({
+          key: 'inp', complete: scenario === 'measured', passed: false, disposition: 'observed',
+        })] })
+      }
+      expect(providerRequests).toEqual([0, 1].map(() => ({ url: origin + '/performance-fixture', formFactor: 'PHONE', metrics: ['interaction_to_next_paint'] })))
+    } finally { provider.mockRestore(); vi.unstubAllEnvs() }
+  }), 60_000)
+
   it.each([false, true])('keeps foreign field metrics out of worker findings without using rolling INP as immediate repair proof (malformed unrelated audit: %s)', async malformed => {
     await resumeExternalQueues()
     const transport = fixtureTransport(), pageUrl = origin + '/performance-fixture'

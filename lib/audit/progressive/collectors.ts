@@ -7,6 +7,7 @@ import { mergeRuntimeHeadMetadata, trimMetadataForStorage } from '../metadata'
 import { collectDocument, collectSiteResources, missingDocument } from '../search/collect'
 import { resolveAuditScanAccess } from '../scan-access-store'
 import { fetchPageSpeedData, toStoredPageSpeedResult, PAGESPEED_TASK_TIMEOUT_MS } from '../pagespeed'
+import { collectFieldInp, cruxArtifactSchema } from '../crux-api'
 import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT } from '../viewports'
 import { httpArtifactSchema, browserArtifactSchema, captureArtifactSchema, speedArtifactSchema, resourceArtifactSchema, screenshotSnapshotSchema } from './snapshots'
 import type { MetadataFailure } from './snapshots'
@@ -289,6 +290,16 @@ export const collectionHandlers: TaskHandler[] = [
       const snapshot = { ...captured }; delete snapshot.flowResult
       return serializeArtifact('captures', captureArtifactSchema.parse({ pageId: page.id,
         snapshot: { ...snapshot, desktopBase64: null, mobileBase64: null, desktopHtml: null } }))
+    },
+  },
+  { kind: 'crux', replay: 'read_only', timeoutMs: 15_000,
+    validateResult: artifact => { cruxArtifactSchema.parse(artifact.data) },
+    async evaluate(context) {
+      const spec = readExecutionSpec(context.audit.executionSpec)
+      if (spec?.fieldCollection !== 'crux-v1') throw new TaskFailure('CRUX_NOT_ADMITTED', false)
+      const result = spec.scanAccess && spec.scanAccess.kind !== 'public' ? { status: 'not_eligible', requests: 0 }
+        : await collectFieldInp(context.input.pageUrl, { apiKey: process.env.CRUX_API_KEY, signal: context.signal })
+      return serializeArtifact('crux', cruxArtifactSchema.parse(result))
     },
   },
   { kind: 'pagespeed', replay: 'read_only', timeoutMs: PAGESPEED_TASK_TIMEOUT_MS,
