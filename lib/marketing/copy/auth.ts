@@ -125,6 +125,7 @@ export const AUTH = {
   signUp: {
     title: 'Create your free account',
     subtitle: 'Check one website and get help fixing it. All supported features, free during open beta with no monthly check quota.',
+    preparing: 'Preparing account setup',
     fromPricing: 'Start free on one website during open beta.',
     oauthNote: 'Social sign-in is used only to identify your account.',
     cta: 'Create account',

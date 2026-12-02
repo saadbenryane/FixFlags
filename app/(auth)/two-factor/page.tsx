@@ -11,7 +11,7 @@ import { FormContainer } from '@/components/ui/form-field'
 import { authClient } from '@/lib/auth-client'
 import { AUTH } from '@/lib/marketing/copy-barrel'
 import { AuthCard } from '@/components/auth/AuthCard'
-import { AuthCardSkeleton } from '@/components/auth/AuthCardSkeleton'
+import { AuthCardSkeleton, AuthControlsLoading } from '@/components/auth/AuthCardSkeleton'
 import { useAuthRedirect } from '@/hooks/useAuthRedirect'
 import { trackEvent } from '@/lib/analytics/events'
 import { passkeySessionReceipt, tokenSessionReceipt } from '@/lib/auth/client-session-receipt'
@@ -93,9 +93,6 @@ function TwoFactorForm({ postLoginHref, signInHref }: Pick<ReturnType<typeof use
     })
   }
 
-  // A visible server-rendered button must not accept a click before its
-  // authentication handler is attached.
-  if (!hydrated) return <AuthCardSkeleton />
   return (
     <AuthCard
       title={AUTH.twoFactor.title}
@@ -108,7 +105,7 @@ function TwoFactorForm({ postLoginHref, signInHref }: Pick<ReturnType<typeof use
         </p>
       }
     >
-      <div className="space-y-5">
+      {hydrated ? <div className="space-y-5">
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <Button
           type="button"
@@ -161,14 +158,14 @@ function TwoFactorForm({ postLoginHref, signInHref }: Pick<ReturnType<typeof use
             {AUTH.twoFactor.backupCta}
           </Button>
         </FormContainer>
-      </div>
+      </div> : <AuthControlsLoading />}
     </AuthCard>
   )
 }
 
 export default function TwoFactorPage() {
   return (
-    <Suspense fallback={<AuthCardSkeleton />}>
+    <Suspense fallback={<AuthCardSkeleton title={AUTH.twoFactor.title} subtitle={AUTH.twoFactor.subtitle} />}>
       <TwoFactorRoute />
     </Suspense>
   )

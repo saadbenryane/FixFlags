@@ -16,7 +16,7 @@ import { OAuthButtons } from '@/components/auth/OAuthButtons'
 import { SiteAuthContext } from '@/components/auth/SiteAuthContext'
 import { AuthValueProps } from '@/components/auth/AuthValueProps'
 import { AuthCard } from '@/components/auth/AuthCard'
-import { AuthCardSkeleton } from '@/components/auth/AuthCardSkeleton'
+import { AuthControlsLoading } from '@/components/auth/AuthCardSkeleton'
 import {
   buildPostLoginQuery,
   useAuthRedirect,
@@ -300,9 +300,6 @@ export function AuthFlow({
     }
   }
 
-  // Authentication controls become available only after their handlers attach.
-  if (!hydrated) return <AuthCardSkeleton />
-
   if (verificationEmail) {
     const content = <div ref={verificationRef} tabIndex={-1} role="status" aria-live="polite" aria-label={AUTH.emailVerification.title}
       className="space-y-4 outline-none">
@@ -412,7 +409,8 @@ export function AuthFlow({
     </FormContainer>
   )
 
-  const content = (
+  // Keep the heading in place while the authentication handlers attach.
+  const content = hydrated ? (
     <>
       {!isDialog && siteAuthDestination(resolvedNext) ? (
         <SiteAuthContext next={resolvedNext} />
@@ -528,7 +526,7 @@ export function AuthFlow({
         </InteractiveButton>
       </p>
     </>
-  )
+  ) : <AuthControlsLoading label={mode === 'signup' ? AUTH.signUp.preparing : undefined} />
 
   if (isDialog) {
     return (

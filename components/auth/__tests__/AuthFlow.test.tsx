@@ -189,13 +189,37 @@ describe('AuthFlow report dialog (waitlist-style, email form visible)', () => {
     expect(screen.getByRole('button', { name: mode === 'signup' ? 'Create account' : 'Sign in', exact: true })).toBeInTheDocument()
   })
 
-  it('does not expose active authentication controls before hydration', () => {
-    for (const mode of ['signin', 'signup'] as const) {
-      const html = renderToString(<AuthFlow mode={mode} />)
-      expect(html).toContain('Preparing secure sign in')
-      expect(html).not.toContain('<input')
-      expect(html).not.toContain('<button')
-    }
+  it.each([
+    ['signin', AUTH.signIn, AUTH.preparingSecureSignIn],
+    ['signup', AUTH.signUp, AUTH.signUp.preparing],
+  ] as const)('renders the %s heading and explanation before exposing any authentication controls', (mode, copy, loadingLabel) => {
+    const html = renderToString(<AuthFlow mode={mode} />)
+    const initial = new DOMParser().parseFromString(html, 'text/html')
+    expect(initial.querySelector('h1')?.textContent).toBe(copy.title)
+    expect(initial.body.textContent).toContain(copy.subtitle)
+    expect(initial.querySelector('[role="status"]')?.textContent).toBe(loadingLabel)
+    expect(initial.querySelector('form, input, button')).toBeNull()
+  })
+
+  it('keeps the same signup heading when the form becomes interactive', () => {
+    const signup = <AuthFlow mode="signup" />
+    const container = document.body.appendChild(document.createElement('div'))
+    container.innerHTML = renderToString(signup)
+    const initialHeading = container.querySelector('h1')
+    const onRecoverableError = vi.fn()
+    const view = render(signup, { container, hydrate: true, onRecoverableError })
+    expect(view.getByRole('heading', { name: AUTH.signUp.title })).toBe(initialHeading)
+    expect(view.getByLabelText(AUTH.signUp.emailLabel)).toBeEnabled()
+    expect(onRecoverableError).not.toHaveBeenCalled()
+  })
+
+  it('keeps inline signup context visible while its authentication controls load', () => {
+    const html = renderToString(<AuthFlow mode="signup" presentation="report-gate" reportHostname="example.com" />)
+    const initial = new DOMParser().parseFromString(html, 'text/html')
+    expect(initial.querySelector('h1')).toBeNull()
+    expect(initial.querySelector('h2')?.textContent).toBe(AUTH.reportGate.title)
+    expect(initial.body.textContent).toContain(AUTH.reportGate.subtitle('example.com'))
+    expect(initial.querySelector('form, input, button')).toBeNull()
   })
 
   it('does not request a second welcome email after signup sends its verification email', async () => {

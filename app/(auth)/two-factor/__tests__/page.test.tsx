@@ -19,9 +19,11 @@ beforeEach(() => {
 describe('second-factor interaction readiness', () => {
   it('renders a loading status before handlers can accept authentication input', () => {
     const html = renderToString(<TwoFactorPage />)
-    expect(html).toContain('Preparing secure sign in')
-    expect(html).not.toContain('Continue with passkey')
-    expect(html).not.toContain('id="backup-code"')
+    const initial = new DOMParser().parseFromString(html, 'text/html')
+    expect(initial.querySelector('h1')?.textContent).toBe(AUTH.twoFactor.title)
+    expect(initial.body.textContent).toContain(AUTH.twoFactor.subtitle)
+    expect(initial.querySelector('[role="status"]')?.textContent).toBe(AUTH.preparingSecureSignIn)
+    expect(initial.querySelector('form, input, button')).toBeNull()
   })
   it('handles the first available passkey click once and navigates only after success', async () => {
     render(<TwoFactorPage />)
