@@ -56,12 +56,12 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
       </div> : null}
       <section className="space-y-4" aria-label={SITE_BOARD_COPY.flagEvidence}>
           {data?.capture ? <BoardDetails image={{ src: data.capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={data.capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : <p className="text-xs text-muted-foreground">{C.captureMissing}</p>}
-          <section className="space-y-3" aria-label={SITE_BOARD_COPY.flagEvidence}>
+          <div className="space-y-3">
             <FlagEvidenceDetails observed={flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
               factsClassName="grid gap-3 text-sm sm:grid-cols-2 [&>div]:rounded-control [&>div]:bg-muted/30 [&>div]:p-4"
               observedLabel={resolved ? C.previousObservation : undefined}
               supportingObservations={flag.supportingObservations.map(item => ({ ...item, references: item.references.map(reference => ({ ...reference, selector: reference.selector })) }))} supportingEvidenceUnreadable={flag.supportingEvidenceUnreadable} />
-          </section>
+          </div>
           {flag.performanceEvidenceSource ? <p className="text-xs leading-relaxed text-muted-foreground">{SITE_ACTION_COPY.flagEvidence[flag.performanceEvidenceSource]}</p> : null}
           {flag.viewport ? <p className="text-muted-foreground">{flag.viewport}</p> : null}
       </section>
