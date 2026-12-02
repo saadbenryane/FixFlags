@@ -1,9 +1,11 @@
 import { REQUEST_ERROR_COPY } from '@/lib/marketing/copy/errors'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 
 export interface ParsedApiError {
   message: string
   code?: string
   action?: string
+  anonymousLimit?: AnonymousCheckLimit
   estimatedWaitSeconds?: number
 }
 
@@ -14,6 +16,7 @@ export async function parseApiErrorResponse(res: Response, parsedBody?: unknown)
       code: string
       message: string
       action?: string
+      anonymousLimit?: unknown
       requestId: string
       estimatedWaitSeconds?: number
     }
@@ -22,6 +25,7 @@ export async function parseApiErrorResponse(res: Response, parsedBody?: unknown)
         message: data.message,
         code: typeof data.code === 'string' ? data.code : undefined,
         action: typeof data.action === 'string' ? data.action : undefined,
+        ...(data.anonymousLimit === 'visitor' || data.anonymousLimit === 'network' ? { anonymousLimit: data.anonymousLimit } : {}),
         estimatedWaitSeconds:
           typeof data.estimatedWaitSeconds === 'number' ? data.estimatedWaitSeconds : undefined,
       }

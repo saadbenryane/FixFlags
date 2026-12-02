@@ -26,7 +26,7 @@ import { SITE_RESULTS_GATE as RESULTS } from '@/lib/marketing/copy/site-results-
 import { AUDIT_ERRORS, WATCH_ALERT_DELIVERY } from '@/lib/marketing/copy/errors'
 import { OUTCOME_DETAIL_COPY, SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
 import { outcomeStatusLabel } from '@/lib/sites/outcome-state'
-import { AUTH } from '@/lib/marketing/copy/auth'
+import { ANONYMOUS_CHECK_LIMIT_COPY, AUTH, SCAN_LIMIT_GATE } from '@/lib/marketing/copy/auth'
 import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
 import { ensureReleasePasswordAccount } from '@/lib/release/fixture-authentication'
 import { repairBriefSchema } from '@/lib/sites/repair-brief-contract'
@@ -1348,6 +1348,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         select: { id: true, workResult: true } })
       expect(collected.workResult).toMatchObject({ kind: 'browser', data: { metadata: { title: 'Example Domain' } } })
       const audit = await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { reportCompleteness: true } })
+      const cost = await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId } })
+      expect(cost.pagespeedUsageComplete).toEqual(expect.any(Boolean))
       if (signupProof) expect(audit.reportCompleteness).toBe('PARTIAL')
       expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', state: 'ready', limitedCoverage: false,
         observations: expect.arrayContaining([
@@ -1359,6 +1361,31 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       await browserExpect(page.getByText(RESULTS.pageResponse.success(200))).toBeVisible()
       await browserExpect(page.getByRole('heading', { name: RESULTS.ready.title('example.com') })).toBeVisible()
       await browserExpect(page.getByText(/we couldn’t confirm the|coverage was limited/i)).toHaveCount(0)
+      async function expectAnonymousLimit(guest: Page, scope: 'visitor' | 'network') {
+        await guest.goto(webOrigin + '/')
+        const input = guest.getByRole('textbox', { name: 'Website URL' }).first()
+        const check = guest.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first()
+        const secondUrl = 'https://example.com/pricing'
+        await input.fill(secondUrl)
+        const requested = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/checks' && response.request().method() === 'POST')
+        await check.click()
+        const refused = await requested
+        expect(refused.status()).toBe(402)
+        expect(await refused.json()).toMatchObject({ code: 'AUTH_REQUIRED', action: 'signup', anonymousLimit: scope })
+        const dialog = guest.getByRole('dialog', { name: SCAN_LIMIT_GATE.signup.title })
+        await browserExpect(dialog.getByText(ANONYMOUS_CHECK_LIMIT_COPY[scope], { exact: true }).last()).toBeVisible()
+        await guest.keyboard.press('Escape')
+        await browserExpect(dialog).toBeHidden()
+        await browserExpect(input).toHaveValue(secondUrl)
+        await browserExpect(check).toBeFocused()
+        expect(await prisma.audit.count({ where: { url: secondUrl } })).toBe(0)
+      }
+      const sameVisitorPage = await context.newPage()
+      await expectAnonymousLimit(sameVisitorPage, 'visitor')
+      await sameVisitorPage.close()
+      const otherContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+      try { await expectAnonymousLimit(await otherContext.newPage(), 'network') }
+      finally { await otherContext.close() }
       const sourceFlags = await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
       const sourcePages = await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
       await page.locator('[aria-labelledby="results-gate-title"]').getByRole('link', {
@@ -1410,6 +1437,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
         sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
+        confirmedVisitorAndNetworkLimits: true, costRequestCoverageRecorded: true,
         previewCoverage: 'four required checks confirmed', siteReportCoverage: audit.reportCompleteness,
         monitoringActiveAfterClaim: false, openedMonitoringSettingsWithoutScheduling: true,
         providerTransport: signupProof ? 'Isolated loopback mail service' : 'External providers refused',

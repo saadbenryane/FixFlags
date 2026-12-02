@@ -6,7 +6,7 @@ import {
 } from '@/lib/audit/create-audit'
 import { PIPELINE_PROGRESS } from '@/lib/audit/progress'
 import { RateLimitError, RateLimitUnavailableError } from '@/lib/security/rate-limit'
-import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
+import { ANONYMOUS_CHECK_LIMIT_COPY } from '@/lib/marketing/copy/auth'
 import {
   decryptScanAccess,
   encryptScanAccess,
@@ -331,6 +331,7 @@ describe('createAndEnqueueAudit', () => {
       name: 'AuditLimitError',
       code: 'AUTH_REQUIRED',
       action: 'signup',
+      anonymousLimit: 'visitor',
     })
     expect(prismaMock.audit.create).not.toHaveBeenCalled()
     expect(queueAdd).not.toHaveBeenCalled()
@@ -469,7 +470,7 @@ describe('createAndEnqueueAudit', () => {
 
     await expect(createAndEnqueueAudit({ admission: { kind: 'new-check' }, url: AUDIT_URL, clientId: 'ip-1' }))
       .rejects.toMatchObject({ name: 'AuditLimitError', code: 'AUTH_REQUIRED', action: 'signup',
-        message: PLAN_LIMIT_NOTICE.copy['anon-scan-limit'].body })
+        message: ANONYMOUS_CHECK_LIMIT_COPY.network, anonymousLimit: 'network' })
     expect(prismaMock.audit.create).not.toHaveBeenCalled()
     expect(queueAdd).not.toHaveBeenCalled()
     expect(trackAnonymousAuditId).not.toHaveBeenCalled()

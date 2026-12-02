@@ -106,11 +106,11 @@ describe('POST /api/checks - billing gating enforcement', () => {
     expect(checkAndPlan).toHaveBeenCalledWith(expect.objectContaining({ url }))
   })
 
-  it('returns 402 AUTH_REQUIRED when createAndEnqueueAudit rejects anon teaser', async () => {
+  it.each(['visitor', 'network'] as const)('returns the %s scope without changing the anonymous signup code', async anonymousLimit => {
     checkAndPlan.mockRejectedValue(
       new AuditLimitError('AUTH_REQUIRED', {
         action: 'signup',
-        message: 'You’ve used your free scan. Create a free account for fix prompts and more checks.',
+        anonymousLimit,
       })
     )
 
@@ -120,6 +120,7 @@ describe('POST /api/checks - billing gating enforcement', () => {
     const body = await res.json()
     expect(body.code).toBe('AUTH_REQUIRED')
     expect(body.action).toBe('signup')
+    expect(body.anonymousLimit).toBe(anonymousLimit)
   })
 
   it('returns 201 for unauthenticated critical_path mode (now free for all)', async () => {

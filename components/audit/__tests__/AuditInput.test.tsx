@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { StrictMode } from 'react'
 import { MeProvider, useMe, type MeUser } from '@/hooks/useMe'
 import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy-barrel'
+import { ANONYMOUS_CHECK_LIMIT_COPY } from '@/lib/marketing/copy/auth'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
+import { ANALYTICS_CONSENT_COOKIE } from '@/lib/analytics/consent'
 
 const startScanWithHandoff = vi.hoisted(() => vi.fn())
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
@@ -44,6 +46,7 @@ function RefreshAccount() {
 describe('AuditInput scan handoff', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    document.cookie = `${ANALYTICS_CONSENT_COOKIE}=; Path=/; Max-Age=0`
     window.history.replaceState({}, '', '/')
     readOrCreateAnalyticsJourneyId.mockReturnValue(null)
   })
@@ -214,6 +217,7 @@ describe('AuditInput scan handoff', () => {
   })
 
   it('keeps the research surface separate from a real external campaign in the check and GA start', async () => {
+    document.cookie = `${ANALYTICS_CONSENT_COOKIE}=granted; Path=/`
     window.history.replaceState({}, '', '/?ff_entry=issue_page&utm_source=newsletter&utm_medium=email&utm_campaign=quality')
     startScanWithHandoff.mockImplementation(async (options) => {
       options.onStarted?.({ reportId: 'research-start', reused: false, isLoggedIn: false })
@@ -486,11 +490,12 @@ describe('AuditInput scan handoff', () => {
     )
   })
 
-  it('opens the scan-limit create-account dialog instead of starting a second anonymous scan', async () => {
+  it.each(['visitor', 'network'] as const)('explains the %s limit in the signup dialog', async anonymousLimit => {
     startScanWithHandoff.mockResolvedValue({
       ok: false,
       code: 'AUTH_REQUIRED',
       message: 'Create a free account to continue.',
+      anonymousLimit,
     })
     render(
       <MeProvider initialUser={null}>
@@ -507,8 +512,11 @@ describe('AuditInput scan handoff', () => {
       await screen.findAllByText('Create a free account to continue')
     ).not.toHaveLength(0)
     expect(
-      screen.getAllByText(/A free account adds fix instructions, saved results, and scheduled monitoring/i).length
+      screen.getAllByText(ANONYMOUS_CHECK_LIMIT_COPY[anonymousLimit]).length
     ).toBeGreaterThan(0)
+    expect(trackEvent).toHaveBeenCalledWith('audit_limit_reached', {
+      reason: anonymousLimit === 'visitor' ? 'anon_teaser_used' : 'anon_network_limit',
+    })
   })
 
   it('hides the sample CTA on the dashboard input', () => {
@@ -633,9 +641,8 @@ describe('AuditInput plan limits', () => {
       screen.queryByText(PLAN_LIMIT_NOTICE.copy['site-limit'].title)
     ).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: PLAN_LIMIT_NOTICE.upgradeCta })).not.toBeInTheDocument()
-    // The anonymous teaser reason is unchanged.
     expect(trackEvent).toHaveBeenCalledWith('audit_limit_reached', {
-      reason: 'anon_teaser_used',
+      reason: 'anonymous_check_limit',
     })
   })
 

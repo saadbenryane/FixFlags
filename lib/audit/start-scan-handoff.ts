@@ -4,6 +4,7 @@ import { parseApiErrorResponse } from '@/lib/api/parse-error'
 import { trackEvent } from '@/lib/analytics/events'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 import { setActiveAudit } from '@/lib/audit/active-audit'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 
 type CreateCheckBody = Record<string, unknown>
 
@@ -30,6 +31,7 @@ export type CreateCheckResult =
       message: string
       code?: string
       action?: string
+      anonymousLimit?: AnonymousCheckLimit
       status?: number
     }
 
@@ -59,6 +61,7 @@ export async function startScanWithHandoff(
           'Something went wrong. Try again.',
         code: parsed.code,
         action: parsed.action,
+        ...(parsed.anonymousLimit ? { anonymousLimit: parsed.anonymousLimit } : {}),
         status: res.status,
       }
     }

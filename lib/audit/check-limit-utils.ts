@@ -1,5 +1,6 @@
 export type UsageLimitCode = 'AUTH_REQUIRED' | 'TOKEN_LIMIT' | 'UPGRADE_REQUIRED'
 export type UsageLimitAction = 'signup' | 'upgrade' | 'buy_credits'
+export type AnonymousCheckLimit = 'visitor' | 'network'
 
 export const UNLIMITED_SCAN_LIMIT = -1
 

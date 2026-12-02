@@ -317,10 +317,15 @@ export const SHARE_COPY = {
   },
 } as const
 
+export const ANONYMOUS_CHECK_LIMIT_COPY = {
+  visitor: 'You’ve used your weekly signed-out check. A free account lets you save your results and run more checks on one website.',
+  network: 'This internet connection has reached its weekly limit for signed-out checks. A free account lets you check one website and save the results.',
+} as const
+
 export const SCAN_LIMIT_GATE = {
   signup: {
     title: 'Create a free account to continue',
-    body: 'A free account adds fix instructions, saved results, and scheduled monitoring on one website. All supported features are free during open beta.',
+    body: 'A free account lets you check one website, save the results and turn on monitoring.',
     primaryCta: 'Create free account',
     secondaryCta: 'Sign in',
     exit: 'Leave this page',
@@ -370,7 +375,7 @@ export const PLAN_LIMIT_NOTICE = {
     },
     'anon-scan-limit': {
       title: 'Your next check is next week',
-      body: 'Signed out, FixFlags checks one website a week. A free account checks deeper, keeps the history, and watches for changes on its own.',
+      body: ANONYMOUS_CHECK_LIMIT_COPY.visitor,
     },
   },
   upgradeCta: 'Join the waitlist',

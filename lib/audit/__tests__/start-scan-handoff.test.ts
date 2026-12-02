@@ -43,6 +43,17 @@ describe('startScanWithHandoff', () => {
     })
   })
 
+  it.each(['visitor', 'network', 'unknown'])('parses the supported anonymous limit scope: %s', async anonymousLimit => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'AUTH_REQUIRED', message: 'Continue with a free account.',
+      action: 'signup', anonymousLimit }, { status: 402 })))
+
+    const result = await startScanWithHandoff({ url: 'https://example.com/', body: {}, navigate })
+    expect(result).toMatchObject({ ok: false, code: 'AUTH_REQUIRED', action: 'signup', status: 402 })
+    if (anonymousLimit === 'unknown') expect(result).not.toHaveProperty('anonymousLimit')
+    else expect(result).toHaveProperty('anonymousLimit', anonymousLimit)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
   it.each(['headers', 'body'] as const)('retires an abandoned %s read without publishing a late handoff', async phase => {
     const owner = new AbortController(), onStarted = vi.fn()
     let finish!: (value: Response | { siteId: string; reportId: string }) => void

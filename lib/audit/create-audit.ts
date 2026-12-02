@@ -20,6 +20,7 @@ import { wouldBlockNewCheckWithCredits } from '@/lib/billing/credits'
 import { assertPublicNavigationUrl } from '@/lib/audit/url'
 import type { AuditAttribution } from '@/lib/leads/attribution'
 import type { UsageLimitAction, UsageLimitCode } from '@/lib/audit/check-limit'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 import { PIPELINE_PROGRESS } from '@/lib/audit/progress'
 import {
   encryptScanAccess,
@@ -49,7 +50,7 @@ import {
 import { ProductLimitReached } from '@/lib/billing/product-capacity'
 import { reviewDepthForPlan } from '@/lib/billing/plans'
 import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
-import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
+import { ANONYMOUS_CHECK_LIMIT_COPY, PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 import { anonymousReviewDepth, asReviewDepth, type ReviewDepth } from '@/lib/audit/review-depth'
 import type { Plan } from '@prisma/client'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
@@ -109,10 +110,11 @@ export class AuditLimitError extends Error {
   readonly code: UsageLimitCode
   readonly action: UsageLimitAction
   readonly renewalAt?: Date
+  readonly anonymousLimit?: AnonymousCheckLimit
 
   constructor(
     code: UsageLimitCode,
-    options?: { action?: UsageLimitAction; message?: string; renewalAt?: Date }
+    options?: { action?: UsageLimitAction; message?: string; renewalAt?: Date; anonymousLimit?: AnonymousCheckLimit }
   ) {
     const action =
       options?.action ??
@@ -133,6 +135,7 @@ export class AuditLimitError extends Error {
     this.code = code
     this.action = action
     this.renewalAt = options?.renewalAt
+    this.anonymousLimit = options?.anonymousLimit
   }
 }
 
@@ -665,14 +668,16 @@ export async function createAndEnqueueAudit(
       if (!previewRetry) {
         const anonCheck = await checkAnonymousAuditAllowed()
         if (!anonCheck.allowed) throw new AuditLimitError(anonCheck.code ?? 'AUTH_REQUIRED', {
-          action: anonCheck.action ?? 'signup', message: anonCheck.error,
+          action: anonCheck.action ?? 'signup', message: anonCheck.error, anonymousLimit: 'visitor',
         })
         if (options.clientId) {
           try {
             await enforceAnonymousIpSoftCeiling(options.clientId)
           } catch (error) {
             if (!(error instanceof RateLimitError) || error instanceof RateLimitUnavailableError) throw error
-            throw new AuditLimitError('AUTH_REQUIRED', { action: 'signup', message: PLAN_LIMIT_NOTICE.copy['anon-scan-limit'].body })
+            throw new AuditLimitError('AUTH_REQUIRED', {
+              action: 'signup', message: ANONYMOUS_CHECK_LIMIT_COPY.network, anonymousLimit: 'network',
+            })
           }
         }
       }

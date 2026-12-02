@@ -2,8 +2,9 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { lazy, Suspense } from 'react'
-import { AUTH, SCAN_LIMIT_GATE } from '@/lib/marketing/copy/auth'
+import { ANONYMOUS_CHECK_LIMIT_COPY, AUTH, SCAN_LIMIT_GATE } from '@/lib/marketing/copy/auth'
 import type { ReportClaimReason } from '@/lib/audit/access-context'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 
 export type { ReportClaimReason }
 
@@ -16,6 +17,7 @@ export function ReportClaimDialog({
   from = 'report',
   auditId,
   reason = 'save-report',
+  anonymousLimit,
   restoreFocus,
 }: {
   open: boolean
@@ -24,13 +26,14 @@ export function ReportClaimDialog({
   from?: string
   auditId?: string
   reason?: ReportClaimReason
+  anonymousLimit?: AnonymousCheckLimit
   restoreFocus?: () => void
 }) {
   const copy =
     reason === 'scan-limit'
       ? {
           title: SCAN_LIMIT_GATE.signup.title,
-          body: SCAN_LIMIT_GATE.signup.body,
+          body: anonymousLimit ? ANONYMOUS_CHECK_LIMIT_COPY[anonymousLimit] : SCAN_LIMIT_GATE.signup.body,
         }
       : reason === 'create-account'
         ? {

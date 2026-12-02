@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
-import { handleRouteError, apiError } from '@/lib/api/errors'
+import { handleRouteError, apiError, auditLimitResponse } from '@/lib/api/errors'
 import {
   AuditLimitError,
   ParentAuditError,
@@ -195,7 +195,7 @@ export async function POST(req: NextRequest) {
     )
   } catch (err) {
     if (err instanceof AuditLimitError) {
-      return apiError(err.message, 402, { code: err.code, action: err.action })
+      return auditLimitResponse(err)
     }
     if (err instanceof ParentAuditError) {
       return apiError(err.message, err.status, {

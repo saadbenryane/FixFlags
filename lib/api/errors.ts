@@ -3,6 +3,7 @@ import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import type { UsageLimitAction, UsageLimitCode } from '@/lib/audit/usage'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 import { randomUUID } from 'node:crypto'
 import { RateLimitError } from '@/lib/security/rate-limit'
 import { logger } from '@/lib/logger'
@@ -18,13 +19,14 @@ export interface ApiErrorBody {
   code: UsageLimitCode | string
   message: string
   action?: UsageLimitAction | string
+  anonymousLimit?: AnonymousCheckLimit
   requestId: string
 }
 
 export function apiError(
   message: string,
   status = 500,
-  extras?: Partial<Pick<ApiErrorBody, 'code' | 'action' | 'requestId'>>
+  extras?: Partial<Pick<ApiErrorBody, 'code' | 'action' | 'anonymousLimit' | 'requestId'>>
 ) {
   const requestId = extras?.requestId ?? randomUUID()
   return NextResponse.json(
@@ -32,10 +34,15 @@ export function apiError(
       code: extras?.code ?? (status === 403 && message === 'Claim this Site first.' ? 'SITE_CLAIM_REQUIRED' : `HTTP_${status}`),
       message,
       action: extras?.action,
+      anonymousLimit: extras?.anonymousLimit,
       requestId,
     },
     { status }
   )
+}
+
+export function auditLimitResponse(err: AuditLimitError, requestId?: string) {
+  return apiError(err.message, 402, { code: err.code, action: err.action, anonymousLimit: err.anonymousLimit, requestId })
 }
 
 export function handleRouteError(err: unknown, fallback = 'Something went wrong'): NextResponse {
@@ -68,7 +75,7 @@ export function handleRouteError(err: unknown, fallback = 'Something went wrong'
   }
 
   if (err instanceof AuditLimitError) {
-    return apiError(err.message, 402, { code: err.code, action: err.action, requestId })
+    return auditLimitResponse(err, requestId)
   }
 
   if (err instanceof RateLimitError) {

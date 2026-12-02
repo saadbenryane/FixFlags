@@ -85,6 +85,8 @@ The December 2 production cost recheck found four usable estimates among 74 term
 
 The Growth cost report shows why estimates are missing for each check cohort and for Sites with owned checks. The cost record retains whether the PageSpeed request count was complete at settlement. Earlier rows keep that field unknown. Report separately when an AI response has no measured usage or price. The December 2 production investigation found one otherwise browser-complete Watch run with two repair guidance responses that recorded no usage. The remaining cost stayed unknown. [AI cost evidence](../test-results/runtime/watch-cost-evidence-20261202/live-ai-cost-gaps.json)
 
+The public signup handoff distinguishes a visitor’s weekly allowance from the allowance on their internet connection. Both keep the requested URL for sign-in or signup and explain the available free-account action. Monitor the share of first visits that run into the network limit before changing the allowance. More visits from one connection must stay within an explicit budget. [Original live limit observation](../test-results/runtime/production-e3b9f044/live-owned-preview.json)
+
 ## Required delivery order
 
 Start with the first two work packages in parallel. Correct any reproduced defect in the code that owns the behavior. Keep the evidence and prerequisite for each later release decision visible in the acceptance ledger.

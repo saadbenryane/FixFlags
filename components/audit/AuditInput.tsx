@@ -25,8 +25,10 @@ import { readOrCreateAnalyticsJourneyId } from '@/lib/analytics/journey-id'
 import { isControlledGooglePath } from '@/lib/analytics/controlled-pageview'
 import { consentedCampaignAttribution } from '@/lib/analytics/campaign-attribution'
 import { readPublicEntrySurface } from '@/lib/analytics/entry-surface'
+import type { AnonymousCheckLimit } from '@/lib/audit/check-limit-utils'
 
 const AUTOSTART_DONE_PREFIX = 'ff:autostart-url'
+const ANONYMOUS_LIMIT_EVENT = { visitor: 'anon_teaser_used', network: 'anon_network_limit' } as const
 
 /**
  * A created check can be refused for two different reasons that need different
@@ -81,8 +83,8 @@ export function AuditInput({
   const [failure, setFailure] = useState<{ kind: 'url' | 'request'; message: string } | null>(null)
   const urlError = failure?.kind === 'url' ? failure.message : ''
   const [planLimit, setPlanLimit] = useState<{ kind: PlanLimitKind; message: string } | null>(null)
-  const [authDialogOpen, setAuthDialogOpen] = useState(false)
-  const [pendingUrl, setPendingUrl] = useState('')
+  const [signupHandoff, setSignupHandoff] = useState<{ url: string; anonymousLimit?: AnonymousCheckLimit } | null>(null)
+  const signupOpener = useRef<HTMLElement | null>(null)
   const autoStartedRef = useRef(false)
   const submission = useRef(false)
   const requestOwner = useRef<AbortController | null>(null)
@@ -199,9 +201,11 @@ export function AuditInput({
       submission.current = false
       setLoading(false)
       if (result.code === 'AUTH_REQUIRED') {
-        setPendingUrl(normalized)
-        setAuthDialogOpen(true)
-        trackEvent('audit_limit_reached', { reason: 'anon_teaser_used' })
+        signupOpener.current = origin
+        setSignupHandoff({ url: normalized, anonymousLimit: result.anonymousLimit })
+        trackEvent('audit_limit_reached', {
+          reason: result.anonymousLimit ? ANONYMOUS_LIMIT_EVENT[result.anonymousLimit] : 'anonymous_check_limit',
+        })
         return
       }
       // A plan limit is a state, not a failure of the URL. It gets the shared
@@ -424,15 +428,18 @@ export function AuditInput({
       ) : null}
 
       <ReportClaimDialog
-        open={authDialogOpen}
-        onOpenChange={setAuthDialogOpen}
+        open={signupHandoff !== null}
+        onOpenChange={open => { if (!open) setSignupHandoff(null) }}
         from="report"
         reason="scan-limit"
-        nextPath={
-          pendingUrl
-            ? `/dashboard?url=${encodeURIComponent(pendingUrl)}`
-            : '/dashboard'
-        }
+        anonymousLimit={signupHandoff?.anonymousLimit}
+        nextPath={signupHandoff ? `/dashboard?url=${encodeURIComponent(signupHandoff.url)}` : '/dashboard'}
+        restoreFocus={() => {
+          const opener = signupOpener.current
+          signupOpener.current = null
+          const target = opener?.isConnected && !opener.matches(':disabled') ? opener : urlInput.current
+          target?.focus({ preventScroll: true })
+        }}
       />
     </div>
   )
