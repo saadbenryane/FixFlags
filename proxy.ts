@@ -11,9 +11,9 @@ import { carriesPrivateContinuation, isPrivateDocumentPath } from '@/lib/http/pr
 
 const PROTECTED_PREFIXES = ['/admin', '/settings'] as const
 
-/** Segment-aware match so a bare `/settings` or `/admin` is guarded like its children. */
+/** Entry checks for routes that always require a signed-in viewer. */
 export function isProtectedPath(pathname: string): boolean {
-  return PROTECTED_PREFIXES.some(
+  return /^\/sites\/[^/]+\/checks\/[^/]+$/.test(pathname) || PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   )
 }
@@ -147,7 +147,9 @@ export async function proxy(request: NextRequest) {
   if (isProtectedPath(request.nextUrl.pathname) && !hasSessionCookie(request)) {
     const signInUrl = new URL('/sign-in', request.url)
     signInUrl.searchParams.set('next', request.nextUrl.pathname)
-    return NextResponse.redirect(signInUrl)
+    const redirect = NextResponse.redirect(signInUrl)
+    if (isPrivateDocumentPath(requestPath)) redirect.headers.set('Referrer-Policy', 'no-referrer')
+    return redirect
   }
 
   return response

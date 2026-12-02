@@ -24,7 +24,7 @@ import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { CARE_HOME } from '@/lib/marketing/copy/care-homepage'
 import { SITE_RESULTS_GATE as RESULTS } from '@/lib/marketing/copy/site-results-gate'
 import { AUDIT_ERRORS, WATCH_ALERT_DELIVERY } from '@/lib/marketing/copy/errors'
-import { OUTCOME_DETAIL_COPY } from '@/lib/marketing/copy/workspace'
+import { OUTCOME_DETAIL_COPY, SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
 import { outcomeStatusLabel } from '@/lib/sites/outcome-state'
 import { AUTH } from '@/lib/marketing/copy/auth'
 import { ensureReleasePasswordAccount } from '@/lib/release/fixture-authentication'
@@ -1507,7 +1507,11 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       const signIn = new URL(signedOutCheck.headers.get('location')!, webOrigin)
       expect(signIn.pathname).toBe('/sign-in')
       expect(signIn.searchParams.get('next')).toBe(recordedCheckPath)
-      expect((await context.request.get(`/sites/${projectId}/checks/${initialAuditId}`)).status()).toBe(404)
+      const deniedPage = await context.newPage()
+      await deniedPage.goto(`/sites/${projectId}/checks/${initialAuditId}`)
+      await browserExpect(deniedPage.getByRole('heading', { name: SITE_WORKSPACE_COPY.unavailableTitle })).toBeVisible()
+      await browserExpect(deniedPage.getByRole('heading', { name: 'Recorded check' })).toHaveCount(0)
+      await deniedPage.close()
       const developerKey = await browserHttp('/api/api-keys', { name: 'Local repair acceptance', client: 'codex',
         scopePreset: 'read_only', expiresInDays: 30 })
       const keyBrief = await fetch(briefUrl, { headers: { Authorization: 'Bearer ' + developerKey.key } })

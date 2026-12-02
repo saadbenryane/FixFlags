@@ -30,4 +30,16 @@ describe('protected paths', () => {
     expect(destination.pathname).toBe('/sign-in')
     expect(destination.searchParams.get('next')).toBe('/settings')
   })
+
+  it('redirects a recorded Site check to sign-in with its exact private destination', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://fixflags.com')
+    const path = '/sites/site-1/checks/audit-7'
+    expect(isProtectedPath('/sites/site-1')).toBe(false)
+    const response = await proxy(new NextRequest('https://fixflags.com' + path))
+    const destination = new URL(response.headers.get('Location')!)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+    expect(destination.pathname).toBe('/sign-in')
+    expect(destination.searchParams.get('next')).toBe(path)
+  })
 })
