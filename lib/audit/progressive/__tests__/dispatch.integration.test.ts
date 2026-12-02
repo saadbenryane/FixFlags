@@ -1633,7 +1633,7 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     }
   })
 
-  it('cancels an expired native PageSpeed request before the next worker observation', async () => {
+  it.each(['handler', 'stored recovery'] as const)('cancels an expired native PageSpeed request at its %s deadline before the next worker observation', async boundary => {
     const { audit, tasks } = await admission(['pagespeed', 'pagespeed'])
     let closed = false
     const requested: string[] = []
@@ -1657,13 +1657,15 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
       data: { workInput: { ...(tasks[0].workInput as object), pageUrl: audit.url + 'obsolete' } } })
     const handler = collectionHandlers.find(handler => handler.kind === 'pagespeed')!
     const selected = new Map<string, TaskHandler>([['pagespeed', { ...handler,
-      timeoutMs: (_audit, input) => input.pageUrl.endsWith('/obsolete') ? 500 : 5000 }]])
+      timeoutMs: (_audit, input) => boundary === 'handler' && input.pageUrl.endsWith('/obsolete') ? 500 : 5000 }]])
     const connection = createWorkerRedis()
     connections.push(connection)
     const worker = new Worker(dispatch.queues.get('pagespeed')!.name, job => executeTask(job.data, selected), { connection })
     workers.push(worker)
     try {
       await worker.waitUntilReady()
+      if (boundary === 'stored recovery') await prisma.auditExecutionTask.update({ where: { id: tasks[0].id },
+        data: { workRecoveryUntil: new Date(Date.now() + 1500) } })
       await dispatchTask(tasks[0].id)
       await vi.waitFor(() => expect(requested).toEqual(['/obsolete']), { timeout: 3000, interval: 10 })
       await dispatchTask(tasks[1].id)
@@ -1671,7 +1673,7 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
       await vi.waitFor(async () => expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: tasks[1].id } }))
         .toMatchObject({ workState: 'COMPLETED', workAttempts: 1, workResult: { data: { desktop: { score: 85 } } } }), { timeout: 3000, interval: 20 })
       expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: tasks[0].id } }))
-        .toMatchObject({ workState: 'RETRY_WAIT', workErrorCode: 'TASK_DEADLINE_EXCEEDED', workResult: null })
+        .toMatchObject({ workState: boundary === 'handler' ? 'RETRY_WAIT' : 'EXHAUSTED', workErrorCode: 'TASK_DEADLINE_EXCEEDED', workResult: null })
       expect(requested).toEqual(['/obsolete', '/current'])
     } finally {
       server.closeAllConnections()
@@ -2201,10 +2203,45 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
         evidenceReference: { reason: 'RECOVERY_EXHAUSTED' } })
       expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'projection_changed',
         detail: { path: ['state'], equals: 'EXHAUSTED' } } })).toBe(width)
+      expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'task_recovery_expired', attempt: 0,
+        detail: { path: ['dispatchState'], equals: 'PENDING' } } })).toBe(width)
       console.info('Local expired-cohort reconciliation', { tasks: width, callers: 4,
         transactions: transactions.mock.calls.length, elapsedMs: Date.now() - startedAt })
       expect(transactions.mock.calls.length).toBeLessThanOrEqual(24)
     } finally { transactions.mockRestore() }
+  })
+
+  it.each(['analysis', 'task'] as const)('frees expired %s reservations and refuses their queued deliveries before collection', async boundary => {
+    const width = taskDeliveryWindow('pagespeed')
+    const expired = await admission(Array<TaskKind>(width + 1).fill('pagespeed'))
+    const live = await admission(['pagespeed'])
+    const [sent, pending] = expired.tasks
+    const deadline = new Date(Date.now() - 60_000)
+    if (boundary === 'analysis') await prisma.audit.update({ where: { id: expired.audit.id }, data: { recoveryUntil: deadline } })
+    await prisma.auditExecutionTask.updateMany({ where: { auditId: expired.audit.id }, data: {
+      workDispatchState: 'SENT', ...(boundary === 'task' ? { workRecoveryUntil: deadline } : {}),
+    } })
+    await prisma.auditExecutionTask.update({ where: { id: sent.id }, data: { workErrorCode: 'QUEUE_UNAVAILABLE' } })
+    await prisma.auditExecutionTask.update({ where: { id: pending.id }, data: { workDispatchState: 'PENDING' } })
+    expect(await dispatchTask(pending.id)).toBe(false)
+    expect(await dispatchTask(live.tasks[0].id)).toBe(true)
+
+    const evaluate = vi.fn(async () => serializeArtifact('pagespeed', {}))
+    const selected = new Map<string, TaskHandler>([['pagespeed', {
+      kind: 'pagespeed', replay: 'read_only', timeoutMs: 1000, evaluate, validateResult: () => {},
+    }]])
+    await executeTask({ auditId: expired.audit.id, taskId: sent.id, generation: 1 }, selected,
+      async id => { await reconcileTasks(id) })
+    expect(evaluate).not.toHaveBeenCalled()
+    expect(await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: sent.id } }))
+      .toMatchObject({ workState: 'EXHAUSTED', workGeneration: 0, workAttempts: 0, workErrorCode: 'RECOVERY_EXHAUSTED' })
+    const receipts = await prisma.auditPipelineEvent.findMany({ where: { auditId: expired.audit.id, event: 'task_recovery_expired' } })
+    expect(receipts).toHaveLength(width + 1)
+    expect(receipts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ executionId: sent.id, attempt: 0, detail: expect.objectContaining({ priorState: 'READY',
+        dispatchState: 'SENT', priorErrorCode: 'QUEUE_UNAVAILABLE', generation: 0, deadline: deadline.toISOString() }) }),
+      expect.objectContaining({ executionId: pending.id, attempt: 0, detail: expect.objectContaining({ dispatchState: 'PENDING' }) }),
+    ]))
   })
 
   it.each(['renewed', 'replaced', 'completed'] as const)('preserves %s work committed after an expired graph snapshot', async phase => {
@@ -2233,6 +2270,7 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
       expect(await prisma.auditVerificationReceipt.count({ where: { auditId: audit.id } })).toBe(0)
       expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id,
         detail: { path: ['state'], equals: 'EXHAUSTED' } } })).toBe(0)
+      expect(await prisma.auditPipelineEvent.count({ where: { auditId: audit.id, event: 'task_recovery_expired' } })).toBe(0)
     } finally {
       read.mockRestore()
       // The replacement lease is synthetic and has no worker to drain it.

@@ -38,6 +38,12 @@ If rollback is required, retain the failed deployment and logs, stop admitting p
 
 The final production receipt must link the actual retained-image observation and schema rehearsal. A prepared command or a healthy endpoint alone cannot close rollback readiness.
 
+## Scheduled checks that run out of time
+
+Queue reservations and workers enforce the same stored deadline. Expired work releases delivery capacity immediately. The worker sends already queued expired work to reconciliation before starting collection. Finalization can still publish useful observations, and repair guidance keeps its own admission window.
+
+The read-only [Watch operations query](../ops/watch-observation-audit.sql) reports the task and delivery states at expiry, the previous machine error when available, and the number of tasks with no worker claim. Use these fields to distinguish work pending in PostgreSQL, work sent to the queue, and work that started. Older records may have fewer facts. Keep those unknowns in the incident record.
+
 ## PostgreSQL storage pressure
 
 Compare Railway volume usage and its growth trend with the database's relation sizes before choosing a cleanup. When PostgreSQL accepts connections, run `psql -X -f ops/postgres-storage-audit.sql` inside an approved environment using its existing connection configuration. The read-only report shows table, index and TOAST bytes, estimated live and dead rows, vacuum timestamps, and retained WAL due to replication slots. Run again with `-v deep=true` on a restored copy to count event and task payloads, including exact same-generation duplicates. It emits no evidence payloads or customer records.

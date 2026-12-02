@@ -119,6 +119,23 @@ GROUP BY 1, 2, 3
 ORDER BY 1 DESC, 4 DESC, 2, 3
 LIMIT 24;
 
+-- The terminal error alone cannot distinguish a queued delivery, an
+-- unstarted task, and a retry after an observed failure.
+WITH watch_audits AS (
+  SELECT DISTINCT a.id
+  FROM run_requests r JOIN audits a ON a.id = r."auditId" AND a."projectId" = r."projectId"
+  WHERE r.source = 'WATCH' AND r.environment = 'production'
+    AND r."requestedAt" >= :'since'::timestamptz AND (r.context ? 'adminOperationId') IS NOT TRUE
+)
+SELECT e.detail->>'kind' AS work_kind, e.detail->>'priorState' AS prior_state,
+       e.detail->>'dispatchState' AS delivery_state, e.detail->>'priorErrorCode' AS prior_error,
+       count(*) FILTER (WHERE e.attempt = 0) AS tasks_without_a_worker_claim, count(*) AS tasks
+FROM watch_audits a
+JOIN audit_pipeline_events e ON e."auditId" = a.id AND e.event = 'task_recovery_expired'
+WHERE e.detail->'version' = '1'::jsonb
+GROUP BY 1, 2, 3, 4
+ORDER BY 6 DESC, 1, 2, 3, 4;
+
 -- Attribute provider failure from the original attempt receipt. Historical
 -- events without a recorded boundary remain unknown.
 WITH watch_audits AS (

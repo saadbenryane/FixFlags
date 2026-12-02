@@ -4,6 +4,9 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { PIPELINE_VERSION } from './pipeline-config'
 import { systemClock, type Clock } from '@/lib/time/clock'
+import { TASK_RECOVERY_EXPIRED_EVENT } from './progressive/recovery-window'
+
+export const reportPipelineEventsWhere = { event: { not: TASK_RECOVERY_EXPIRED_EVENT } } satisfies Prisma.AuditPipelineEventWhereInput
 
 export type PipelineEventStatus =
   | 'started'
@@ -101,7 +104,7 @@ export function parsePipelineLog(raw: unknown): PipelineLogEvent[] {
     const timestamp = value.occurredAt ?? value.ts
     if (
       typeof stage !== 'string' ||
-      typeof event !== 'string' ||
+      typeof event !== 'string' || event === TASK_RECOVERY_EXPIRED_EVENT ||
       !(typeof timestamp === 'string' || timestamp instanceof Date)
     ) return []
 
@@ -129,7 +132,7 @@ export function parsePipelineLog(raw: unknown): PipelineLogEvent[] {
 
 async function latestExecution(auditId: string): Promise<ReviewExecutionTrace> {
   const latest = await prisma.auditPipelineEvent.findFirst({
-    where: { auditId },
+    where: { auditId, ...reportPipelineEventsWhere },
     orderBy: [{ attempt: 'desc' }, { occurredAt: 'desc' }],
     select: { executionId: true, traceId: true, attempt: true },
   })
@@ -142,7 +145,7 @@ async function latestExecution(auditId: string): Promise<ReviewExecutionTrace> {
 
 export async function listPipelineEvents(auditId: string): Promise<PipelineLogEvent[]> {
   const events = await prisma.auditPipelineEvent.findMany({
-    where: { auditId },
+    where: { auditId, ...reportPipelineEventsWhere },
     orderBy: [{ attempt: 'asc' }, { occurredAt: 'asc' }, { id: 'asc' }],
   })
   return parsePipelineLog(events)
@@ -194,7 +197,7 @@ export async function initPipelineLog(
       SELECT pg_advisory_xact_lock(hashtextextended(${`fixflags:pipeline:${auditId}`}, 0))
     `
     const latest = await tx.auditPipelineEvent.findFirst({
-      where: { auditId },
+      where: { auditId, ...reportPipelineEventsWhere },
       orderBy: { attempt: 'desc' },
       select: { attempt: true },
     })

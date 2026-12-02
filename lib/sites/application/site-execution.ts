@@ -7,6 +7,7 @@ import { loadSiteAnalysisSelection } from './legacy-analysis'
 import { analysisEvidenceTaskWhere } from '@/lib/audit/progressive/contracts'
 import { FLAG_COMPARISON_TARGET, flagComparisonAuditScopeSelect } from '@/lib/audit/flag-comparison'
 import { sameSiteRunAuditWhere } from './analysis-scope'
+import { reportPipelineEventsWhere } from '@/lib/audit/pipeline-log'
 
 /** Prior observations omit comparison snapshots and full task artifacts. */
 export const siteObservationExecutionSelect = {
@@ -42,7 +43,8 @@ export const siteEvidenceAuditSelect = {
   createdAt: true,
   updatedAt: true,
   startedAt: true,
-  pipelineEvents: { orderBy: { occurredAt: 'desc' }, take: 100, select: { stage: true, event: true, status: true, occurredAt: true } },
+  pipelineEvents: { where: reportPipelineEventsWhere, orderBy: { occurredAt: 'desc' }, take: 100,
+    select: { stage: true, event: true, status: true, occurredAt: true } },
   failureCode: true,
   failureStage: true,
   evidenceCoverage: true,

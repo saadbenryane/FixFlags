@@ -1,4 +1,4 @@
-import { analysisRecoveryEndsAt } from './recovery-window'
+import { TASK_RECOVERY_EXPIRED_EVENT, taskRecoveryEndsAt } from './recovery-window'
 import { randomUUID } from 'node:crypto'
 import { Prisma, type AuditExecutionTask } from '@prisma/client'
 import { ZodError } from 'zod'
@@ -12,7 +12,7 @@ import { logUnrecordedPrescriptionCost, publishUnfinishedCoverage, recordSettled
 import { executionTransaction, lockExecutionScope, transactionAborted, withExecutionOwnership, withExecutionSignal, currentExecutionOwnership, EXECUTION_LEASE_MS, ExecutionOwnershipLost } from '../execution-ownership'
 import { recordProgress } from './events'
 import { taskPlanSchema, taskInputSchema, taskJobSchema, taskArtifactSchema, taskIsSettled, validateTaskGraph,
-  retryDecision, TaskFailure, ANALYSIS_RECOVERY_MS, MAX_TASKS_PER_AUDIT, COMPLETION_TASK_KINDS, SETTLED_TASK_STATES, runsAfterCompletion,
+  retryDecision, TaskFailure, MAX_TASKS_PER_AUDIT, COMPLETION_TASK_KINDS, SETTLED_TASK_STATES, runsAfterCompletion,
   type TaskPlan, type TaskKind, type TaskArtifact } from './contracts'
 import { taskAuditSelect, type TaskHandler, type TaskContext, type TaskDependency } from './registry'
 import { getBrowserDiagnostics } from '../screenshot'
@@ -221,19 +221,19 @@ async function loadReconciliationGraph(auditId: string) {
 }
 
 const TASKS_PER_EXPIRY_SETTLEMENT = 16
+type ExpiryTaskState = Pick<AuditExecutionTask, 'id' | 'createdAt' | 'workKind' | 'workState' | 'workGeneration' |
+  'workRecoveryUntil' | 'workAttempts' | 'workDispatchState' | 'workErrorCode'>
 
 export async function reconcileTasks(auditId: string) {
   const audit = await prisma.audit.findUnique({ where: { id: auditId }, select: { createdAt: true, status: true, recoveryUntil: true } })
   if (!audit || audit.status === 'FAILED') return []
-  const until = analysisRecoveryEndsAt(audit)
   const tasks = await loadReconciliationGraph(auditId), byKey = new Map(tasks.map(task => [task.targetKey.slice(5), task]))
   const ready = new Set<string>()
   const expiredAt = new Date()
   const expired = tasks.filter(task => {
-    if (taskIsSettled(task.workState) || task.workKind === 'finalize' ||
+    if (!task.workState || taskIsSettled(task.workState) || task.workKind === 'finalize' ||
       audit.status === 'COMPLETED' && !runsAfterCompletion(task.workKind)) return false
-    const taskUntil = task.workKind === 'prescription' ? task.createdAt.getTime() + ANALYSIS_RECOVERY_MS : until
-    return expiredAt.getTime() >= taskUntil || Boolean(task.workRecoveryUntil && expiredAt >= task.workRecoveryUntil)
+    return expiredAt.getTime() >= taskRecoveryEndsAt(audit, task)
   })
   const expiredIds = new Set(expired.map(task => task.id))
   let prescriptionSettled = false
@@ -242,15 +242,35 @@ export async function reconcileTasks(auditId: string) {
   for (let offset = 0; offset < expired.length; offset += TASKS_PER_EXPIRY_SETTLEMENT) {
     const cohort = expired.slice(offset, offset + TASKS_PER_EXPIRY_SETTLEMENT)
     const settled = await executionTransaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "audits" WHERE "id" = ${auditId} FOR UPDATE`
-      const updated = await tx.auditExecutionTask.updateManyAndReturn({
-        where: { auditId, workState: { notIn: [...SETTLED_TASK_STATES] }, OR: cohort.map(task => ({
-          id: task.id, workGeneration: task.workGeneration, workRecoveryUntil: task.workRecoveryUntil,
-        })) },
+      const [currentAudit] = await tx.$queryRaw<Array<typeof audit>>`
+        SELECT "createdAt", status, "recoveryUntil" FROM audits WHERE id = ${auditId} FOR UPDATE`
+      if (!currentAudit || currentAudit.status === 'FAILED') return new Set<string>()
+      const prior = await tx.$queryRaw<ExpiryTaskState[]>`
+        SELECT id, "createdAt", "workKind", "workState", "workGeneration", "workRecoveryUntil", "workAttempts", "workDispatchState", "workErrorCode"
+        FROM audit_execution_tasks WHERE "auditId" = ${auditId} AND id IN (${Prisma.join(cohort.map(task => task.id))})
+        ORDER BY id FOR UPDATE`
+      const snapshot = new Map(cohort.map(task => [task.id, task]))
+      const expiring = prior.filter(task => task.workState && !taskIsSettled(task.workState) &&
+        (currentAudit.status !== 'COMPLETED' || runsAfterCompletion(task.workKind)) &&
+        task.workGeneration === snapshot.get(task.id)?.workGeneration &&
+        task.workRecoveryUntil?.getTime() === snapshot.get(task.id)?.workRecoveryUntil?.getTime() &&
+        expiredAt.getTime() >= taskRecoveryEndsAt(currentAudit, task))
+      const ids = new Set(expiring.map(task => task.id))
+      if (!ids.size) return ids
+      await tx.auditExecutionTask.updateMany({
+        where: { auditId, id: { in: [...ids] } },
         data: { workState: 'EXHAUSTED', status: 'FAILED', workToken: null, workLeaseUntil: null, workErrorCode: 'RECOVERY_EXHAUSTED' },
-        select: { id: true },
       })
-      const ids = new Set(updated.map(task => task.id))
+      // A settled task retains its evidence. This event preserves the exact
+      // queue boundary that would otherwise disappear at settlement.
+      await tx.auditPipelineEvent.createMany({ data: expiring.map(task => ({
+        auditId, executionId: task.id, traceId: auditId, attempt: task.workAttempts, stage: 'checking',
+        event: TASK_RECOVERY_EXPIRED_EVENT, status: 'partial', detail: {
+          version: 1, kind: task.workKind, priorState: task.workState, dispatchState: task.workDispatchState,
+          priorErrorCode: /^[A-Z][A-Z0-9_]{0,95}$/.test(task.workErrorCode ?? '') ? task.workErrorCode : null,
+          generation: task.workGeneration, deadline: new Date(taskRecoveryEndsAt(currentAudit, task)).toISOString(),
+        },
+      })) })
       for (const task of cohort) if (ids.has(task.id)) {
         await publishUnfinishedCoverage(tx, task, 'RECOVERY_EXHAUSTED')
         await recordProgress(tx, auditId, { taskId: task.id, kind: task.workKind!, state: 'EXHAUSTED' })
@@ -420,9 +440,19 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
   const token = randomUUID()
   const input = taskInputSchema.parse(original.workInput)
   const claimed = await executionTransaction(async tx => {
-    if (!await lockExecutionScope(tx, job.auditId)) return { count: 0 }
-    await tx.$queryRaw`SELECT "id" FROM "audit_execution_tasks" WHERE "id" = ${original.id} FOR UPDATE`
+    if (!await lockExecutionScope(tx, job.auditId)) return null
+    const [admission] = await tx.$queryRaw<Array<Pick<ExpiryTaskState, 'createdAt' | 'workKind' | 'workRecoveryUntil'> & {
+      auditCreatedAt: Date; auditRecoveryUntil: Date | null
+    }>>`
+      SELECT t."createdAt", t."workKind", t."workRecoveryUntil", a."createdAt" AS "auditCreatedAt", a."recoveryUntil" AS "auditRecoveryUntil"
+      FROM audit_execution_tasks t JOIN audits a ON a.id = t."auditId"
+      WHERE t.id = ${original.id} AND a.id = ${job.auditId} AND t."workState" = 'READY'
+        AND t."workGeneration" = ${job.generation - 1}
+      FOR UPDATE OF t`
+    if (!admission) return null
     const now = new Date()
+    const deadline = taskRecoveryEndsAt({ createdAt: admission.auditCreatedAt, recoveryUntil: admission.auditRecoveryUntil }, admission)
+    if (deadline <= now.getTime()) return { expired: true } as const
     if (original.workKind === 'finalize' || original.workKind === 'prescription') {
       const audit = await tx.audit.findUniqueOrThrow({ where: { id: job.auditId },
         select: { executionLeaseUntil: true, status: true, triageAt: true, completedAt: true } })
@@ -431,7 +461,7 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
         await tx.auditExecutionTask.updateMany({ where: { id: original.id, workState: 'READY', workGeneration: job.generation - 1 },
           data: { workState: 'RETRY_WAIT', workRetryAt: new Date(Math.min(audit.executionLeaseUntil.getTime(), now.getTime() + 5000)),
             workErrorCode: 'EXECUTION_BUSY', workDispatchState: 'PENDING', workDispatchLeaseUntil: null } })
-        return { count: 0 }
+        return null
       }
       // Restore legacy prescription's recorded terminal state only after the
       // original writer's lease expires. Its expired token remains fenced.
@@ -446,18 +476,20 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
         await tx.auditExecutionTask.updateMany({ where: { id: original.id, workState: 'READY', workGeneration: job.generation - 1 },
           data: { workState: 'RETRY_WAIT', workRetryAt: new Date(Date.now() + 5000), workErrorCode: 'FIXTURE_BUSY', workDispatchState: 'PENDING', workDispatchLeaseUntil: null } })
         await recordProgress(tx, job.auditId, { taskId: original.id, kind: original.workKind!, state: 'RETRY_WAIT' })
-        return { count: 0 }
+        return null
       }
     }
-    return tx.auditExecutionTask.updateMany({
-    where: { id: original.id, auditId: job.auditId, workState: 'READY', workGeneration: job.generation - 1,
-      audit: { status: { not: 'FAILED' } },
-      OR: [{ audit: { status: { not: 'COMPLETED' } } }, { workKind: { in: [...COMPLETION_TASK_KINDS] } }] },
-    data: { workState: 'RUNNING', status: 'RUNNING', workToken: token, workGeneration: { increment: 1 },
-      workAttempts: { increment: 1 }, workLeaseUntil: new Date(now.getTime() + EXECUTION_LEASE_MS), workDispatchLeaseUntil: null },
+    const { count } = await tx.auditExecutionTask.updateMany({
+      where: { id: original.id, auditId: job.auditId, workState: 'READY', workGeneration: job.generation - 1,
+        audit: { status: { not: 'FAILED' } },
+        OR: [{ audit: { status: { not: 'COMPLETED' } } }, { workKind: { in: [...COMPLETION_TASK_KINDS] } }] },
+      data: { workState: 'RUNNING', status: 'RUNNING', workToken: token, workGeneration: { increment: 1 },
+        workAttempts: { increment: 1 }, workLeaseUntil: new Date(now.getTime() + EXECUTION_LEASE_MS), workDispatchLeaseUntil: null },
     })
+    return count === 1 ? { expired: false, deadline } as const : null
   })
-  if (claimed.count !== 1) return
+  if (!claimed) return
+  if (claimed.expired) { await continueExecution(job.auditId); return }
   const task = await prisma.auditExecutionTask.findUniqueOrThrow({ where: { id: original.id } })
   const browserCapacityMeter = createBrowserCapacityMeter()
   const owner = { auditId: job.auditId, taskId: task.id, token, generation: job.generation, browserCapacityMeter }
@@ -501,11 +533,9 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
       const timeoutMs = typeof handler.timeoutMs === 'function' ? handler.timeoutMs(original.audit, input) : handler.timeoutMs
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new TaskFailure('TASK_BUDGET_INVALID', false)
       const context: TaskContext = { audit: original.audit, task, input,
-        deadline: Math.min(Date.now() + timeoutMs, analysisRecoveryEndsAt(original.audit)),
+        deadline: Math.min(Date.now() + timeoutMs, claimed.deadline),
         dependencies: new Map(task.workDependencies.flatMap(key => byKey.has(key) ? [[key, byKey.get(key)!] as const] : [])) }
       failedContext = context
-      if (runsAfterCompletion(handler.kind)) context.deadline = Math.min(Date.now() + timeoutMs,
-        handler.kind === 'prescription' ? Math.min(task.createdAt.getTime() + ANALYSIS_RECOVERY_MS, task.workRecoveryUntil?.getTime() ?? Infinity) : Infinity)
       await withinTaskDeadline(context, async check => {
         collectionPending = true
         let artifact: TaskArtifact

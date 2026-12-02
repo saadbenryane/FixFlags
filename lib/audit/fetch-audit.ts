@@ -20,7 +20,7 @@ import {
   parseScreenshotCaptureStatus,
 } from '@/lib/audit/screenshot-types'
 import { parseLaunchReadiness } from '@/lib/audit/launch-readiness'
-import { parsePipelineLog } from '@/lib/audit/pipeline-log'
+import { parsePipelineLog, reportPipelineEventsWhere } from '@/lib/audit/pipeline-log'
 import { parsePreviewMeta } from '@/lib/audit/preview-meta'
 import { parseFlowData, type FlowData } from '@/lib/audit/flow-data'
 import { parseEvidenceAnchorsFromPerformanceData } from '@/lib/audit/evidence-highlights'
@@ -88,6 +88,7 @@ export const auditFullInclude = {
     },
   },
   pipelineEvents: {
+    where: reportPipelineEventsWhere,
     orderBy: [
       { attempt: 'asc' as const },
       { occurredAt: 'asc' as const },

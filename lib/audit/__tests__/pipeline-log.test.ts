@@ -52,6 +52,7 @@ describe('parsePipelineLog', () => {
         detail: { error: 'boom', detail: 'extra' },
       },
       { occurredAt: new Date(), stage: 'capturing' },
+      { occurredAt: new Date(), stage: 'checking', event: 'task_recovery_expired', attempt: 3, executionId: 'task-only' },
     ])
     assert.equal(parsed.length, 1)
     assert.deepEqual(parsed[0], {
@@ -117,7 +118,7 @@ describe('pipeline event ledger', () => {
     const events = await listPipelineEvents('audit-1')
     expect(events).toHaveLength(1)
     expect(prismaMock.auditPipelineEvent.findMany).toHaveBeenCalledWith({
-      where: { auditId: 'audit-1' },
+      where: { auditId: 'audit-1', event: { not: 'task_recovery_expired' } },
       orderBy: [{ attempt: 'asc' }, { occurredAt: 'asc' }, { id: 'asc' }],
     })
   })

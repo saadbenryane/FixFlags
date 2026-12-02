@@ -5,6 +5,7 @@ import { getAuditTaskQueue } from '@/lib/queue/client'
 import { logger } from '@/lib/logger'
 import { COMPLETION_TASK_KINDS, runsAfterCompletion, taskInputSchema, taskIsSettled, taskJobSchema, type TaskKind } from './contracts'
 import { deliveryResourceSql, queueForTask, taskDeliveryWindow, TASK_QUEUES, DELIVERY_RECHECK_MS, type TaskQueue } from './queues'
+import { openDeliveryRecoverySql, taskRecoveryEndsAt } from './recovery-window'
 
 const select = { id: true, auditId: true, workKind: true, workInput: true, workState: true, workGeneration: true,
   workDispatchState: true, workDispatchLeaseUntil: true, workRetryAt: true, workAttempts: true, workRecoveryUntil: true, createdAt: true } as const
@@ -19,6 +20,7 @@ export function reservedDeliveryQuery(resource: TaskQueue, taskId: string, now: 
         AND (delivery."workDispatchState" IN ('SENT', 'FAILED') OR delivery."workDispatchLeaseUntil" IS NOT NULL)))
       AND (delivery."workState" = 'RUNNING' OR delivery."workDispatchState" IN ('SENT', 'FAILED') OR delivery."workDispatchLeaseUntil" > ${now})
       AND a.status <> 'FAILED' AND (a.status <> 'COMPLETED' OR delivery."workKind" IN (${Prisma.join([...COMPLETION_TASK_KINDS])}))
+      AND ${openDeliveryRecoverySql(now)}
       AND (${deliveryResourceSql}) = ${resource} LIMIT ${taskDeliveryWindow(resource)}`
 }
 
@@ -30,15 +32,18 @@ export async function claimTaskDelivery(taskId: string) {
   const resource = queueForTask(candidate.workKind as TaskKind, taskInputSchema.parse(candidate.workInput))
   return executionTransaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'task-delivery:' + resource}))`
-    const task = await tx.auditExecutionTask.findUnique({ where: { id: taskId }, select })
+    const task = await tx.auditExecutionTask.findUnique({ where: { id: taskId }, select: { ...select,
+      audit: { select: { createdAt: true, recoveryUntil: true } },
+    } })
     if (!task?.workKind || task.workState !== 'READY') return null
     const input = taskInputSchema.parse(task.workInput), now = new Date()
-    if (queueForTask(task.workKind as TaskKind, input) !== resource ||
+    if (taskRecoveryEndsAt(task.audit, task) <= now.getTime() || queueForTask(task.workKind as TaskKind, input) !== resource ||
       task.workDispatchLeaseUntil && task.workDispatchLeaseUntil > now || task.workRetryAt && task.workRetryAt > now) return null
     const where = { id: task.id, workGeneration: task.workGeneration, workState: 'READY' as const,
       workDispatchState: task.workDispatchState, workRetryAt: task.workRetryAt,
       workDispatchLeaseUntil: task.workDispatchLeaseUntil,
-      audit: { status: { not: 'FAILED' as const } },
+      workRecoveryUntil: task.workRecoveryUntil,
+      audit: { status: { not: 'FAILED' as const }, recoveryUntil: task.audit.recoveryUntil, createdAt: task.audit.createdAt },
       OR: [{ audit: { status: { not: 'COMPLETED' as const } } }, { workKind: { in: [...COMPLETION_TASK_KINDS] } }],
     }
     const reserved = task.workDispatchState === 'SENT' || task.workDispatchState === 'FAILED'
@@ -67,6 +72,7 @@ export async function claimTaskDelivery(taskId: string) {
             AND (${resource !== 'browser' || !input.primary} OR delivery."auditId" <> ${task.auditId}
               OR delivery."workInput"->>'primary' = 'true' OR delivery."createdAt" <= ${new Date(now.getTime() - 2 * DELIVERY_RECHECK_MS)})
             AND a.status <> 'FAILED' AND (a.status <> 'COMPLETED' OR delivery."workKind" IN (${Prisma.join([...COMPLETION_TASK_KINDS])}))
+            AND ${openDeliveryRecoverySql(now)}
             AND (${deliveryResourceSql}) = ${resource} LIMIT 1`
         yielding = waiting.length > 0
       }

@@ -12,6 +12,7 @@ import { httpArtifactSchema } from '../snapshots'
 import { readArtifact, taskKindSchema } from '../contracts'
 import { TASK_QUEUES, taskDeliveryWindow, queueForTask, deliveryResourceSql } from '../queues'
 import { reservedDeliveryQuery } from '../delivery-window'
+import { openDeliveryRecoverySql, taskRecoveryEndsAt } from '../recovery-window'
 
 const run = process.env.PROGRESSIVE_EXECUTION_DB_REQUIRED === 'true' ? describe : describe.skip
 
@@ -87,6 +88,32 @@ run('bounded progressive graph admission across independent resource queues', ()
       (VALUES ${Prisma.join(variants.map(item => Prisma.sql`(${item.kind}, ${JSON.stringify(item.input)}::jsonb)`))})
       AS delivery("workKind", "workInput")`)
     expect(rows.map(row => row.resource)).toEqual(variants.map(item => queueForTask(item.kind, item.input)))
+  })
+
+  it('uses the same recovery boundary for queue capacity and worker admission', async () => {
+    const now = new Date('2026-12-01T12:00:00Z')
+    const time = (offset: number) => new Date(now.getTime() + offset)
+    const cases = [
+      { kind: 'pagespeed', auditAge: -10_000, auditDeadline: -1, taskAge: -9_000, taskDeadline: null },
+      { kind: 'pagespeed', auditAge: -10_000, auditDeadline: 10_000, taskAge: -9_000, taskDeadline: 0 },
+      { kind: 'pagespeed', auditAge: -3_700_000, auditDeadline: null, taskAge: -1000, taskDeadline: null },
+      { kind: 'pagespeed', auditAge: -3_700_000, auditDeadline: 10_000, taskAge: -1000, taskDeadline: null },
+      { kind: 'prescription', auditAge: -3_700_000, auditDeadline: -1, taskAge: -1000, taskDeadline: null },
+      { kind: 'prescription', auditAge: -7_400_000, auditDeadline: -1, taskAge: -3_600_000, taskDeadline: null },
+      { kind: 'finalize', auditAge: -3_700_000, auditDeadline: -1, taskAge: -1000, taskDeadline: -1 },
+    ].map((entry, index) => ({ index, task: { workKind: entry.kind, createdAt: time(entry.taskAge),
+      workRecoveryUntil: entry.taskDeadline === null ? null : time(entry.taskDeadline) },
+    audit: { createdAt: time(entry.auditAge), recoveryUntil: entry.auditDeadline === null ? null : time(entry.auditDeadline) } }))
+    const rows = await prisma.$queryRaw<Array<{ position: number; open: boolean }>>`
+      SELECT test.position, (${openDeliveryRecoverySql(now)}) IS TRUE AS open FROM (VALUES
+      ${Prisma.join(cases.map(({ index, task, audit }) => Prisma.sql`(${index}::int, ${task.workKind}::text, ${task.createdAt}::timestamp,
+        ${task.workRecoveryUntil}::timestamp, ${audit.createdAt}::timestamp, ${audit.recoveryUntil}::timestamp)`))}
+      ) test(position, kind, task_date, task_deadline, audit_date, audit_deadline)
+      CROSS JOIN LATERAL (SELECT test.kind AS "workKind", test.task_date AS "createdAt", test.task_deadline AS "workRecoveryUntil") delivery
+      CROSS JOIN LATERAL (SELECT test.audit_date AS "createdAt", test.audit_deadline AS "recoveryUntil") a
+      ORDER BY test.position`
+    expect(rows.map(row => row.open)).toEqual(cases.map(({ audit, task }) => taskRecoveryEndsAt(audit, task) > now.getTime()))
+    expect(rows.map(row => row.open)).toEqual([false, false, false, true, true, false, true])
   })
 
   it('keeps reservation lookup independent of a large unclaimed and historical task backlog', async () => {
