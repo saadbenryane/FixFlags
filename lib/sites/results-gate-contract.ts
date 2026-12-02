@@ -7,7 +7,7 @@ export const publicPreviewChecks = {
 } as const
 
 const checkNames = Object.values(publicPreviewChecks).flat()
-export const PUBLIC_PREVIEW_REQUIRED_CHECKS = checkNames.filter(check => check !== 'indexing-directive')
+const requiredChecks = checkNames.filter(check => check !== 'indexing-directive')
 const result = z.enum(['passed', 'attention'])
 const observation = z.discriminatedUnion('check', [
   z.object({ check: z.literal('page-response'), result, pageResponse: pageResponseFactSchema.optional() }).strict().refine(
@@ -16,6 +16,11 @@ const observation = z.discriminatedUnion('check', [
   z.object({ check: z.enum(publicPreviewChecks.metadata), result }).strict(),
 ])
 export type SitePreviewObservation = z.infer<typeof observation>
+
+/** Indexing directives are only shown when the captured tag requests exclusion. */
+export function unconfirmedPublicPreviewChecks(observations: readonly SitePreviewObservation[]) {
+  return requiredChecks.filter(check => !observations.some(observation => observation.check === check))
+}
 
 export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
 export const SITE_PREVIEW_VERSION = '2'

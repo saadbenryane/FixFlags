@@ -1,3 +1,5 @@
+const previewCheckList = new Intl.ListFormat('en', { type: 'conjunction' })
+
 /** Public page preview and continuation into the saved Site. */
 export const SITE_RESULTS_GATE = {
   /** In line for a checking slot: nothing has run yet, so nothing is described as running. */
@@ -32,6 +34,7 @@ export const SITE_RESULTS_GATE = {
   attention: 'Needs attention',
   passed: 'Observed',
   limited: 'Coverage was limited. Only checks with confirmed observations appear here.',
+  unconfirmedChecks: (checks: string[]) => `We couldn’t confirm the ${previewCheckList.format(checks)} for this page.`,
   unavailable: 'We didn’t confirm any observations for this preview.',
   pageResponse: {
     success: (status: number) => `The public request ended with a successful response (HTTP ${status}).`,

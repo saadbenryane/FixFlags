@@ -92,6 +92,33 @@ describe('Site results gate', () => {
     expect(await loadSiteResultsGate(site, true)).toMatchObject({ state: 'ready', stage: 3, continuation: 'claim' })
   })
 
+  it.each([
+    { reportCompleteness: 'PARTIAL', descriptionConfirmed: true, limitedCoverage: false },
+    { reportCompleteness: 'FULL', descriptionConfirmed: false, limitedCoverage: true },
+  ])('uses the visible receipts to assess coverage when the Site review is $reportCompleteness', async ({
+    reportCompleteness, descriptionConfirmed, limitedCoverage,
+  }) => {
+    mocks.audit.mockResolvedValue({ url: site.url, status: 'COMPLETED', reportCompleteness })
+    function receipt(module: 'page-response' | 'metadata', checks: Array<{ key: string; complete: boolean }>) {
+      const taskId = `${module}-task`
+      return { taskId, targetKey: `module:${module}`, task: { targetKey: `task:p0:${module}` },
+        detail: { kind: 'site-module-check', version: 1, module, applicable: true, passed: false, pageUrl: site.url,
+          execution: { auditId: 'audit-1', taskId, checkVersion: 1, source: module === 'page-response' ? 'http' : 'rendered-dom', collectedAt: '2026-12-02T02:51:52Z' },
+          assertions: checks.map(check => ({ ...check, name: check.key, expected: 'Expected', observed: 'Observed',
+            passed: check.key !== 'title-presence', ...(check.key === 'page-response' ? { pageResponseQualified: true } : {}) })) } }
+    }
+    mocks.receipts.mockResolvedValue([
+      receipt('page-response', [{ key: 'page-response', complete: true }]),
+      receipt('metadata', [{ key: 'title-presence', complete: true }, { key: 'description-presence', complete: descriptionConfirmed },
+        { key: 'viewport-presence', complete: true }]),
+    ])
+    const view = await loadSiteResultsGate(site, false)
+    expect(view).toMatchObject({ state: 'ready', limitedCoverage })
+    expect(view.observations).toContainEqual({ check: 'title-presence', result: 'attention' })
+    expect(view.observations.some(row => row.check === 'description-presence')).toBe(descriptionConfirmed)
+    expect(view.observations.some(row => row.check === 'indexing-directive')).toBe(false)
+  })
+
   it('dates activity from a durable projection notice, independently of background audit writes', async () => {
     mocks.audit.mockResolvedValue({ status: 'CHECKING', createdAt: new Date('2026-11-12T10:00:00Z'),
       startedAt: new Date('2026-11-12T10:01:00Z'), updatedAt: new Date('2026-11-12T11:00:00Z'),

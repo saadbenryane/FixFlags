@@ -1283,9 +1283,18 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       const collected = await prisma.auditExecutionTask.findFirstOrThrow({ where: { auditId, targetKey: 'task:p0:browser', workKind: 'browser', workState: 'COMPLETED' },
         select: { id: true, workResult: true } })
       expect(collected.workResult).toMatchObject({ kind: 'browser', data: { metadata: { title: 'Example Domain' } } })
-      expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', state: 'ready',
-        observations: expect.arrayContaining([{ check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } }]) })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { reportCompleteness: true } }))
+        .toEqual({ reportCompleteness: 'PARTIAL' })
+      expect(readSitePreview(await read(), provisionalId)).toMatchObject({ kind: 'results_gate', state: 'ready', limitedCoverage: false,
+        observations: expect.arrayContaining([
+          { check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } },
+          { check: 'title-presence', result: expect.any(String) },
+          { check: 'description-presence', result: expect.any(String) },
+          { check: 'viewport-presence', result: expect.any(String) },
+        ]) })
       await browserExpect(page.getByText(RESULTS.pageResponse.success(200))).toBeVisible()
+      await browserExpect(page.getByRole('heading', { name: RESULTS.ready.title('example.com') })).toBeVisible()
+      await browserExpect(page.getByText(/we couldn’t confirm the|coverage was limited/i)).toHaveCount(0)
       const sourceFlags = await prisma.flag.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
       const sourcePages = await prisma.auditPage.findMany({ where: { auditId }, select: { id: true }, orderBy: { id: 'asc' } })
       await page.locator('[aria-labelledby="results-gate-title"]').getByRole('link', {
@@ -1337,6 +1346,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         transport: 'real public DNS, TLS and response, limited to GET or HEAD of the exact target',
         scope: 'local compiled application and worker, disposable database and Redis',
         sourceAuditId: auditId, nativeCollectionTaskId: collected.id, observedBeforeSignup: true, sameEvidenceClaimed: true,
+        previewCoverage: 'four required checks confirmed', siteReportCoverage: 'partial',
         monitoringActiveAfterClaim: false, openedMonitoringSettingsWithoutScheduling: true,
         providerTransport: signupProof ? 'Isolated loopback mail service' : 'External providers refused',
         fixtureAccount: signupProof ? 'ordinary browser signup, installed mail SDK with controlled loopback acceptance, native verification link and automatic sign-in'
