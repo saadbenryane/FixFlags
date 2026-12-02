@@ -67,6 +67,8 @@ const operationsProof = process.env.COMPILED_OPERATIONS_REQUIRED === 'true'
 const settingsProof = process.env.COMPILED_SETTINGS_REQUIRED === 'true'
 const browserProof = authProof || process.env.COMPILED_BROWSER_REQUIRED === 'true'
 const webProof = settingsProof || operationsProof || cliProof || sharedWatchProof || notificationProof || publicEntryProof || browserProof || process.env.COMPILED_WEB_REQUIRED === 'true'
+const uptimeOutageProofMs = 120_000
+const uptimeRecoveryProofMs = UPTIME_INTERVAL_MS + 90_000
 const run = webProof || interruptionProof || uptimeProof || watchProof || process.env.COMPILED_WORKER_REQUIRED === 'true' ? describe : describe.skip
 run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' against disposable services', () => {
   const userId = 'compiled-worker-' + randomUUID(), projectId = userId + '-site'
@@ -521,7 +523,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(worker?.exitCode, output).toBeNull()
       const monitor = await prisma.uptimeMonitor.findUnique({ where: { projectId: site.id } })
       expect(monitor, output).toMatchObject({ enabled: true, state: 'offline' })
-    }, { timeout: 120_000, interval: 1000 })
+    }, { timeout: uptimeOutageProofMs, interval: 1000 })
     const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.id } })
     const incident = await prisma.uptimeIncident.findFirstOrThrow({ where: { monitorId: monitor.id, recoveredAt: null } })
     const failed = await prisma.uptimeProbe.findMany({ where: { monitorId: monitor.id }, orderBy: { observedAt: 'asc' } })
@@ -538,7 +540,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       expect(worker?.exitCode, output).toBeNull()
       expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { id: monitor.id } })).toMatchObject({ state: 'online' })
       expect((await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })).recoveredAt).not.toBeNull()
-    }, { timeout: UPTIME_INTERVAL_MS + 90_000, interval: 1000 })
+    }, { timeout: uptimeRecoveryProofMs, interval: 1000 })
     const recovered = await prisma.uptimeIncident.findUniqueOrThrow({ where: { id: incident.id } })
     const probes = await prisma.uptimeProbe.findMany({ where: { monitorId: monitor.id }, orderBy: { observedAt: 'asc' } })
     expect(probes).toHaveLength(3)
@@ -564,7 +566,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
       transport: 'Public-scope URL and controlled DNS resolution, with native fetch routed only to the local HTTP target',
     }, null, 2))
     writeFileSync(join(directory, 'worker.log'), output)
-  }, 540_000)
+  }, uptimeOutageProofMs + uptimeRecoveryProofMs + 10_000)
 
   it.skipIf(!watchProof)('collects native Flags on the first opted-in Watch slot and leaves an unconfigured Site alone', async () => {
     async function createUnmonitoredSite(path: string) {
