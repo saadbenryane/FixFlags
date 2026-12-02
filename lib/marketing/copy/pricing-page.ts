@@ -93,7 +93,7 @@ export const PRICING_PLAN_TABLE = {
 
 export const PRICING_STORY = {
   title: `${PRODUCT_STORY.loop.join('. ')}.`,
-  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings, independent rechecks and scheduled care. The result explains what was checked and what remains unknown.',
+  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings and independent rechecks. You can also set up monitoring.',
   areasLabel: 'Areas FixFlags can look after',
   link: { label: 'See what gets checked', href: '/coverage' },
   compareLink: { label: 'How FixFlags compares', href: '/compare' },

@@ -15,6 +15,7 @@ import { requestScheduledSiteRun } from '../scheduled-runs'
 import { requestSiteRun } from '../run-requests'
 import { ensureDefaultMonitoring } from '../default-monitoring'
 import { commitScheduledRun, reconcileScheduledCompletions } from '../scheduled-completion'
+import { setProjectWatch } from '../monitoring-settings'
 import * as watchStorage from '../scheduled-watch-storage'
 import { markOutcomeRunsCouldNotVerify } from '../run-reconciliation'
 import { loadSiteRecord } from '@/lib/sites/ensure-site'
@@ -87,6 +88,34 @@ run('scheduled completion after cadence advancement', () => {
     await prisma.audit.update({ where: { id: auditId }, data: { status: 'FAILED', completedAt: new Date() } })
     await markOutcomeRunsCouldNotVerify(auditId, 'CONTROLLED_EXECUTION_FAILURE', 'Controlled execution failure')
   }
+
+  it('projects the first Watch check as pending until a scheduled completion is recorded', async () => {
+    await prisma.project.update({ where: { id: projectId }, data: { watchInterval: null, watchNextRunAt: null } })
+    async function expectMonitoring(label: string, lastRunAt: string | null) {
+      const home = await loadSiteHome(projectId, { ownerEvidence: true })
+      expect(home?.watch).toMatchObject({ label, lastRunAt })
+      expect(home?.presentation.monitoring.label).toBe(label)
+      expect((await loadSiteSummaries(userId)).find(site => site.id === projectId)?.presentation.monitoring.label).toBe(label)
+    }
+    await expectMonitoring('Not monitored', null)
+    await expect(setProjectWatch({ projectId, userId, interval: 'weekly' })).resolves.toEqual({ ok: true })
+    await expectMonitoring('First check pending', null)
+
+    const manual = await prisma.audit.create({ data: { projectId, userId, url: 'https://example.com/', status: 'COMPLETED', completedAt: new Date() } })
+    await classifyWatchResult(manual.id)
+    const request = await admit()
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).watchNextRunAt!.getTime())
+      .toBeGreaterThan(Date.now() + 6 * 86400_000)
+    await expectMonitoring('First check pending', null)
+
+    // Settle the admitted check through the production projection using controlled terminal evidence.
+    const completedAt = new Date()
+    await prisma.audit.update({ where: { id: request.auditId! }, data: { status: 'COMPLETED', completedAt, reportCompleteness: 'PARTIAL' } })
+    await prisma.runRequest.update({ where: { id: request.id }, data: { status: 'COMPLETED', completedAt, leaseUntil: null } })
+    await classifyWatchResult(request.auditId!)
+    await expectMonitoring('Weekly', completedAt.toISOString())
+    expect(provider.send).not.toHaveBeenCalled()
+  })
 
   it.each(['first setup', 'legacy target', 'explicit binding'] as const)('freezes the availability binding during %s', async mode => {
     const root = 'https://example.com/', url = mode === 'first setup' ? root : root + 'pricing'

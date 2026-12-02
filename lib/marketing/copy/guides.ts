@@ -134,7 +134,7 @@ export const WEBSITE_GUIDES: WebsiteGuide[] = [
       ], sourceIds: [0] },
       { id: 'publish-and-check', title: 'Copy, paste, and check the update', paragraphs: [
         'Copy the fix instructions and paste them into the chat where you built your website. You can also send them to a developer. Review the change and publish it. Then open the problem in FixFlags and select Recheck.',
-        'We check the live website again to see if the problem is gone. That is independent verification: a new check of the result, rather than relying on a message saying the edit is done. Save your website to keep getting scheduled checks.',
+        'We check the live website again to see if the problem is gone. That is independent verification: a new check of the result, rather than relying on a message saying the edit is done. You can set up monitoring after saving your website.',
       ] },
       { id: 'read-unknowns', title: 'Know what couldn’t be checked', paragraphs: [
         'Couldn’t verify means a check was blocked or could not finish. It does not count as a pass. A result applies to the pages and actions checked at that time. Scheduled checks leave time between runs, so keep reviewing important changes yourself too.',
@@ -166,7 +166,7 @@ export const WEBSITE_GUIDES: WebsiteGuide[] = [
       ], sourceIds: [0, 1] },
       { id: 'resolve-and-repeat', title: 'Check the fix after publishing', paragraphs: [
         'Copy the fix instructions, paste them where you built the website, review the change, and publish it. Then ask FixFlags to check the same problem again. This new check is independent verification of the live result.',
-        'If the page is blocked or the check cannot finish, you’ll see Couldn’t verify. Keep that problem open until you can confirm it works. Save your website if you want scheduled checks after launch.',
+        'If the page is blocked or the check cannot finish, you’ll see Couldn’t verify. Keep that problem open until you can confirm it works. For scheduled checks after launch, save your website and turn on monitoring.',
       ], sourceIds: [0] },
     ],
     example: { title: 'A contact page with an old link', paragraphs: [
@@ -222,7 +222,7 @@ export const WEBSITE_GUIDES: WebsiteGuide[] = [
       ] },
       { id: 'limits', title: 'Keep important limits in mind', paragraphs: [
         'Public website checks do not confirm every account permission or database access rule. Those need their own review. A page that could not be reached stays Couldn’t verify, rather than passing.',
-        'Save your website to get scheduled checks. If you change the main pages or signup process, review what gets checked so it still matches what your visitors need.',
+        'Choose a monitoring schedule in Settings. If you change the main pages or signup process, review what gets checked so it still matches what your visitors need.',
       ], sourceIds: [0] },
     ],
     example: { title: 'The phone menu works in preview, but not live', paragraphs: [
@@ -336,7 +336,7 @@ export const WEBSITE_GUIDES: WebsiteGuide[] = [
       ] },
       { id: 'after-launch', title: 'Keep checking after launch', paragraphs: [
         'Every new prompt can change more than you asked for. FixFlags checks the published site in a real browser, hands your AI tool fix instructions for anything broken, and checks the same page again after you publish the fix as independent verification. A check that cannot reach a page reports Couldn’t verify rather than guessing.',
-        'Save the website to keep scheduled checks running, and send a check after each deploy so a regression shows up before your visitors find it.',
+        'Set up monitoring to run scheduled checks. You can also start a check after each deploy to help catch returning problems early.',
       ], sourceIds: [0] },
     ],
     example: { title: 'A pricing link that only worked in the preview', paragraphs: [

@@ -1,5 +1,5 @@
 import { isAuditFinished } from './coverage'
-import { waitingForFullReview, watchBoardState, watchIsCovered } from './watch-state'
+import { waitingForFullReview, watchBoardState, watchFirstCheckPending, watchIsCovered } from './watch-state'
 import { categoryPresentation, flagCountLabel, freshnessLabel, monitoringPresentation, pageCoverageLabel,
   pagesCardPresentation, resultPresentation, runPresentation, type SitePresentation } from './presentation'
 import type { SiteHomeView } from './site-home'
@@ -41,8 +41,10 @@ export function projectHomePresentation(input: {
     assessmentResult: health.assessment.result,
     uptime: health.uptime,
   })
-  const monitoring = monitoringPresentation(watchState, site.watchInterval, site.watchEveryMinutes,
-    waitingForFullReview(site.watchLastError, site.watchBroadRetryAt))
+  const monitoring = monitoringPresentation(watchState, site.watchInterval, site.watchEveryMinutes, {
+    firstCheckPending: watchFirstCheckPending(watchState, site.watchLastRunAt),
+    fullReviewDelayed: waitingForFullReview(site.watchLastError, site.watchBroadRetryAt),
+  })
   const projectedRun = runPresentation({
     auditId: audit?.id ?? null,
     auditStatus: audit?.status ?? null,

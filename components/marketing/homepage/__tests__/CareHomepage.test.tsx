@@ -619,7 +619,7 @@ describe('comprehensive homepage experience', () => {
     expect(details).not.toHaveAttribute('open')
     fireEvent.click(within(section).getByText(C.notifications.detailTitle))
     expect(details).toHaveAttribute('open')
-    expect(within(details).getByText(C.notifications.detailBody)).toBeVisible()
+    expect(within(details).getByText(/save your website, then choose a monitoring schedule in settings/i)).toBeVisible()
     const opener = within(section).getByRole('button', { name: C.notifications.action })
     fireEvent.click(opener)
     const dialog = screen.getByRole('dialog')

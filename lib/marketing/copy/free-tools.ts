@@ -3,7 +3,7 @@ export const FREE_TOOLS_PAGE = {
   label: 'Free tools',
   websiteChecker: {
     title: 'Free website checker.',
-    body: 'Enter a public page you own or have permission to check. FixFlags will show what it can confirm before you sign up. Save your website to check more pages, get fix instructions and keep watching.',
+    body: 'Enter a public page you own or have permission to check. FixFlags will show what it can confirm before you sign up. Save your website to check more pages, get fix instructions and set up monitoring.',
     scope: 'What FixFlags checks',
     privacy: 'How we protect your results',
   },

@@ -18,6 +18,8 @@ import { LazySiteChat } from './LazySiteChat'
 import { SiteMonitoringMenu } from './SiteMonitoringMenu'
 import { SiteResourceBoundary } from './SiteResourceBoundary'
 import { watchNextCheck } from '@/lib/sites/monitoring-schedule'
+import { MONITORING_SCHEDULE_COPY } from '@/lib/marketing/copy/monitoring'
+import { watchFirstCheckPending } from '@/lib/sites/watch-state'
 import { siteContinuationHref, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
@@ -104,6 +106,7 @@ function SiteShellContent({
     renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id, close)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />
 
   const analyzing = presentation.run.state === 'queued' || presentation.run.state === 'running'
+  const firstCheckPending = watchFirstCheckPending(watch.state, watch.lastRunAt)
 
   return <SiteWorkspaceFrame current={{ id: siteId, host, name: ownsSite ? presentation.identity.name : host }} panelNavigation={navigation('Site')} mobileHeader={<><Logo variant="lockup" size="sm" href={signedIn ? '/dashboard' : '/'} />
       <ReportMobileNav showAdmin={user?.isAdmin} />
@@ -119,8 +122,8 @@ function SiteShellContent({
           heading={canvasTitle ? <><h1 tabIndex={-1}>{canvasTitle}</h1>{description ? <p>{description}</p> : null}</> : null}
           // When it was checked sits with how often it is checked; the Site's actions follow on the right.
           actions={<><span className={styles.checkStatus}>{analysisStatus ?? (analysisView ? <LiveSiteAnalysisDetails siteId={siteId} /> : analyzing ? <AnalysisDetails statusLabel={presentation.run.label} active disconnected={false} /> : null)}</span><SiteMonitoringMenu label={watch.label}
-            state={watch.state === 'watching' ? 'healthy' : watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : 'unknown'}
-            nextCheck={watchNextCheck(watch.state, watch.nextRunAt)}
+            state={watch.state === 'delayed' || watch.state === 'quota' ? 'attention' : watch.state === 'watching' && !firstCheckPending ? 'healthy' : 'unknown'}
+            nextCheck={firstCheckPending ? MONITORING_SCHEDULE_COPY.firstCheckPending : watchNextCheck(watch.state, watch.nextRunAt)}
             reviewRecovery={watch.reviewRecovery}
             priorityChecks={ownsSite ? watch.priorityChecks?.map(check => ({
               ...check, href: siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(check.id)}`,

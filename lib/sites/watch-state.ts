@@ -58,6 +58,11 @@ export function watchIsCovered(state: WatchBoardState): boolean {
   return state === 'watching'
 }
 
+/** The cadence is committed before the scheduler finishes its first check. */
+export function watchFirstCheckPending(state: WatchBoardState, lastRunAt: Date | string | null): boolean {
+  return state === 'watching' && lastRunAt === null
+}
+
 export function waitingForFullReview(error: string | null, retryAt?: Date | null): boolean {
   return error === WATCH_MESSAGES.broadRetryPending && Boolean(retryAt)
 }

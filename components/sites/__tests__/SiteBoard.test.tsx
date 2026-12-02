@@ -476,6 +476,20 @@ describe('SiteBoard chrome', () => {
     expect(screen.queryByRole('link', { name: 'Set up monitoring', exact: true })).not.toBeInTheDocument()
   })
 
+  it('does not present a future cadence slot as the first monitoring result', () => {
+    const view = boardView()
+    view.watch = { ...view.watch, label: 'First check pending', state: 'watching', interval: 'weekly',
+      nextRunAt: '2099-10-11T09:00:00.000Z', lastRunAt: null }
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
+    const monitoring = screen.getByRole('button', { name: 'Monitoring: First check pending' })
+    expect(monitoring).toHaveAttribute('data-state', 'unknown')
+    fireEvent.click(monitoring)
+    const panel = within(screen.getByRole('region', { name: 'Monitoring' }))
+    expect(panel.getByText('Monitoring is on. Your first scheduled check hasn’t finished yet.')).toBeVisible()
+    expect(panel.queryByText(/^Next check/)).not.toBeInTheDocument()
+    expect(panel.getByRole('link', { name: 'Edit schedule' })).toBeVisible()
+  })
+
   it('opens the scheduled visitor action from the same monitoring control on Timeline', () => {
     const view = boardView()
     view.watch = { ...view.watch, label: 'Paused', state: 'paused', interval: 'daily', nextRunAt: '2099-10-11T09:00:00.000Z',

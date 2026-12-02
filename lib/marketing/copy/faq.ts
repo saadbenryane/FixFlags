@@ -70,7 +70,7 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'When does monitoring start?',
-    answer: 'Monitoring starts when you save a schedule in your website’s Settings. Settings shows when the next check is due. For a paused website, select Resume monitoring.',
+    answer: 'Monitoring starts when you save a schedule in your website’s Settings. A new schedule starts with First check pending. For a paused website, select Resume monitoring.',
     learnMore: { href: '/docs/site-care#watch', label: 'Understand monitoring' },
   },
   {

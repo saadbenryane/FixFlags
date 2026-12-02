@@ -115,18 +115,20 @@ export function SiteCheckAddressForm({ siteId, address, onRefresh }: { siteId: s
   </form>
 }
 
-export function SiteMonitoringSettingsPanel({ label, paused, scheduled, attention = false, nextCheck, reviewRetry, lastCheck, lastError, busy = false, onEdit, onPause, addressForm, coverage, notice, editor }: {
+export function SiteMonitoringSettingsPanel({ label, paused, scheduled, attention = false, pendingCadence, nextCheck, reviewRetry, lastCheck, lastError, busy = false, onEdit, onPause, addressForm, coverage, notice, editor }: {
   label: string; paused: boolean; scheduled: boolean; attention?: boolean; nextCheck?: string | null; reviewRetry?: string | null; lastCheck?: string | null;
+  pendingCadence?: string | null;
   lastError?: string | null; busy?: boolean; onEdit: () => void; onPause: (paused: boolean) => void;
   addressForm?: ReactNode; coverage?: ReactNode; notice?: ReactNode; editor?: ReactNode;
 }) {
   return <SiteSettingsSection id="watch" tabIndex={-1}>
     <PanelHeading icon={Clock3} title={S.monitoring} description={S.monitoringBody} />
-    <div className={styles.schedule}><span className={styles.scheduleLabel}><i data-active={scheduled && !paused && !attention} data-attention={attention && !paused} aria-hidden />{paused ? S.paused : label}</span>
+    <div className={styles.schedule}><span className={styles.scheduleLabel}><i data-active={scheduled && !paused && !attention && !pendingCadence} data-attention={attention && !paused} aria-hidden />{paused ? S.paused : label}</span>
       <div className={styles.actions}><Button variant="outline" disabled={busy} onClick={onEdit}>{scheduled ? M.edit : SITE_BOARD_COPY.watchSetup}</Button>
         {scheduled ? <Button variant="ghost" disabled={busy} onClick={() => onPause(!paused)}>{paused ? S.resume : S.pause}</Button> : null}</div>
     </div>
-    {((nextCheck || reviewRetry) && !paused) || lastCheck ? <dl className={styles.facts}>
+    {((pendingCadence || nextCheck || reviewRetry) && !paused) || lastCheck ? <dl className={styles.facts}>
+      {pendingCadence && !paused ? <div><dt>{M.frequency}</dt><dd>{pendingCadence}</dd></div> : null}
       {nextCheck && !paused ? <div><dt>{reviewRetry ? M.priorityCheck : S.next}</dt><dd>{nextCheck}</dd></div> : null}
       {reviewRetry && !paused ? <div><dt>{M.fullReviewRetry}</dt><dd>{reviewRetry}</dd></div> : null}
       {lastCheck ? <div><dt>{S.last}</dt><dd>{lastCheck}</dd></div> : null}

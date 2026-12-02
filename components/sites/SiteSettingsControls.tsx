@@ -22,6 +22,8 @@ import { useSiteAction } from '@/hooks/useSiteAction'
 import { SiteActionFeedback } from './SiteActionFeedback'
 import { SITE_SETTINGS_COPY } from '@/lib/marketing/copy/site-settings'
 import type { SiteJourneyFocus } from '@/lib/sites/settings-contract'
+import { scheduleFromWatch, scheduleLabel } from '@/lib/sites/monitoring-schedule'
+import { watchFirstCheckPending } from '@/lib/sites/watch-state'
 
 export function SiteSettingsControls({
   siteId,
@@ -49,6 +51,7 @@ export function SiteSettingsControls({
   const [removalOpen, setRemovalOpen] = useState(false)
   const removalOpener = useRef<HTMLElement | null>(null)
   const paused = watch.state === 'paused'
+  const firstCheckPending = watchFirstCheckPending(watch.state, watch.lastRunAt)
   useEffect(() => {
     const hash = window.location.hash
     if (hash === '#connections' || hash.startsWith('#connection-')) router.replace(`/sites/${siteId}?view=integrations${hash}`)
@@ -112,7 +115,8 @@ export function SiteSettingsControls({
       {websiteName !== undefined ? <SiteIdentitySettingsPanel siteId={siteId} name={websiteName} observation={initial.observedSiteName} onRefresh={onRefresh} /> : null}
       <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
         attention={watch.state === 'delayed' || watch.state === 'quota'}
-        nextCheck={formatEvidenceTimestamp(watch.reviewRecovery ? watch.reviewRecovery.priorityCheckAt : watch.nextRunAt)}
+        pendingCadence={firstCheckPending ? scheduleLabel(scheduleFromWatch(watch.interval, watch.everyMinutes)) : null}
+        nextCheck={firstCheckPending ? null : formatEvidenceTimestamp(watch.reviewRecovery ? watch.reviewRecovery.priorityCheckAt : watch.nextRunAt)}
         reviewRetry={formatEvidenceTimestamp(watch.reviewRecovery?.retryAt)}
         lastCheck={watch.lastRunAt ? formatEvidenceTimestamp(watch.lastRunAt) : null}
         lastError={watch.lastError} busy={busy} onEdit={() => setScheduleOpen(true)} onPause={value => void setMonitoringPaused(value)}

@@ -16,7 +16,7 @@ import {
   siteSortRank,
   type SitePresentation,
 } from '@/lib/sites/presentation'
-import { waitingForFullReview, watchBoardState } from '@/lib/sites/watch-state'
+import { waitingForFullReview, watchBoardState, watchFirstCheckPending } from '@/lib/sites/watch-state'
 import { siteCardHealth } from '@/lib/sites/site-health'
 import { siteCoverageExecutionSelect, siteObservationExecutionSelect } from './site-execution'
 import { currentOutcomeAssessment } from '../outcome-assessment'
@@ -90,6 +90,7 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), sit
       watchTargetRevision: true,
       watchEveryMinutes: true,
       watchNextRunAt: true,
+      watchLastRunAt: true,
       watchLastError: true,
       watchBroadRetryAt: true,
       watchConsecutiveFailures: true,
@@ -284,8 +285,10 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), sit
         } : null,
       },
       result,
-      monitoring: monitoringPresentation(watchState, watchInterval ?? null, project.watchEveryMinutes,
-        waitingForFullReview(project.watchLastError, project.watchBroadRetryAt)),
+      monitoring: monitoringPresentation(watchState, watchInterval ?? null, project.watchEveryMinutes, {
+        firstCheckPending: watchFirstCheckPending(watchState, project.watchLastRunAt),
+        fullReviewDelayed: waitingForFullReview(project.watchLastError, project.watchBroadRetryAt),
+      }),
       coverage: {
         pagesReached,
         pagesExpected,

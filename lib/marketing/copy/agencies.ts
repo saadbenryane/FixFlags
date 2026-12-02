@@ -15,7 +15,7 @@ export const AGENCIES_PAGE = {
     { title: 'Check without touching the site', body: 'Paste the client’s URL. FixFlags opens the live site in a real browser and tries its pages and main actions. No tag, plugin, or client access is needed for public pages.' },
     { title: 'Hand off the fix', body: 'Each Flag has its evidence and fix instructions. Send them to the person who maintains the site, or use them in the tool where you make changes.' },
     { title: 'Confirm the fix', body: 'After the fix is published, Recheck runs the same check on the same page. When it passes, the Flag shows a Verified receipt: the page, when the problem was found, and when the fix was confirmed.' },
-    { title: 'Catch the next break', body: 'Save the Site to keep watching it. Add one request to the deploy pipeline to check after every release, and get an email when a fixed problem comes back.' },
+    { title: 'Catch the next break', body: 'Choose a monitoring schedule for each website. You can also run a check after every release and choose email alerts when a fixed problem comes back.' },
   ],
   example: {
     title: 'A release leaves a client’s pricing page unavailable',

@@ -156,7 +156,7 @@ export function monitoringPresentation(
   state: WatchBoardState,
   interval: WatchInterval | null,
   everyMinutes?: number | null,
-  fullReviewDelayed = false,
+  options: { fullReviewDelayed?: boolean; firstCheckPending?: boolean } = {},
 ): SitePresentation['monitoring'] {
   const mapped: MonitoringState = state === 'watching'
     ? interval ?? 'not_monitored'
@@ -165,8 +165,9 @@ export function monitoringPresentation(
       : state === 'off'
         ? 'not_monitored'
         : state
-  const label = mapped === 'custom' ? scheduleLabel(scheduleFromWatch(interval, everyMinutes))
-    : mapped === 'delayed' && fullReviewDelayed ? SITE_PRESENTATION_COPY.fullReviewDelayed : SITE_PRESENTATION_COPY.monitoring[mapped]
+  const label = state === 'watching' && options.firstCheckPending ? SITE_PRESENTATION_COPY.firstWatchCheckPending
+    : mapped === 'custom' ? scheduleLabel(scheduleFromWatch(interval, everyMinutes))
+    : mapped === 'delayed' && options.fullReviewDelayed ? SITE_PRESENTATION_COPY.fullReviewDelayed : SITE_PRESENTATION_COPY.monitoring[mapped]
   return { state: mapped, label }
 }
 

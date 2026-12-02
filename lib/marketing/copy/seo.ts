@@ -9,7 +9,7 @@ import { FREE_TOOLS_PAGE } from './free-tools'
 import { AGENCIES_PAGE } from './agencies'
 
 export const SEO = {
-  websiteChecker: { title: 'Free website checker | FixFlags', description: 'Enter a public website URL to see what FixFlags can confirm. Start with useful findings and save your site for scheduled checks.' },
+  websiteChecker: { title: 'Free website checker | FixFlags', description: 'Enter a public website URL to see what FixFlags can confirm. Save your findings and set up monitoring on your own schedule.' },
   solutions: { title: SOLUTIONS_INDEX.searchTitle, description: SOLUTIONS_INDEX.description },
   resources: { title: RESOURCES_INDEX.searchTitle, description: RESOURCES_INDEX.description },
   searchReadiness: { title: PRODUCT_PAGES['search-readiness'].searchTitle, description: PRODUCT_PAGES['search-readiness'].description },

@@ -123,7 +123,7 @@ export const PRODUCT_PAGES = {
   'website-monitoring': {
     label: 'Stay protected.',
     title: 'Your website matters. Keep it working.',
-    description: 'Save your website and let FixFlags check it on a schedule. See when something needs attention, what changed and what a fresh check confirms.',
+    description: 'Choose a schedule and let FixFlags check your website. See when something needs attention, what changed and what a fresh check confirms.',
     searchTitle: 'Website monitoring and ongoing website care | FixFlags',
     fieldHint: 'Check a public page first, then save your website to set up monitoring.',
     evidence: availabilityEvidence,
@@ -204,7 +204,7 @@ export const SOLUTION_PAGES = {
     checks: [
       { title: 'Start where customers start', body: 'Use the treatment, class, venue or appointment page with the primary Book button.' },
       { title: 'Follow the handoff', body: 'Find broken destinations and unreachable steps in the scope FixFlags can observe. Third-party widgets and sign-in may limit what can be confirmed.' },
-      { title: 'Watch your entry pages', body: 'Save your site for scheduled checks. Review fresh evidence after changing a provider, link or service page.' },
+      { title: 'Watch your entry pages', body: 'Set up monitoring for scheduled checks. Review fresh evidence after changing a provider, link or service page.' },
     ],
     questions: [
       { question: 'Will FixFlags reserve an appointment?', answer: 'Public checks stop before making a reservation. If a provider blocks access, the result reflects what could be reached and what remains unconfirmed.' },
@@ -294,7 +294,7 @@ export const CAMPAIGNS = {
   },
   'website-care': {
     title: "Who's looking after your website?",
-    description: 'See what needs attention today. Save your website to check it on a schedule and get updates when the evidence changes.',
+    description: 'See what needs attention today. Set up monitoring for scheduled checks and updates when the evidence changes.',
     destination: PRODUCT_PAGES['website-monitoring'],
     fieldHint: 'Start with your homepage or a page your business relies on.',
   },

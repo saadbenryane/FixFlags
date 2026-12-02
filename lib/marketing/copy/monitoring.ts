@@ -101,6 +101,7 @@ export const MONITORING_SCHEDULE_COPY = {
   saveFailed: 'Could not save this schedule.',
   differentSchedule: 'The saved schedule differs from your selection.',
   notScheduled: 'No next check scheduled',
+  firstCheckPending: 'Monitoring is on. Your first scheduled check hasn’t finished yet.',
   due: 'Next check due now',
   overdue: 'Scheduled check overdue',
   scheduled: 'Next check scheduled',

@@ -41,7 +41,7 @@ Copying a prompt or publishing a change does not close a Flag. FixFlags needs fr
 
 ## Watch
 
-Open **Settings** and select **Set up monitoring**. Choose a check frequency and select **Save schedule**. Settings shows your next check time and lets you change or pause the schedule. To restart a paused schedule, select **Resume monitoring**.
+Open **Settings** and select **Set up monitoring**. Choose a check frequency and select **Save schedule**. A new schedule starts with **First check pending**. Settings shows the last completed check once a result is available. To restart a paused schedule, select **Resume monitoring**.
 
 Scheduled monitoring checks the areas FixFlags supports for your website. Read each area's results to see what was checked and what could not be checked.
 

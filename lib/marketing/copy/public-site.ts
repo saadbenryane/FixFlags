@@ -7,13 +7,13 @@ export const PUBLIC_SITE_COPY = {
   guide: 'Read the guide',
   nextTitle: 'See how your website is doing.',
   nextTitleLines: ['See how your website', 'is doing.'] as const,
-  nextBody: 'Start with a free check. Save your website to get copy-and-paste fix instructions and scheduled checks.',
+  nextBody: 'Start with a free check. Save your website to get copy-and-paste fix instructions and set up monitoring.',
   howItWorks: {
     label: 'Product',
     title: 'Everything your website needs to perform better.',
     body: 'See what your website needs, know what to fix first and verify the change after you publish. Scheduled checks help you keep it working.',
     steps: [
-      { id: 'check', label: PRODUCT_STORY.loop[0], title: 'Enter your website.', body: 'We check the public page you enter for free. Save your website to check more pages and keep getting scheduled checks.' },
+      { id: 'check', label: PRODUCT_STORY.loop[0], title: 'Enter your website.', body: 'We check the public page you enter for free. Save your website to check more pages and choose a monitoring schedule.' },
       { id: 'flag', label: PRODUCT_STORY.loop[1], title: 'See what needs fixing.', body: 'See broken pages, slow loading, and other problems. Each problem, called a Flag, shows what happened and where.' },
       { id: 'fix', label: PRODUCT_STORY.loop[2], title: 'Know what to fix.', body: 'Use the instructions yourself or share them with your developer, agency or AI tool. You control when the update goes live.' },
     ],
@@ -21,7 +21,7 @@ export const PUBLIC_SITE_COPY = {
     evidenceBody: 'Start with confirmed problems that block important pages or customer actions. A Flag shows what FixFlags observed. A suggestion gives you an improvement to consider. An incomplete check shows where we need more evidence.',
     outcomesTitle: 'Look after the parts of your website that matter.',
     setupTitle: 'Just your website address.',
-    setupBody: 'Nothing to install for public pages. Save your website to get fix instructions and keep it checked on a schedule.',
+    setupBody: 'Nothing to install for public pages. Save your website to get fix instructions and set up monitoring.',
     setupLink: 'See what we can check',
     monitor: {
       title: 'Check the steps visitors take.',
