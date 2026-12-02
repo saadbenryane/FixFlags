@@ -4,7 +4,7 @@ import { getAuditBrowser, closeBrowser } from '../../screenshot'
 import { createAuditPage } from '../../browser/page-session'
 import { MOBILE_CAPTURE_PROFILE } from '../../browser/capture-profile'
 import { collectMobileNavigation } from '../mobile-navigation'
-import { mobileNavigationFlags } from '../mobile-navigation-evidence'
+import { mobileNavigationFlags, readMobileNavigationTarget } from '../mobile-navigation-evidence'
 
 const run = process.env.KEYBOARD_BROWSER_REQUIRED === 'true' ? describe : describe.skip
 run('native mobile navigation', () => {
@@ -51,4 +51,53 @@ run('native mobile navigation', () => {
       server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     }
   }, 35_000)
+
+  it('observes the drawer bound on open and verifies it through the original button', async () => {
+    let mode: 'hidden-link' | 'repaired' | 'unbound' = 'hidden-link', mounts = 0
+    const server = createServer((_request, response) => {
+      const dialogId = 'mounted-drawer-' + ++mounts
+      const drawer = '<div role="dialog" id="' + dialogId + '"><nav aria-label="Main menu">' +
+        '<a href="/pricing">Pricing</a><a href="/support"' + (mode === 'hidden-link' ? ' hidden' : '') + '>Support</a></nav></div>'
+      response.setHeader('content-type', 'text/html')
+      response.end('<!doctype html><html><head><title>Useful service</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+        '<body><header><nav style="display:none"><a href="/desktop-only">Desktop help</a></nav>' +
+        '<button type="button" id="opener" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false">Menu</button></header>' +
+        '<main><h1>Useful service for teams</h1><p>Explore our plans and support options.</p></main>' +
+        '<script>const button = document.getElementById("opener"); button.addEventListener("click", () => setTimeout(() => {' +
+        'document.body.insertAdjacentHTML("beforeend", ' + JSON.stringify(drawer) + ');' +
+        'button.setAttribute("aria-expanded", "true"); button.setAttribute("aria-label", "Close");' +
+        'button.setAttribute("aria-controls", ' + JSON.stringify(mode === 'unbound' ? 'different-panel' : dialogId) + ');' +
+        'document.querySelector("header").setAttribute("aria-hidden", "true");' +
+        '}, 100));</script></body></html>')
+    })
+    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+    const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+    async function observe(selectors?: string[]) {
+      const session = await createAuditPage(await getAuditBrowser(), url, { profile: MOBILE_CAPTURE_PROFILE, allowLocalhost: true,
+        journeySafe: true, deadline: Date.now() + 10_000 })
+      try { return await collectMobileNavigation(session.page, Date.now() + 6_000, { selectors }) }
+      finally { session.disposeNetwork(); await session.page.context().close() }
+    }
+    try {
+      const failure = await observe()
+      expect(failure.observations).toMatchObject([{ selector: '#opener', complete: true, opened: false,
+        links: [{ label: 'Pricing', reachable: true }, { label: 'Support', reachable: false }] }])
+      const flags = mobileNavigationFlags(failure.observations, url)
+      expect(flags).toHaveLength(1)
+      const target = readMobileNavigationTarget(flags[0].evidenceTargets?.[0])
+      expect(target?.selector).toBe('#opener')
+      mode = 'repaired'
+      const verified = await observe([target!.selector])
+      expect(verified).toMatchObject({ applicable: true, complete: true, observations: [{ selector: target!.selector,
+        context: target!.context, opened: true, links: [{ reachable: true }, { reachable: true }] }] })
+      expect(verified.observations[0].links.map(link => link.identity)).toEqual(target!.members)
+      mode = 'unbound'
+      const unconfirmed = await observe([target!.selector])
+      expect(unconfirmed).toMatchObject({ applicable: true, complete: false,
+        observations: [{ opened: false, complete: false, links: [] }] })
+      expect(mobileNavigationFlags(unconfirmed.observations, url)).toEqual([])
+    } finally {
+      server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  }, 25_000)
 })
