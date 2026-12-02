@@ -131,23 +131,42 @@ retention cleanup. Unknown names remain untouched.
 
 Keep the recovery private key independently from the backup job and credentials.
 Retain every key needed by the stored manifests; prove recovery with a replacement
-key before retiring an older key.
-For a restore, download the selected encrypted object only into an approved
-isolated recovery environment. Verify its SHA-256 and byte count against the
-stored manifest, decrypt with the retained age key and restore its custom-format
-archive into a separate compatible PostgreSQL service. Recheck schema history,
-application readability and retained evidence custody before any deliberate
-cutover. A verified upload does not prove recoverability until that restore is
-exercised. Never restore over the production database as a test.
+key before retiring an older key. Retain the verified producer receipt independently
+of the object store. Its `key` and `sha256` identify the recovery point.
 
-Local checks: `python3 -m unittest discover -s ops/database-backup -p 'test_*.py'`
-exercises failed dumps, corrupt remote bytes/manifests, deadline handling,
-temporary-file cleanup and retention ordering. The packaged PostgreSQL 18 job
-also passes a native synthetic rehearsal using
-actual age encryption and AWS CLI against verified local TLS storage, followed
-by decryption and restore into a separate database with matching task/receipt
-custody. The fixture and key are deleted. This does not activate or certify
-production retention.
+Run `ops/database-backup/restore.py` in the packaged image in an approved isolated
+recovery environment, as the non-root `postgres` user. Give it read-only object
+credentials, the existing `BACKUP_S3_ENDPOINT` and `BACKUP_BUCKET`, and these inputs:
+
+- `RESTORE_OBJECT_KEY` and `RESTORE_EXPECTED_SHA256` from the producer receipt.
+- `RESTORE_AGE_IDENTITY_FILE=/keys/recovery.age` for the separately held key, mounted read-only.
+- `RESTORE_SCRATCH_DIR=/recovery` for approved encrypted scratch storage with space for the encrypted archive and restored database.
+
+```sh
+docker run --rm --read-only --user postgres --tmpfs /tmp:rw,mode=1777 \
+  --env-file "$FIXFLAGS_RECOVERY_ENV" \
+  --mount "type=bind,src=$FIXFLAGS_ENCRYPTED_SCRATCH,dst=/recovery" \
+  --mount "type=bind,src=$FIXFLAGS_RECOVERY_KEY,dst=/keys/recovery.age,readonly" \
+  --entrypoint python3 "$FIXFLAGS_BACKUP_IMAGE" /opt/fixflags/restore.py
+```
+
+The file and scratch mounts must be accessible to the container's `postgres` user.
+The command checks the size and SHA-256 before decryption. It restores in a single
+transaction into a fresh PostgreSQL cluster reachable only through a private local
+socket. It reports migration status and counts from the restored Sites, audits,
+Flags, tasks and verification receipts, then removes its scratch files. Retain
+the recovery receipt and exercise application readability and evidence custody
+before any deliberate cutover. [PostgreSQL restore options](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
+Run `python3 -m unittest discover -s ops/database-backup -p 'test_*.py'` for the
+local checks. The suite exercises failed dumps, corrupt remote bytes and
+manifests, deadline handling, temporary-file cleanup and retention ordering.
+On December 2, the packaged PostgreSQL 18 image published an encrypted test
+archive with age and the AWS CLI against a local TLS storage fixture. The
+rehearsal restored matching records into a separate database, rejected corrupt
+ciphertext and the wrong key, and removed its scratch files. Production recovery
+still requires a current archive in approved independent storage and a separate
+recovery run with the retained key.
 
 Railway documents that volume deletion removes its snapshots in its
 [backup reference](https://docs.railway.com/volumes/backups). Its

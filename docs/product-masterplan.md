@@ -21,6 +21,8 @@ Use the existing modular monolith, progressive execution, evidence receipts and 
 
 The [next evolution evidence and commercial decisions](product/next-evolution.md) record the November 29 owner-approved vision, production observations and the rationale for the choices below. This document owns implementation order and acceptance. Paid enrollment, public MCP/CLI discovery, repository execution and unvalidated connections retain separate gates. Existing authorized API and machine-client consumers still require compatible shared facts. The recovery runbook records existing backup and restore evidence and the separate approval needed for persistent production backup operations.
 
+The December 2 recovery rehearsal restored encrypted test records in a separate PostgreSQL 18 database and rejected both corruption and an incorrect key. The production recovery gate still requires a current archive in independently administered storage and a rehearsal with the retained key. [Recovery procedure](release-evidence-runbook.md)
+
 Completion requires meaningful functional evidence, trustworthy shared facts, coherent implementation, a minimal usable interface and representative integrated app/database/queue/worker behavior. Local observations, real-provider effects, natural scheduling, human usability and deployed identity retain separate acceptance.
 
 ## Delivery decisions for website care

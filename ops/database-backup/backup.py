@@ -14,31 +14,33 @@ PREFIX = "fixflags/postgres/v1/"
 KEY = re.compile(r"^" + re.escape(PREFIX) + r"\d{8}T\d{6}Z-[a-f0-9]{32}\.dump\.age(?:\.json)?$")
 
 
-def configuration(env):
-    required = ["DATABASE_URL", "BACKUP_S3_ENDPOINT", "BACKUP_BUCKET", "BACKUP_AGE_RECIPIENT",
-                "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION"]
+def storage_configuration(env):
+    required = ["BACKUP_S3_ENDPOINT", "BACKUP_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION"]
     if any(not env.get(name, "").strip() for name in required):
         raise ValueError("Required backup configuration is missing")
     endpoint = urlsplit(env["BACKUP_S3_ENDPOINT"])
-    database = urlsplit(env["DATABASE_URL"])
     if endpoint.scheme != "https" or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
         raise ValueError("Backup endpoint must be an explicit HTTPS origin")
-    if endpoint.path not in ("", "/") or database.scheme not in ("postgres", "postgresql") or not database.hostname:
-        raise ValueError("Backup source or destination is invalid")
+    if endpoint.path not in ("", "/"):
+        raise ValueError("Backup endpoint must be an explicit HTTPS origin")
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", env["BACKUP_BUCKET"]):
         raise ValueError("Backup bucket must be explicitly named")
-    if not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", env["BACKUP_AGE_RECIPIENT"]):
+    return {"endpoint": env["BACKUP_S3_ENDPOINT"], "bucket": env["BACKUP_BUCKET"]}
+
+
+def configuration(env):
+    storage = storage_configuration(env)
+    if not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", env.get("BACKUP_AGE_RECIPIENT", "")):
         raise ValueError("An age X25519 public recipient is required")
     postgres_environment(env)
     days = int(env.get("BACKUP_RETENTION_DAYS", "30"))
     if days < 7 or days > 365:
         raise ValueError("Backup retention must be between 7 and 365 days")
-    return {"endpoint": env["BACKUP_S3_ENDPOINT"], "bucket": env["BACKUP_BUCKET"],
-            "recipient": env["BACKUP_AGE_RECIPIENT"], "days": days}
+    return {**storage, "recipient": env["BACKUP_AGE_RECIPIENT"], "days": days}
 
 
 def postgres_environment(env):
-    source = urlsplit(env["DATABASE_URL"])
+    source = urlsplit(env.get("DATABASE_URL", ""))
     if source.scheme not in ("postgres", "postgresql") or not source.hostname or not source.username or source.fragment:
         raise ValueError("Explicit PostgreSQL connection identity is required")
     values = {"PGHOST": unquote(source.hostname), "PGPORT": str(source.port or 5432),
@@ -156,7 +158,7 @@ def publish(config, commands, now):
             if modified < cutoff:
                 commands.run(aws + ["s3api", "delete-object", "--bucket", config["bucket"], "--key", item_key])
                 deleted += 1
-        return {"createdAt": manifest["createdAt"], "bytes": size, "sha256": digest,
+        return {"key": key, "createdAt": manifest["createdAt"], "bytes": size, "sha256": digest,
                 "verified": True, "prunedObjects": deleted, "retentionDays": config["days"]}
 
 
