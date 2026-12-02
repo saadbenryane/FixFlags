@@ -87,11 +87,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     slug: 'weekly-watch', categoryId: 'watch-and-notifications', title: 'Monitoring during open beta',
-    excerpt: "See your check schedule or change its interval.", popular: true,
-    searchTokens: ['watch', 'weekly', 'schedule', 'monitoring', 'free'], updatedAt: '2026-10-13', estimatedReadMinutes: 2,
+    excerpt: "Turn on scheduled checks or change when they run.", popular: true,
+    searchTokens: ['watch', 'weekly', 'schedule', 'monitoring', 'free'], updatedAt: '2026-12-02', estimatedReadMinutes: 2,
     body: [
       { type: "p", text: PUBLIC_OFFER.free },
-      { type: "steps", items: ["Save the website to your account. FixFlags sets a default monitoring schedule for new websites.", "Open Settings to see the interval and next check time.", "To change the interval, choose a schedule and save it."] },
+      { type: "steps", items: ["Save the website to your account.", "Open Settings and select Set up monitoring.", "Choose when to check your website and select Save schedule. Settings shows when the next check is due."] },
       { type: "p", text: "You can pause or restart monitoring in Settings. A website you previously paused stays paused. Check again starts a check now without changing your schedule." },
       { type: "p", text: "Monitoring checks the supported areas for your website. Read any limits beside the results. Routine successful checks stay quiet; Settings shows delayed or failed scheduled checks." },
     ], related: ['notification-preferences', 'free-and-pro'], relatedDocs: ['site-care'],

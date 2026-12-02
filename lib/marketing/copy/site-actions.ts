@@ -49,8 +49,8 @@ export const SITE_ACTION_COPY = {
   },
   sessionPending: 'Checking your session…',
   signupPrompt: {
-    title: 'Save your website. Start monitoring.',
-    body: 'Create a free account for fix instructions, scheduled checks, and email alerts.',
+    title: 'Save your website',
+    body: 'Create a free account to keep your results, get fix instructions and set up monitoring when you’re ready.',
     email: 'Sign up with email', signIn: 'Sign in with email', skip: 'Skip for now',
   },
   configurationUnknown: 'Previous evidence does not verify the current configuration. Run a fresh verification.',

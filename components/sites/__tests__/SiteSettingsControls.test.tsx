@@ -58,7 +58,7 @@ function renderControls(googleConfigured = false, integrations = false, refreshe
 }
 
 async function choose(label: 'Weekly' | 'Daily') {
-  if (!screen.queryByRole('dialog')) fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }))
+  if (!screen.queryByRole('dialog')) fireEvent.click(screen.getByRole('button', { name: 'Set up monitoring' }))
   const frequency = await screen.findByRole('combobox', { name: 'Check frequency' })
   await waitFor(() => expect(frequency).toBeEnabled())
   fireEvent.change(frequency, { target: { value: label.toLowerCase() } })
@@ -70,6 +70,19 @@ function mockOptions(save: (url: string, options?: RequestInit) => unknown) {
 }
 
 describe('SiteSettingsControls Watch', () => {
+  it('opens schedule setup without starting monitoring until the owner saves', async () => {
+    const fetchMock = mockOptions(() => respond({ ok: true, interval: 'weekly' }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderControls()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up monitoring' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Check frequency' })).toBeEnabled())
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
+    await choose('Weekly')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/sites/site-1/watch', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ interval: 'weekly' }),
+    })))
+  })
+
   it('keeps the full review retry distinct from the next priority check and the last completion', () => {
     const { watch, settings } = siteViewFixture()
     render(<SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings} watch={{ ...watch,

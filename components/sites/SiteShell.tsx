@@ -20,6 +20,7 @@ import { SiteResourceBoundary } from './SiteResourceBoundary'
 import { watchNextCheck } from '@/lib/sites/monitoring-schedule'
 import { siteContinuationHref, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { BRAND } from '@/lib/marketing/copy/brand'
 import { ReportAuthGateProvider, useReportAuthGate } from '@/components/auth/ReportAuthGate'
 import { ReportMobileNav } from '@/components/layout/ReportAppRail'
@@ -125,7 +126,7 @@ function SiteShellContent({
               ...check, href: siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(check.id)}`,
                 { siteId, viewMode: activeRoute === 'settings' ? 'home' : activeRoute, selectedCard: null }) as Route,
             })) : undefined}
-            manageLabel={ownsSite ? undefined : SITE_ACTION_COPY.access.monitoring}
+            manageLabel={!ownsSite ? SITE_ACTION_COPY.access.monitoring : watch.interval ? undefined : SITE_BOARD_COPY.watchSetup}
             manageHref={ownsSite ? `/sites/${siteId}/settings#watch` as Route : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} />{headerAction}
           </>} />
         {statusMessage ? <p role="status" className="text-sm">{statusMessage}</p> : null}

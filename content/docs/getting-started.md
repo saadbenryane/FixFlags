@@ -29,7 +29,7 @@ FixFlags checks the affected page or action again. Copying a fix does not mark t
 
 ## Keep watching
 
-FixFlags sets a default monitoring schedule when you save a new website. Open **Settings** to see the schedule and next check time. You can change the interval or pause monitoring there.
+After saving your website, open **Settings** and select **Set up monitoring**. Choose a check frequency and select **Save schedule**. Settings shows when the next check is due.
 
 A **Check again** action starts a new check now. It does not turn on scheduled monitoring or change your schedule.
 

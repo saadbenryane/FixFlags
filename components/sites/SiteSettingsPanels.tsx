@@ -123,7 +123,7 @@ export function SiteMonitoringSettingsPanel({ label, paused, scheduled, attentio
   return <SiteSettingsSection id="watch" tabIndex={-1}>
     <PanelHeading icon={Clock3} title={S.monitoring} description={S.monitoringBody} />
     <div className={styles.schedule}><span className={styles.scheduleLabel}><i data-active={scheduled && !paused && !attention} data-attention={attention && !paused} aria-hidden />{paused ? S.paused : label}</span>
-      <div className={styles.actions}><Button variant="outline" disabled={busy} onClick={onEdit}>{M.edit}</Button>
+      <div className={styles.actions}><Button variant="outline" disabled={busy} onClick={onEdit}>{scheduled ? M.edit : SITE_BOARD_COPY.watchSetup}</Button>
         {scheduled ? <Button variant="ghost" disabled={busy} onClick={() => onPause(!paused)}>{paused ? S.resume : S.pause}</Button> : null}</div>
     </div>
     {((nextCheck || reviewRetry) && !paused) || lastCheck ? <dl className={styles.facts}>

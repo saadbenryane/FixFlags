@@ -459,7 +459,7 @@ describe('SiteBoard chrome', () => {
     expect(monitoring).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(monitoring)
     expect(screen.getByRole('region', { name: 'Monitoring' })).toHaveTextContent('No next check scheduled')
-    expect(screen.getByRole('link', { name: 'Edit schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
+    expect(screen.getByRole('link', { name: 'Set up monitoring' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('region', { name: 'Monitoring' })).not.toBeInTheDocument()
     expect(monitoring).toHaveFocus()
@@ -473,6 +473,7 @@ describe('SiteBoard chrome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Monitoring: Not monitored' }))
     expect(screen.getByRole('region', { name: 'Monitoring' })).toHaveTextContent('No next check scheduled')
     expect(screen.queryByRole('link', { name: 'Edit schedule' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Set up monitoring', exact: true })).not.toBeInTheDocument()
   })
 
   it('opens the scheduled visitor action from the same monitoring control on Timeline', () => {
@@ -1302,7 +1303,7 @@ describe('SiteBoard chrome', () => {
     expect(within(panel).getByRole('button', { name: /Choose a website: / })).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
     fireEvent.click(screen.getByRole('button', { name: 'Monitoring: Not monitored' }))
-    expect(screen.getByRole('link', { name: 'Edit schedule' })).toHaveAttribute('href', `${SITE_PATH}/settings#watch`)
+    expect(screen.getByRole('link', { name: 'Set up monitoring' })).toHaveAttribute('href', `${SITE_PATH}/settings#watch`)
     expect(screen.queryByRole('button', { name: 'Turn on monitoring' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: SITE_BOARD_COPY.addCard })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open Security' })).toBeInTheDocument()

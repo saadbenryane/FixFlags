@@ -30,7 +30,7 @@ export function faqEntryAnchor(question: string): string {
 export const FAQ: readonly FaqEntry[] = [
   {
     question: 'How do I start?',
-    answer: 'Enter your website address for a free check. See a preview from the public page first, then create a free account to keep the results, get fix instructions and start scheduled checks. Paused checks stay paused.',
+    answer: 'Enter your website address for a free check. See a preview first, then create a free account to keep the results and get fix instructions. You can set up monitoring in Settings when you’re ready.',
     learnMore: { href: '/docs/getting-started', label: 'Get started' },
   },
   {
@@ -65,12 +65,12 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Do I have to keep running checks?',
-    answer: 'No. Save a new website and we’ll keep checking on its default schedule. We can email you about new problems and confirmed fixes. Change or pause the schedule in Settings.',
+    answer: 'Turn on monitoring once and FixFlags runs checks on your schedule. Choose which new problems and confirmed fixes you’d like to hear about by email.',
     learnMore: { href: '/docs/site-care#watch', label: 'Set up monitoring' },
   },
   {
     question: 'When does monitoring start?',
-    answer: 'When you save a new website to your account. Settings shows when the next check will run and lets you change or pause the schedule. A website you previously paused stays paused. Email alerts follow your preferences.',
+    answer: 'Monitoring starts when you save a schedule in your website’s Settings. Settings shows when the next check is due. For a paused website, select Resume monitoring.',
     learnMore: { href: '/docs/site-care#watch', label: 'Understand monitoring' },
   },
   {
