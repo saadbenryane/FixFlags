@@ -97,9 +97,7 @@ export function executeProductCommand(
     case 'SET_WATCH': {
       const { type, ...input } = command
       void type
-      return dependencies.clock
-        ? setProjectWatch(input, { clock: dependencies.clock })
-        : setProjectWatch(input)
+      return setProjectWatch(input, { clock: dependencies.clock, recordOwnerActivation: true })
     }
   }
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { NextRequest, NextResponse } from 'next/server'
-import { watchScheduleSchema, type WatchInterval } from '@/lib/sites/watch-schedule'
+import { watchScheduleSchema } from '@/lib/sites/watch-schedule'
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { executeSiteCommand } from '@/lib/sites/application/commands'
@@ -9,9 +9,6 @@ import { handleRouteError, apiError } from '@/lib/api/errors'
 import { monitoringOptions } from '@/lib/sites/application/monitoring-activation'
 
 const schema = watchScheduleSchema
-
-/** Richest cadence first, so a fallback always picks the best one a plan allows. */
-const CADENCE_ORDER = ['hourly', 'daily', 'weekly'] as const
 
 type WatchRejection = { ok: false; error: string; code?: string }
 
@@ -32,16 +29,6 @@ const STATUS_BY_CODE: Record<string, number> = {
 
 function statusForCode(code?: string): number {
   return (code ? STATUS_BY_CODE[code] : undefined) ?? 400
-}
-
-/**
- * Best cadence this account is actually entitled to, or null when Watch is not
- * available at all. Reads the same plan gate the save path uses, so it can never
- * propose a cadence the domain would reject.
- */
-async function bestEntitledInterval(userId: string): Promise<WatchInterval | null> {
-  const allowed = await monitoringOptions(userId)
-  return CADENCE_ORDER.find((interval) => allowed.includes(interval)) ?? null
 }
 
 export async function POST(
@@ -89,34 +76,6 @@ export async function POST(
       ...(body.data.everyMinutes !== undefined ? { everyMinutes: body.data.everyMinutes } : {}),
     })
 
-    if (isWatchRejection(result) && result.code === 'INTERVAL_NOT_ALLOWED' && requested !== 'custom' && requested !== 'hourly') {
-      const applied = await bestEntitledInterval(session.user.id)
-      if (!applied) {
-        return apiError(result.error, statusForCode(result.code), { code: result.code })
-      }
-
-      const entitled = await executeSiteCommand({
-        type: 'SET_WATCH',
-        siteId: site,
-        userId: session.user.id,
-        interval: applied,
-      })
-      if (isWatchRejection(entitled)) {
-        return apiError(entitled.error, statusForCode(entitled.code), { code: entitled.code })
-      }
-
-      // The account asked for a cadence it cannot have. Keep the best cadence it
-      // is entitled to and report both what was applied and why, so the client
-      // can tell the customer instead of leaving them to believe it was saved.
-      return NextResponse.json({
-        ok: true,
-        interval: applied,
-        requested,
-        code: result.code,
-        message: result.error,
-      })
-    }
-
     if (isWatchRejection(result)) {
       return apiError(result.error, statusForCode(result.code), { code: result.code })
     }
@@ -126,7 +85,6 @@ export async function POST(
     return handleRouteError(error)
   }
 }
-
 
 /** Only the owner may read account-specific activation options. */
 export async function GET(_req: NextRequest, context: { params: Promise<{ siteId: string }> }) {

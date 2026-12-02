@@ -14,6 +14,7 @@ import { fixedClock } from '@/lib/time/clock'
 import { loadProductWatch } from '@/lib/products/application/queries'
 import { loadSiteRecord } from '@/lib/sites/ensure-site'
 import { watchBoardState } from '@/lib/sites/watch-state'
+import { executeSiteCommand } from '../commands'
 
 const run = process.env.DEFAULT_MONITORING_DB_REQUIRED === 'true' ? describe : describe.skip
 run('watch scheduling state with migrated PostgreSQL', () => {
@@ -506,6 +507,26 @@ run('watch scheduling state with migrated PostgreSQL', () => {
       { clock: fixedClock(new Date(now.getTime() + 30_000)) })).toMatchObject({ ok: true })
     expect(await prisma.project.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ watchNextRunAt: now, watchLeaseUntil: lease })
     expect(await prisma.siteOutcome.findUniqueOrThrow({ where: { id: outcome.id } })).toMatchObject({ staleAfterMinutes: 960 })
+  })
+
+  it('commits owner activation, uptime and the activation receipt together', async () => {
+    await prisma.project.update({ where: { id: first.id }, data: { watchInterval: null, watchNextRunAt: null } })
+    const command = { type: 'SET_WATCH', siteId: first.id, userId: first.userId, interval: 'weekly' } as const
+    const activations = () => prisma.siteLifecycleEvent.findMany({ where: { projectId: first.id, name: 'watch_enabled' } })
+    await prisma.$executeRawUnsafe('ALTER TABLE "site_lifecycle_events" ADD CONSTRAINT "watch_receipt_fixture" CHECK (name <> \'watch_enabled\') NOT VALID')
+    try {
+      await expect(executeSiteCommand(command)).rejects.toThrow()
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
+      expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: first.id } })).toBeNull()
+      expect(await activations()).toEqual([])
+    } finally {
+      await prisma.$executeRawUnsafe('ALTER TABLE "site_lifecycle_events" DROP CONSTRAINT "watch_receipt_fixture"')
+    }
+    await expect(executeSiteCommand(command)).resolves.toMatchObject({ ok: true })
+    await expect(executeSiteCommand(command)).resolves.toMatchObject({ ok: true })
+    expect(await prisma.project.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
+    expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: first.id } })).toMatchObject({ enabled: true })
+    expect(await activations()).toMatchObject([{ userId: first.userId, properties: { interval: 'weekly' } }])
   })
 
   it.each(['direct', 'parent'] as const)('rolls back both schedule and freshness when a %s transaction cannot save freshness', async transaction => {

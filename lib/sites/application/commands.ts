@@ -333,26 +333,13 @@ export async function executeSiteCommand(command: SiteCommand) {
       if (!site?.projectId) {
         return { ok: false as const, error: 'Claim this Site before Keep watching.' }
       }
-      const result = await executeProductCommand({
+      return executeProductCommand({
         type: 'SET_WATCH',
         projectId: site.projectId,
         userId: command.userId,
         ...('action' in command ? { action: command.action } : { interval: command.interval,
           ...(command.everyMinutes !== undefined ? { everyMinutes: command.everyMinutes } : {}) }),
       })
-      if (!result.ok || ('action' in command && command.action === 'pause')) return result
-      const interval = 'action' in command ? result.interval : command.interval
-      const everyMinutes = 'action' in command ? result.everyMinutes : command.everyMinutes
-      if (interval) {
-        await recordSiteLifecycleEvent({
-          name: 'watch_enabled',
-          idempotencyKey: `watch-enabled:${site.projectId}:${interval}:${everyMinutes ?? ''}`,
-          userId: command.userId,
-          projectId: site.projectId,
-          properties: { interval, everyMinutes },
-        })
-      }
-      return result
     }
   }
 }

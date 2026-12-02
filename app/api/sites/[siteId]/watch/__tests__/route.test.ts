@@ -106,29 +106,23 @@ describe('POST /api/sites/[siteId]/watch', () => {
     expect(await response.json()).toEqual({ ok: true, interval: null })
   })
 
-  it('never saves daily for a plan that cannot watch daily', async () => {
-    mocks.executeSiteCommand
-      .mockResolvedValueOnce({
-        ok: false,
-        error: DAILY_ON_FREE,
-        code: 'INTERVAL_NOT_ALLOWED',
-      })
-      .mockResolvedValueOnce({ ok: true })
+  it('refuses an unavailable cadence without selecting another cadence for the owner', async () => {
+    mocks.executeSiteCommand.mockResolvedValueOnce({
+      ok: false,
+      error: DAILY_ON_FREE,
+      code: 'INTERVAL_NOT_ALLOWED',
+    })
 
     const response = await POST(request('daily'), context)
 
-    expect(response.status).toBe(200)
-    // The applied cadence is weekly. Daily was requested, saved weekly, and the
-    // reason travels with the response so the client can say so out loud.
-    expect(await response.json()).toEqual({
-      ok: true,
-      interval: 'weekly',
-      requested: 'daily',
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({
       code: 'INTERVAL_NOT_ALLOWED',
       message: DAILY_ON_FREE,
     })
     const intervals = mocks.executeSiteCommand.mock.calls.map((call) => call[0].interval)
-    expect(intervals).toEqual(['daily', 'weekly'])
+    expect(intervals).toEqual(['daily'])
+    expect(mocks.monitoringOptions).not.toHaveBeenCalled()
   })
 
   it('does not fall back to a cadence the plan does not allow', async () => {

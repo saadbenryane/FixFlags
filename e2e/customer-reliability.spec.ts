@@ -99,6 +99,8 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
       .toEqual({ watchInterval: null, watchNextRunAt: null })
     expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
     expect(await db.runRequest.count({ where: { projectId, source: 'WATCH' } })).toBe(0)
+    const activations = () => db.siteLifecycleEvent.findMany({ where: { projectId, name: 'watch_enabled' } })
+    expect(await activations()).toHaveLength(0)
     const outcome = await db.siteOutcome.findFirstOrThrow({ where: { projectId, kind: 'CHECKOUT', slug: 'checkout' }, include: { bindings: true } })
     expect(outcome).toMatchObject({ id: originalCheckout.id, inferenceSource: 'browser', confirmedAt: expect.any(Date),
       bindings: [expect.objectContaining({ key: 'checkout-browser-v1', required: true, config: expect.objectContaining({ startUrl: target, safety: 'stop-at-checkout' }) })] })
@@ -115,6 +117,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     expect(persisted).toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
     expect(await db.uptimeMonitor.findUnique({ where: { projectId }, select: { enabled: true, targetUrl: true } }))
       .toEqual({ enabled: true, targetUrl: target })
+    expect(await activations()).toMatchObject([{ userId, properties: { interval: 'weekly' } }])
     const tickWatch = async () => {
       const scheduled = await page.request.post(`${runtime.fixtureOrigin}/tick`, { headers: { Authorization: `Bearer ${runtime.token}` }, data: { projectId } })
       expect(scheduled.ok(), await scheduled.text()).toBe(true)

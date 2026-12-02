@@ -9,6 +9,7 @@ import { SITE_ERRORS } from '@/lib/marketing/copy/errors'
 import { WATCH_MESSAGES } from '../watch-state'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { enableUptimeMonitor } from '@/lib/uptime/monitor-target'
+import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 
 export type MonitoringChange = { interval: WatchInterval | null; everyMinutes?: number } | { action: 'pause' | 'resume' }
 type MonitoringResult = { ok: true; interval?: WatchInterval | null; everyMinutes?: number | null }
@@ -19,9 +20,9 @@ export function productWatchReadiness(): { available: boolean; error: string | n
     : { available: false, error: 'WATCH_UNAVAILABLE: Redis is not configured' }
 }
 
-/** Schedule, uptime and derived freshness commit under the same current owner and state. */
+/** Schedule, uptime, freshness and owner activation commit under the same current owner and state. */
 export async function setProjectWatch(input: { projectId: string; userId: string } & MonitoringChange,
-  dependencies: { clock?: Clock; tx?: Prisma.TransactionClient } = {}): Promise<MonitoringResult> {
+  dependencies: { clock?: Clock; tx?: Prisma.TransactionClient; recordOwnerActivation?: boolean } = {}): Promise<MonitoringResult> {
   const clock = dependencies.clock ?? systemClock
   const action = 'action' in input ? input.action : null
   if (action && (!['pause', 'resume'].includes(action) || 'interval' in input))
@@ -94,6 +95,15 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     else if (uptimeTarget?.ok) await enableUptimeMonitor(tx, project.id, uptimeTarget.url, now)
     if (action !== 'pause') await tx.siteOutcome.updateMany({ where: { projectId: project.id },
       data: { staleAfterMinutes: outcomeFreshnessMinutes(interval, everyMinutes) } })
+    if (enabling && dependencies.recordOwnerActivation) {
+      await recordSiteLifecycleEvent({
+        name: 'watch_enabled',
+        idempotencyKey: `watch-enabled:${project.id}:${interval}:${everyMinutes ?? ''}`,
+        userId: input.userId,
+        projectId: project.id,
+        properties: { interval, everyMinutes: action === 'resume' ? everyMinutes ?? null : everyMinutes },
+      }, tx)
+    }
     return action ? { ok: true, interval, everyMinutes: everyMinutes ?? null } : { ok: true }
   }
   return dependencies.tx ? apply(dependencies.tx) : prisma.$transaction(apply)
