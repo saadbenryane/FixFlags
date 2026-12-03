@@ -196,6 +196,8 @@ Internal-only system for organic growth. Never queried directly by public pages.
 
 The website beta admits one website. Monitoring is enabled automatically when the Site is saved, while an explicit customer pause stays paused. Public paid enrollment is waitlisted. Existing subscriptions and purchased entitlements retain their runtime access.
 
+`SITE_LIMIT_OVERRIDE_USER_IDS` allows up to three exact user IDs to receive a fixed Site cap of 11 when their existing cap is lower.
+
 `lib/billing/plans.ts`, `lib/auth/entitlements.ts`, and the runtime beta policy own actual limits and cadence. Rendered pricing lives in `lib/marketing/copy/`; this document does not duplicate mutable prices or infer a live Stripe price from an environment-variable name. Paid checkout remains closed through the runtime release policy.
 
 - Stripe: hosted Checkout + Customer Portal + webhooks (`docs/stripe-setup.md`)

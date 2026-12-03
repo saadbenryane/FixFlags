@@ -4,6 +4,9 @@ import { prisma } from '@/lib/db'
 import { systemClock, type Clock } from '@/lib/time/clock'
 import { hasOpenBetaAccess } from './beta-policy'
 import { projectLimitForPlan, scanLimitForPlan, deepReviewLimitForPlan } from './plans'
+import { getEnv } from '@/lib/env'
+import { logger } from '@/lib/logger'
+import { hasSiteLimitOverride, SITE_LIMIT_OVERRIDE_CAP } from './site-limit-override'
 
 export type EffectiveEntitlements = {
   available: boolean
@@ -81,6 +84,17 @@ export function resolveEffectiveEntitlements(
     for (const interval of grant.allowedWatchIntervals)
       if (intervals.includes(interval as (typeof intervals)[number])) allowed.add(interval)
   }
+  let overrideApplied = false
+  if (maxSites !== null && maxSites < SITE_LIMIT_OVERRIDE_CAP &&
+    hasSiteLimitOverride(user.id, getEnv().SITE_LIMIT_OVERRIDE_USER_IDS ?? [])) {
+    logger.info('site_limit_override_applied', {
+      userId: user.id,
+      baseLimit: maxSites,
+      overrideLimit: SITE_LIMIT_OVERRIDE_CAP,
+    })
+    maxSites = Math.max(maxSites, SITE_LIMIT_OVERRIDE_CAP)
+    overrideApplied = true
+  }
   return {
     available: true,
     plan,
@@ -93,6 +107,7 @@ export function resolveEffectiveEntitlements(
       ...(beta ? ['OPEN_BETA'] : []),
       ...(paid ? ['SUBSCRIPTION'] : ['FREE']),
       ...(active.length ? ['COMPLIMENTARY_ACCESS'] : []),
+      ...(overrideApplied ? ['SITE_LIMIT_OVERRIDE'] : []),
     ],
     grantIds: active.map((grant) => grant.id),
   }

@@ -3,6 +3,7 @@ import { validateAuthEnv } from '@/lib/auth/env'
 import { validateStripeBillingEnv } from '@/lib/billing/config'
 import { hasOpenAIProviderKey, hasAnthropicProviderKey } from '@/lib/audit/llm-keys'
 import { logger } from '@/lib/logger'
+import { parseSiteLimitOverrideUserIds } from '@/lib/billing/site-limit-override'
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -52,6 +53,7 @@ const envSchema = z.object({
   ADMIN_NOTIFICATION_EMAIL: z.string().email().optional(),
   DEMO_NOTIFY_EMAIL: z.string().email().optional(),
   ADMIN_USER_IDS: z.string().optional().transform(s => s ? s.split(',').map(x => x.trim()).filter(Boolean) : []),
+  SITE_LIMIT_OVERRIDE_USER_IDS: z.string().optional().transform(parseSiteLimitOverrideUserIds),
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('false').transform(s => s === 'true'),
   SUPPORT_TENANT_SLUG: z.string().optional(),
   SAMPLE_AUDIT_URL: z.string().url().optional().or(z.literal('')),
