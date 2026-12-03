@@ -15,7 +15,7 @@ import {
   productNameFromUrl,
 } from '@/lib/audit/product-intelligence'
 import { parseProductContract } from '@/lib/audit/product-contract'
-import { assertCanCreateProduct } from '@/lib/billing/product-capacity'
+import { assertCanCreateProduct, loadSiteCapacity } from '@/lib/billing/product-capacity'
 import { claimProvisionalSitesForProject, migrateProvisionalSiteDataToProject } from '@/lib/sites/ensure-site'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { productTransaction } from '@/lib/billing/product-transaction'
@@ -24,6 +24,20 @@ import { initialSiteCheckAddress } from '@/lib/sites/check-address'
 import { ensureOwnedFlagIdentities, ownedFlagIdentityInclude } from '@/lib/improvements/owned-flag-identity'
 import { isCustomerFlag } from '@/lib/audit/attention'
 import { publicPreviewCapture, publicPreviewRetrySpecWhere } from './public-preview-scope'
+
+/** A read-only summary of unowned reports proved by this browser's signed cookie. */
+export async function peekAnonymousAudits(userId: string): Promise<{ hostnames: string[]; hasFreeSlot: boolean }> {
+  const ids = await readClaimedAnonymousIds()
+  if (ids.length === 0) return { hostnames: [], hasFreeSlot: false }
+  const [audits, capacity] = await Promise.all([
+    prisma.audit.findMany({ where: { id: { in: ids }, userId: null }, select: { url: true } }),
+    loadSiteCapacity(userId),
+  ])
+  return {
+    hostnames: [...new Set(audits.map(audit => canonicalProductHost(audit.url)).filter((host): host is string => Boolean(host)))],
+    hasFreeSlot: !capacity.atLimit,
+  }
+}
 
 async function unlockClaimedAudit(audit: {
   id: string
@@ -55,12 +69,14 @@ async function unlockClaimedAudit(audit: {
   }
 }
 
-export async function claimAnonymousAudits(userId: string): Promise<number> {
+export async function claimAnonymousAudits(userId: string, options?: { requireFreeSlot?: boolean }): Promise<number> {
   const ids = await readClaimedAnonymousIds()
   if (ids.length === 0) return 0
 
   const { audits, claimedProjects } = await productTransaction(
     async (tx) => {
+      // The account handoff requires a free slot at the write boundary.
+      if (options?.requireFreeSlot) await assertCanCreateProduct(tx, userId)
       const claimableAuthor = { OR: [{ userId: null }, { userId }] }
       const previewRetry = { ...publicPreviewCapture, executionSpec: publicPreviewRetrySpecWhere }
       const claimable = await tx.audit.findMany({

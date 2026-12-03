@@ -53,7 +53,7 @@ test('local real analysis, claim, activation and first independent execution', a
     await page.keyboard.press('Escape')
     const signedIn = await page.request.post('/api/auth/sign-in/email', { headers: { Origin: baseURL }, data: { email, password } })
     expect(signedIn.ok(), 'Local fixture authentication').toBe(true)
-    const claimed = await page.request.post('/api/me/claim'); expect(claimed.ok(), 'Existing claim command').toBe(true)
+    const claimed = await page.request.post('/api/me/claim', { data: { confirm: true } }); expect(claimed.ok(), 'Confirmed claim command').toBe(true)
     const project = await db.project.findUnique({ where: { userId_canonicalHost: { userId: user.id, canonicalHost: 'example.com' } } })
     expect(project).toBeTruthy(); projectId = project!.id
     // No emails to a fixture recipient; keep actual notification behavior truthful.

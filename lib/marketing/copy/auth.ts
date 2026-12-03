@@ -144,6 +144,11 @@ export const AUTH = {
     continueCta: 'Continue to dashboard',
     retryTitle: 'We couldn’t finish signing you in',
     retryBody: 'Try again to continue to your websites.',
+    claimPrompt: (hostname: string) => `Add ${hostname} to your account?`,
+    claimMultiple: (hostnames: string[]) => `Add ${hostnames.join(', ')} to your account?`,
+    claimBody: 'This will use a website slot in your account.',
+    claimAdd: 'Add',
+    claimNotNow: 'Not now',
   },
   error: {
     title: 'Could not load this page',

@@ -1,113 +1,63 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PostLoginPage from '../page'
-import { MeProvider, useMe, type MeUser } from '@/hooks/useMe'
+import { MeProvider, type MeUser } from '@/hooks/useMe'
 import { AUTH } from '@/lib/marketing/copy/auth'
 
-const mocks = vi.hoisted(() => ({ query: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), enroll: vi.fn(), track: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), track: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: mocks.replace, push: mocks.push }), useSearchParams: () => mocks.query }))
 vi.mock('@/hooks/useSiteAuthContext', () => ({ useSiteAuthContext: (next: string | null) => ({ isSiteContext: Boolean(next), hostname: 'example.com', siteHref: next }) }))
 vi.mock('@/lib/analytics/events', () => ({ trackEvent: mocks.track }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock('@/components/auth/PasskeyEnrollPrompt', () => ({ shouldShowPasskeyEnroll: (...args: unknown[]) => mocks.enroll(...args),
-  PasskeyEnrollPrompt: ({ onComplete }: { onComplete: () => void }) => <button onClick={onComplete}>Finish optional enrollment</button> }))
 
 function account(): MeUser {
-  return { id: 'claimed-owner', email: 'claimed@example.invalid', name: 'Owner', plan: 'FREE', role: 'user', isAdmin: false,
+  return { id: 'account-b', email: 'b@example.invalid', name: 'B', plan: 'FREE', role: 'user', isAdmin: false,
     checks: { used: 0, pending: 0, limit: 5, isUnlimited: false, remaining: 5, periodStart: '2026-11-01T00:00:00Z', periodEnd: '2026-12-01T00:00:00Z' },
     entitlements: { canExportSummary: true, canAccessPaidFeatures: false, canMonitor: true, canWatchProduct: true }, vibecodingLevel: null, preferredTools: [] }
 }
-function AccountState() {
-  const { user, claimedCount } = useMe({ load: false })
-  return <output data-testid="claimed-account">{`${user?.id ?? 'anonymous'}:${claimedCount}`}</output>
-}
-function Fixture({ visible = true }: { visible?: boolean }) {
-  return <MeProvider initialUser={null}>{visible ? <PostLoginPage /> : null}<AccountState /></MeProvider>
-}
-const receipt = () => Response.json({ user: account(), claimedCount: 1 })
-const signups = () => mocks.track.mock.calls.filter(([name]) => name === 'signed_up')
-beforeEach(() => {
-  vi.clearAllMocks(); mocks.track.mockReset(); mocks.enroll.mockResolvedValue(false)
-  mocks.query = new URLSearchParams({ signup: '1', next: '/sites/original?category=search#evidence' })
-})
+function Fixture() { return <MeProvider initialUser={null}><PostLoginPage /></MeProvider> }
+const destination = '/sites/original?category=search#evidence'
+
+beforeEach(() => { vi.clearAllMocks(); mocks.query = new URLSearchParams({ signup: '1', next: destination }) })
 afterEach(() => vi.unstubAllGlobals())
 
-it('claims once during effect replay and tracks the returned account before restoring the exact Site context', async () => {
-  const fetch = vi.fn(async () => receipt())
+it('/post-login prompts and does not POST a claim until Add', async () => {
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/me/claim' && options?.method === 'POST') return Response.json({ user: account(), claimedCount: 1 })
+    if (url === '/api/me/claim') return Response.json({ hostnames: ['example.com'], hasFreeSlot: true })
+    throw new Error(`Unexpected request ${url}`)
+  })
   vi.stubGlobal('fetch', fetch)
   render(<StrictMode><Fixture /></StrictMode>)
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/sites/original?category=search#evidence'))
-  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/me/claim', expect.objectContaining({ method: 'POST' }))
-  expect(mocks.enroll).not.toHaveBeenCalled()
-  expect(signups()).toEqual([['signed_up', expect.objectContaining({ user_id: 'claimed-owner', email: 'claimed@example.invalid', method: 'oauth' })]])
+  expect(await screen.findByText(AUTH.postLogin.claimPrompt('example.com'))).toBeVisible()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(mocks.replace).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: AUTH.postLogin.claimAdd }))
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(destination))
+  expect(fetch.mock.calls.filter(([url, options]) => url === '/api/me/claim' && options?.method === 'POST')).toHaveLength(1)
+  expect(fetch).toHaveBeenCalledWith('/api/me/claim', expect.objectContaining({ method: 'POST', body: '{"confirm":true}' }))
 })
 
-it('finishes the authorized claim after leaving while retiring enrollment, tracking, and navigation from that screen', async () => {
-  let finish!: (response: Response) => void, signal!: AbortSignal
-  vi.stubGlobal('fetch', vi.fn((_url, options) => { signal = options.signal; return new Promise<Response>(resolve => { finish = resolve }) }))
-  const view = render(<Fixture />)
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-  view.rerender(<Fixture visible={false} />)
-  expect(signal.aborted).toBe(false)
-  await act(async () => { finish(receipt()) })
-  expect(screen.getByTestId('claimed-account')).toHaveTextContent('claimed-owner:1')
-  expect(mocks.enroll).not.toHaveBeenCalled(); expect(mocks.replace).not.toHaveBeenCalled(); expect(signups()).toHaveLength(0)
-})
-
-it('joins the same claim for a changed destination and hands off only to the current Site context', async () => {
-  let finish!: (response: Response) => void
-  const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
-  vi.stubGlobal('fetch', fetch)
-  const view = render(<Fixture />)
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-  mocks.query = new URLSearchParams({ signup: '1', next: '/sites/current?view=pages#pages' })
-  await act(async () => { view.rerender(<Fixture />) })
-  await act(async () => { finish(receipt()) })
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/sites/current?view=pages#pages'))
-  expect(fetch).toHaveBeenCalledOnce(); expect(signups()).toHaveLength(1)
-})
-
-it('takes standalone signup directly to the dashboard without optional setup discovery', async () => {
-  mocks.query = new URLSearchParams('signup=1')
-  mocks.enroll.mockResolvedValue(true)
-  vi.stubGlobal('fetch', vi.fn(async () => receipt()))
-  render(<Fixture />)
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/dashboard'))
-  expect(mocks.enroll).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: 'Finish optional enrollment' })).not.toBeInTheDocument()
-  expect(signups()).toHaveLength(1)
-})
-
-it('uses the same owned handoff for a refused claim and an explicit retry', async () => {
-  let finish!: (response: Response) => void
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503 })).mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve }))
+it('Not now continues without attaching or posting a claim', async () => {
+  const fetch = vi.fn(async (url: string) => url === '/api/me/claim'
+    ? Response.json({ hostnames: ['example.com'], hasFreeSlot: true })
+    : Response.json({ user: account() }))
   vi.stubGlobal('fetch', fetch)
   render(<Fixture />)
-  const retry = await screen.findByRole('button', { name: AUTH.reportContext.retryCta })
-  await waitFor(() => expect(retry).toBeEnabled())
-  await act(async () => { fireEvent.click(retry); fireEvent.click(retry) })
-  expect(fetch).toHaveBeenCalledTimes(2)
-  await act(async () => { finish(receipt()) })
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/sites/original?category=search#evidence'))
-  expect(signups()).toHaveLength(1)
+  fireEvent.click(await screen.findByRole('button', { name: AUTH.postLogin.claimNotNow }))
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(destination))
+  expect(fetch.mock.calls.filter(([url, options]) => url === '/api/me/claim' && options?.method === 'POST')).toHaveLength(0)
 })
 
-it('describes a standalone account retry without claiming a Site could not be saved', async () => {
-  mocks.query = new URLSearchParams('signup=1')
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 503 })))
+it.each([
+  ['no cookie', { hostnames: [], hasFreeSlot: false }],
+  ['at the cap', { hostnames: ['example.com'], hasFreeSlot: false }],
+])('%s continues without a prompt or claim', async (_label, peek) => {
+  const fetch = vi.fn(async (url: string) => url === '/api/me/claim' ? Response.json(peek) : Response.json({ user: account() }))
+  vi.stubGlobal('fetch', fetch)
   render(<Fixture />)
-  expect(await screen.findByText(AUTH.postLogin.retryTitle)).toBeVisible()
-  expect(screen.getByText(AUTH.postLogin.retryBody)).toBeVisible()
-  expect(screen.queryByText(AUTH.reportContext.saveError)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: AUTH.postLogin.continueCta })).toBeEnabled()
-})
-
-it('restores the destination even when optional signup analytics fails', async () => {
-  mocks.track.mockImplementation((name: string) => { if (name === 'signed_up') throw new Error('Analytics unavailable') })
-  vi.stubGlobal('fetch', vi.fn(async () => receipt()))
-  render(<Fixture />)
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/sites/original?category=search#evidence'))
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  expect(signups()).toHaveLength(1)
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(destination))
+  expect(screen.queryByRole('button', { name: AUTH.postLogin.claimAdd })).not.toBeInTheDocument()
+  expect(fetch.mock.calls.filter(([url, options]) => url === '/api/me/claim' && options?.method === 'POST')).toHaveLength(0)
 })

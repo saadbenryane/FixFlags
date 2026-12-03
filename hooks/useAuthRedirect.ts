@@ -30,9 +30,8 @@ export function useAuthRedirect() {
     () => buildPostLoginQuery(next, plan, from),
     [next, plan, from]
   )
-  // Email flows replace the auth screen here so /post-login is the single post-auth
-  // path: it claims anonymous audits, then runs checkout/next navigation.
-  // Navigating straight to `next` skips the claim and leaves reports locked.
+  // Email flows replace the auth screen here so /post-login can offer a
+  // cookie-proven report claim before checkout or onward navigation.
   const postLoginHref = oauthCallbackURL
   const oauthNewUserCallbackURL = useMemo(
     () => buildPostLoginQuery(next, plan, from, { newUser: true }),

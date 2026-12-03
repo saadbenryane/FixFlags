@@ -118,7 +118,7 @@ FixFlags is the independent monitor for software that acts. The website product 
 1. Unauthenticated user submits URL → `createAndEnqueueAudit` checks `checkAnonymousAuditAllowed`
 2. One teaser audit allowed (triage only, fix prompts stripped)
 3. Second URL → signup required
-4. Auth → `/post-login` claims anonymous audit → prescription unlocked
+4. Auth → `/post-login` peeks at anonymous audits → free slot and explicit Add confirm → claim and prescription unlocked
 
 ## Integration Notes
 

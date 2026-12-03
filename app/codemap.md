@@ -55,6 +55,6 @@ Next.js App Router routes: marketing pages, auth, authenticated dashboard, audit
 
 ## Invariants
 - The request proxy must not import Prisma or authentication services. Protected routes validate sessions server-side.
-- `/post-login` is the single post-auth landing (claims anonymous audits, sets `includeAi`)
+- `/post-login` is the single post-auth landing (offers a confirmed anonymous claim when a website slot is free)
 - Report UI passes `productContract`, `actionTimeline`, and flag `source` into `AuditReport`
 - Marketing pages use `lib/marketing/copy.ts` for all text

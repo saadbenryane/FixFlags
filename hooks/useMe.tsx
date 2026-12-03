@@ -169,7 +169,9 @@ export function MeProvider({
     setState((current) => ({ ...current, isLoading: true, error: null }))
     const pending = Promise.resolve().then(async () => {
       try {
-        const { response, body } = await fetchJsonWithDeadline('/api/me/claim', { method: 'POST' })
+        const { response, body } = await fetchJsonWithDeadline('/api/me/claim', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+        })
         if (!response.ok) {
           // A refused claim is not a transient fault, so the body is read before
           // falling back. The plan limit keeps its own signal for the UI.

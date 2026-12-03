@@ -3,13 +3,24 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { apiError, handleRouteError } from '@/lib/api/errors'
-import { claimAnonymousAudits } from '@/lib/audit/claim-anonymous'
+import { claimAnonymousAudits, peekAnonymousAudits } from '@/lib/audit/claim-anonymous'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { meUserSelect, serializeMeUser } from '@/lib/auth/me-user'
 import { ProductLimitReached } from '@/lib/billing/product-capacity'
 import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 
-export async function POST() {
+export async function GET() {
+  try {
+    const requestHeaders = await headers()
+    const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
+    if (!session?.user?.id) return apiError('Unauthorized', 401)
+    const response = NextResponse.json(await peekAnonymousAudits(session.user.id))
+    response.headers.set('Cache-Control', 'private, no-store')
+    return response
+  } catch (error) { return handleRouteError(error) }
+}
+
+export async function POST(request: Request) {
   try {
     const requestHeaders = await headers()
     const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
@@ -22,7 +33,9 @@ export async function POST() {
       windowSeconds: 60,
     })
 
-    const claimedCount = await claimAnonymousAudits(session.user.id)
+    const body: unknown = await request.json().catch(() => null)
+    const confirmed = typeof body === 'object' && body !== null && 'confirm' in body && body.confirm === true
+    const claimedCount = confirmed ? await claimAnonymousAudits(session.user.id, { requireFreeSlot: true }) : 0
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
       select: meUserSelect,

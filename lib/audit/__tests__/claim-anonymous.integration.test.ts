@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { listSiteOutcomes, loadSiteOutcomeDetail } from '@/lib/sites/outcomes'
-import { claimAnonymousAudits } from '../claim-anonymous'
+import { claimAnonymousAudits, peekAnonymousAudits } from '../claim-anonymous'
 import { createAnonymousClaim, createAnonymousClaims } from '@/lib/security/anonymous-claim'
 import * as sites from '@/lib/sites/ensure-site'
 import * as ownedIdentity from '@/lib/improvements/owned-flag-identity'
@@ -75,6 +75,51 @@ run('anonymous claim with migrated PostgreSQL', () => {
       bindingKey: source.bindings[0].key, bindingVersion: 3, mechanism: 'HTTP_AVAILABILITY', disposition: 'FAILED', reason: 'http_unavailable' } })
     return { owned, source, execution }
   }
+
+  it("user B signs up in a browser holding user A's signed-out check, so B's account has 0 sites unless B confirms", async () => {
+    const userB = 'claim-browser-b-' + randomUUID()
+    await prisma.user.create({ data: { id: userB, email: userB + '@example.com', preferredTools: [] } })
+    const inherited = await prisma.audit.create({ data: { url: 'https://inherited.example.com/', status: 'COMPLETED', skipUsageCount: true, aiReviewAt: new Date() } })
+    cookies.get.mockReturnValue({ value: createAnonymousClaim(inherited.id) })
+    try {
+      const before = await peekAnonymousAudits(userB)
+      expect(before).toEqual({ hostnames: ['inherited.example.com'], hasFreeSlot: true })
+      expect(await prisma.project.count({ where: { userId: userB, deletedAt: null } })).toBe(0)
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: inherited.id } })).toMatchObject({ userId: null, projectId: null })
+      expect(await claimAnonymousAudits(userB, { requireFreeSlot: true })).toBe(1)
+      expect(await prisma.project.count({ where: { userId: userB, deletedAt: null } })).toBe(1)
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: inherited.id } })).toMatchObject({ userId: userB })
+    } finally {
+      await prisma.audit.delete({ where: { id: inherited.id } })
+      await prisma.project.deleteMany({ where: { userId: userB } })
+      await prisma.user.delete({ where: { id: userB } })
+    }
+  })
+
+  it("the same user's own recent check still gets saved", async () => {
+    const owner = 'claim-own-' + randomUUID()
+    await prisma.user.create({ data: { id: owner, email: owner + '@example.com', preferredTools: [] } })
+    const recent = await prisma.audit.create({ data: { url: 'https://my-check.example.com/', status: 'COMPLETED', skipUsageCount: true, aiReviewAt: new Date() } })
+    cookies.get.mockReturnValue({ value: createAnonymousClaim(recent.id) })
+    try {
+      expect(await peekAnonymousAudits(owner)).toEqual({ hostnames: ['my-check.example.com'], hasFreeSlot: true })
+      expect(await claimAnonymousAudits(owner, { requireFreeSlot: true })).toBe(1)
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: recent.id } })).toMatchObject({ userId: owner })
+      expect(await prisma.project.count({ where: { userId: owner, deletedAt: null } })).toBe(1)
+    } finally {
+      await prisma.audit.delete({ where: { id: recent.id } })
+      await prisma.project.deleteMany({ where: { userId: owner } })
+      await prisma.user.delete({ where: { id: owner } })
+    }
+  })
+
+  it('no free slot means no attach even with confirm, and peek writes nothing', async () => {
+    const before = await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { userId: true, projectId: true } })
+    expect(await peekAnonymousAudits(userId)).toEqual({ hostnames: [host], hasFreeSlot: false })
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { userId: true, projectId: true } })).toEqual(before)
+    await expect(claimAnonymousAudits(userId, { requireFreeSlot: true })).rejects.toMatchObject({ name: 'ProductLimitReached' })
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { userId: true, projectId: true } })).toEqual(before)
+  })
 
   it.each(['original', 'retry'])('admits one retry under contention and claims both attempts from the %s signed cookie', async proof => {
     await prisma.audit.update({ where: { id: auditId }, data: { status: 'FAILED', auditMode: 'SINGLE', reviewDepth: 1, isPublic: false } })
