@@ -1,19 +1,19 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SiteAuthContext } from '../SiteAuthContext'
 import PostLoginPage from '@/app/(auth)/post-login/page'
 import { AUTH } from '@/lib/marketing/copy/auth'
 
-const mocks = vi.hoisted(() => ({ claim: vi.fn(), replace: vi.fn(), next: '/sites/site?category=conversion&flag=incident#evidence' }))
+const mocks = vi.hoisted(() => ({ claim: vi.fn(), replace: vi.fn(), meError: null as string | null, next: '/sites/site?category=conversion&flag=incident#evidence' }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mocks.replace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams({ next: mocks.next }),
 }))
 vi.mock('@/hooks/useMe', () => ({ useMe: () => ({ user: null, isLoading: false, claimedCount: null,
-  error: 'Saved results could not be claimed.', claimAnonymous: mocks.claim }) }))
+  error: mocks.meError, claimAnonymous: mocks.claim }) }))
 vi.mock('@/lib/analytics/events', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/components/auth/PasskeyEnrollPrompt', () => ({ PasskeyEnrollPrompt: () => null, shouldShowPasskeyEnroll: () => false }))
-afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); mocks.meError = null })
 
 it('shows the current Site and keeps its exact return link while a new identity is unavailable', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ siteId: 'site', hostname: 'current.example' }))
@@ -31,14 +31,17 @@ it('shows the current Site and keeps its exact return link while a new identity 
 })
 
 it('keeps a failed Site claim on recovery with a back action instead of offering to bypass the claim', async () => {
-  mocks.claim.mockResolvedValue(null)
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ siteId: 'site', hostname: 'current.example' })))
-  render(<PostLoginPage />)
+  mocks.claim.mockImplementation(async () => { mocks.meError = 'Saved results could not be claimed.'; return null })
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => input === '/api/me/claim'
+    ? Response.json({ hostnames: ['current.example'], hasFreeSlot: true })
+    : Response.json({ siteId: 'site', hostname: 'current.example' })))
+  const view = render(<PostLoginPage />)
+  fireEvent.click(await screen.findByRole('button', { name: AUTH.postLogin.claimAdd }))
+  await waitFor(() => expect(mocks.claim).toHaveBeenCalledOnce())
+  view.rerender(<PostLoginPage />)
   expect(screen.getByRole('alert')).toHaveTextContent(AUTH.reportContext.saveError)
   expect(screen.getByRole('link', { name: AUTH.reportContext.backCta })).toHaveAttribute('href', mocks.next)
   expect(screen.queryByRole('button', { name: AUTH.postLogin.continueCta })).not.toBeInTheDocument()
-  await act(async () => {})
-  expect(mocks.claim).toHaveBeenCalledOnce()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: AUTH.reportContext.retryCta })) })
   expect(mocks.claim).toHaveBeenCalledTimes(2)
   expect(mocks.replace).not.toHaveBeenCalled()
