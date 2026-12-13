@@ -28,7 +28,7 @@ export default function TermsPage() {
           <h2 className="text-base font-semibold text-foreground">Contact</h2>
           <p>
             Questions about these terms? Email{' '}
-            <a href={`mailto:${BRAND.supportEmail}`} className="text-brand hover:underline">
+            <a href={`mailto:${BRAND.supportEmail}`} className="text-foreground underline underline-offset-4">
               {BRAND.supportEmail}
             </a>
             .

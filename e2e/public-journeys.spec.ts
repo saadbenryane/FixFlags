@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { CAMPAIGNS, PRODUCT_PAGES, SOLUTION_PAGES } from '@/lib/marketing/copy/acquisition'
 import { WAITLIST_PAGE } from '@/lib/marketing/copy/plans'
 import AxeBuilder from '@axe-core/playwright'
-import { inspectAccessibilityViolations } from './approved-contrast'
+import { accessibilityFailures } from './accessibility-failures'
 import { PUBLIC_SITE_COPY } from '@/lib/marketing/copy/public-site'
 import { CARE_HOME, HOMEPAGE_SAMPLE } from '@/lib/marketing/copy/care-homepage'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
@@ -357,7 +357,7 @@ for (const route of AXE_ROUTES) {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     }
     const results = await new AxeBuilder({ page: page as never }).analyze()
-    expect((await inspectAccessibilityViolations(page, results.violations)).failures).toEqual([])
+    expect(accessibilityFailures(results.violations)).toEqual([])
   })
 }
 
@@ -365,7 +365,7 @@ test('accessibility: interactive product sample has no axe violations', async ({
   await page.goto('/how-it-works')
   await expect(page.locator('#sample')).toBeVisible()
   const results = await new AxeBuilder({ page: page as never }).analyze()
-  expect((await inspectAccessibilityViolations(page, results.violations)).failures).toEqual([])
+  expect(accessibilityFailures(results.violations)).toEqual([])
 })
 
 test('accessibility: key marketing surfaces pass in light and dark at launch widths', async ({ page }) => {
@@ -386,7 +386,7 @@ test('accessibility: key marketing surfaces pass in light and dark at launch wid
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
         const results = await new AxeBuilder({ page: page as never }).analyze()
         violations.push(
-          ...(await inspectAccessibilityViolations(page, results.violations)).failures.map(
+          ...accessibilityFailures(results.violations).map(
             (violation) => `${route} ${colorScheme} ${width}px: ${violation}`
           )
         )
@@ -516,7 +516,7 @@ test('mobile navigation reaches the main offers and the landing page form valida
   await expect(page.getByText(/Enter a URL like/i)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(376)
   const audit = await new AxeBuilder({ page }).analyze()
-  expect((await inspectAccessibilityViolations(page, audit.violations)).failures).toEqual([])
+  expect(accessibilityFailures(audit.violations)).toEqual([])
 })
 
 test('an interested visitor can join the planned Agency waitlist by email', async ({ page }) => {

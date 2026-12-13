@@ -17,7 +17,7 @@ import { siteHomeViewSchema } from '@/lib/sites/site-view-contract'
 import { readSitePreview } from '@/lib/sites/results-gate-contract'
 import { chromium, expect as browserExpect, type Page, type Response as BrowserResponse } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { inspectAccessibilityViolations } from '../../e2e/approved-contrast'
+import { accessibilityFailures } from '../../e2e/accessibility-failures'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
@@ -1576,7 +1576,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
     }
     const runtimeErrors: string[] = []
     page.on('pageerror', error => runtimeErrors.push(error.message))
-    const accessibility: Array<{ surface: string; theme: string; width: number; failures: string[]; approvedContrastCount: number }> = []
+    const accessibility: Array<{ surface: string; theme: string; width: number; failures: string[] }> = []
     const browserHttp = async (path: string, body?: object, key?: string) => {
       const result = await page.evaluate(async ({ path, body, key }) => {
         const response = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store',
@@ -1824,8 +1824,8 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         }
         await page.screenshot({ path: `${directory}/${surface}-${theme}-${width}.png`, fullPage: true })
         const result = await new AxeBuilder({ page: page as never }).analyze()
-        const inspected = await inspectAccessibilityViolations(page, result.violations)
-        accessibility.push({ surface, theme, width, ...inspected })
+        const failures = accessibilityFailures(result.violations)
+        accessibility.push({ surface, theme, width, failures })
         writeFileSync(directory + '/accessibility.json', JSON.stringify(accessibility, null, 2))
       }
       for (const theme of ['light', 'dark']) {

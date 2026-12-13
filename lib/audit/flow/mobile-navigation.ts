@@ -122,7 +122,8 @@ export async function collectMobileNavigation(page: Page, deadline: number, opti
       let current = original, opened = false, observed = true, reason = 'navigation_observed'
       if (!original.bounded || !available) { observed = false; reason = 'navigation_evidence_unavailable' }
       else if (!original.toggle) {
-        opened = visibleBefore > 0 && visibleBefore < 5
+        // A responsive row can wrap and still expose every link without a toggle.
+        opened = visibleBefore > 0 && visibleBefore === original.links.length
         reason = opened ? 'compact_navigation_visible' : 'mobile_menu_control_missing'
       } else if (original.toggle.expanded && original.links.length > 0 && visibleBefore === original.links.length) {
         opened = true; reason = 'declared_navigation_already_open'

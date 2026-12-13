@@ -47,7 +47,7 @@
   place-items: center;
   border-radius: 50%;
   background: hsl(var(--brand) / .1);
-  color: hsl(var(--brand));
+  color: hsl(var(--brand-strong));
   font-family: var(--font-mono), monospace;
   font-size: var(--text-2xs);
 }

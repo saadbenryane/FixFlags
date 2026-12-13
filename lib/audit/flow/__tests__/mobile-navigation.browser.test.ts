@@ -15,9 +15,12 @@ run('native mobile navigation', () => {
     const server = createServer((request, response) => {
       if (request.url === '/newsletter') { submissions++; response.end('Accepted'); return }
       response.setHeader('content-type', 'text/html')
-      const button = mode === 'missing' || mode === 'compact' ? '' : '<button type="button" id="opener" aria-label="Menu" aria-expanded="false"' +
+      const button = ['missing', 'compact', 'wrapped', 'partial'].includes(mode) ? '' : '<button type="button" id="opener" aria-label="Menu" aria-expanded="false"' +
         (mode === 'unbound' || mode === 'unbound-lazy' ? '' : ' aria-controls="navigation"') + '>Menu</button>'
-      const panel = mode === 'lazy' || mode === 'unmounted' || mode === 'unbound-lazy' ? '' : mode === 'compact' ? '<nav id="navigation" aria-label="Main"><a href="/one">One</a><a href="/two">Two</a></nav>'
+      const panel = mode === 'lazy' || mode === 'unmounted' || mode === 'unbound-lazy' ? ''
+        : mode === 'wrapped' ? '<nav id="navigation" style="display:flex;flex-wrap:wrap;max-width:200px">' + links + '</nav>'
+        : mode === 'partial' ? '<nav id="navigation"><a href="/one">One</a><a hidden href="/two">Two</a></nav>'
+        : mode === 'compact' ? '<nav id="navigation" aria-label="Main"><a href="/one">One</a><a href="/two">Two</a></nav>'
         : '<' + (mode === 'portal' ? 'div' : 'nav') + ' id="navigation" aria-label="Main" hidden>' + links + '</' + (mode === 'portal' ? 'div' : 'nav') + '>'
       response.end('<html><head><title>Useful website service</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
         '<body><header>' + button + (mode === 'portal' ? '' : panel) + '</header>' + (mode === 'portal' ? panel : '') +
@@ -31,17 +34,17 @@ run('native mobile navigation', () => {
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
     const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port
     try {
-      for (const phase of ['missing', 'noop', 'unmounted', 'healthy', 'touch-only', 'portal', 'lazy', 'compact', 'unbound', 'unbound-lazy', 'mutation']) {
+      for (const phase of ['missing', 'noop', 'unmounted', 'healthy', 'touch-only', 'portal', 'lazy', 'compact', 'wrapped', 'partial', 'unbound', 'unbound-lazy', 'mutation']) {
         mode = phase
         const session = await createAuditPage(await getAuditBrowser(), url, { profile: MOBILE_CAPTURE_PROFILE, allowLocalhost: true, journeySafe: true, deadline: Date.now() + 10_000 })
         try {
           const observed = await collectMobileNavigation(session.page, Date.now() + 6000, { refusalCount: () => session.safetyRestrictions.length })
           const flags = mobileNavigationFlags(observed.observations, url)
           expect(observed.applicable, phase).toBe(true)
-          if (phase === 'missing' || phase === 'noop' || phase === 'unmounted') expect(flags, phase).toHaveLength(1)
+          if (phase === 'missing' || phase === 'partial' || phase === 'noop' || phase === 'unmounted') expect(flags, phase).toHaveLength(1)
           else expect(flags, phase).toEqual([])
           expect(observed.complete, phase).toBe(!['unbound', 'unbound-lazy', 'mutation'].includes(phase))
-          if (['healthy', 'touch-only', 'portal', 'lazy', 'compact'].includes(phase)) expect(observed.observations[0].opened, phase).toBe(true)
+          if (['healthy', 'touch-only', 'portal', 'lazy', 'compact', 'wrapped'].includes(phase)) expect(observed.observations[0].opened, phase).toBe(true)
           expect(await session.page.evaluate(() => navigator.maxTouchPoints > 0)).toBe(true)
           expect(JSON.stringify(observed), phase).not.toContain('PRIVATE_NAVIGATION_VALUE')
         } finally { session.disposeNetwork(); await session.page.context().close() }

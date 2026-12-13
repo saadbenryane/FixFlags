@@ -25,5 +25,8 @@ it('initializes auth once on first use with the runtime configuration', async ()
   expect((await auth.handler(request)).status).toBe(204)
   expect(handler).toHaveBeenCalledWith(request)
   expect(auth.api).toBe(api)
-  expect(initialize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ secret: runtimeSecret, baseURL: runtimeOrigin }))
+  expect(initialize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    secret: runtimeSecret, baseURL: runtimeOrigin,
+    emailAndPassword: expect.objectContaining({ revokeSessionsOnPasswordReset: true }),
+  }))
 })

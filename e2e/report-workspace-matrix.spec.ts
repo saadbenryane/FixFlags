@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { inspectAccessibilityViolations } from './approved-contrast'
+import { accessibilityFailures } from './accessibility-failures'
 
 const launchWidths = [320, 375, 768, 1280]
 
@@ -22,7 +22,7 @@ test('canonical Site sample works at launch widths', async ({ browser, browserNa
 
       if (browserName === 'chromium' && width === 375) {
         const results = await new AxeBuilder({ page: page as never }).analyze()
-        expect((await inspectAccessibilityViolations(page, results.violations)).failures).toEqual([])
+        expect(accessibilityFailures(results.violations)).toEqual([])
       }
     } finally {
       await context.close()

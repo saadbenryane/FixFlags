@@ -54,6 +54,7 @@ const createAuth = () => betterAuth({
   secret: process.env.BETTER_AUTH_SECRET!,
   emailAndPassword: {
     enabled: true,
+    revokeSessionsOnPasswordReset: true,
     requireEmailVerification: getEnv().REQUIRE_EMAIL_VERIFICATION,
     sendResetPassword: async ({ user, url }) => {
       if (!resend) {

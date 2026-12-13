@@ -57,8 +57,11 @@ describe('shared design contract', () => {
     const values = themeValues(dark)
     const brand = dark ? brandDark : brandLight
     expect(hslHex(values.get('--brand')!)).toBe(brand.brand)
-    expect(hslHex(values.get('--brand-foreground')!)).toBe(brandLight.background)
-    expect(brand.brandForeground).toBe(brandLight.background)
+    expect(hslHex(values.get('--brand-foreground')!)).toBe(brand.brandForeground)
+    expect(brand.brandForeground).toBe(brandLight.foreground)
+    for (const state of ['--brand-control', '--brand-control-hover']) {
+      expect(contrast(brand.brandForeground, hslHex(resolveVariables(values.get(state)!, values)))).toBeGreaterThanOrEqual(4.5)
+    }
     expect(manifestColors.theme_color).toBe(brandLight.brand)
     expect(hslHex(values.get('--logo-tile-background')!)).toBe(brandLight.background)
     expect(hslHex(values.get('--link')!)).toBe(brand.link)

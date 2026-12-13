@@ -111,7 +111,7 @@
 .checkGroups ul { display: grid; gap: 8px; padding-left: 16px; list-style: disc; }
 .checkGroups li { padding-left: 3px; font-size: var(--text-caption); line-height: 1.65; color: hsl(var(--muted-foreground)); }
 .checkGroups li::marker { color: hsl(var(--foreground) / .3); }
-.detailAction { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin-top: 24px; padding: 12px 18px; border-radius: var(--radius-control); background: hsl(var(--brand)); color: hsl(0 0% 100%); font-size: var(--text-caption); font-weight: 600; transition: background-color 180ms, transform 180ms; }
+.detailAction { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin-top: 24px; padding: 12px 18px; border-radius: var(--radius-control); background: hsl(var(--brand-control)); color: hsl(var(--brand-foreground)); font-size: var(--text-caption); font-weight: 600; transition: background-color 180ms, transform 180ms; }
 .detailAction:hover { background: hsl(var(--brand-hover)); }
 .detailAction:active { transform: scale(.98); }
 .detailAction:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }

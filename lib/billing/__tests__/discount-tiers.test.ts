@@ -8,6 +8,7 @@ vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenServer: vi.fn(() => true) }))
 
 import {
+  addMonths,
   TIER_1_CAP,
   TIER_2_CAP,
   TIER_PERCENT,
@@ -75,6 +76,10 @@ describe('discount window (PLAN_RELEASE_DATE)', () => {
     process.env.PLAN_RELEASE_DATE = RELEASE
     expect(isDiscountWindowActive(new Date('2026-09-01T00:00:00.000Z'))).toBe(true)
     expect(isDiscountWindowActive(new Date('2027-08-31T23:59:59.000Z'))).toBe(true)
+  })
+
+  it('preserves the UTC time and clamps a leap-day release to the last day of February', () => {
+    expect(addMonths(new Date('2028-02-29T23:30:00Z'), 12).toISOString()).toBe('2029-02-28T23:30:00.000Z')
   })
 
   it('expires 12 months after release (not from activation)', () => {

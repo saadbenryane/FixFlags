@@ -56,7 +56,7 @@ describe('access policy', () => {
       plan: 'TEAM',
       subscriptionStatus: 'ACTIVE',
     } as never)
-    expect(free).toMatchObject({ canView: true, canUseWatch: true })
+    expect(free).toMatchObject({ canView: true, canRunUpdateReview: true, canUseWatch: false })
     expect(team).toMatchObject({ canView: true, canUseWatch: true })
   })
 })

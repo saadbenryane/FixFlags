@@ -15,6 +15,15 @@ const push = vi.fn()
 const refresh = vi.fn(async () => undefined)
 const routeRefresh = vi.fn()
 
+it('keeps the check address editable without offering paid alert controls on Free', () => {
+  const { watch, settings } = siteViewFixture()
+  render(<SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings}
+    watch={{ ...watch, eligible: false }} websiteAddress="https://example.com/" />)
+  expect(screen.getByRole('textbox', { name: 'Page to check' })).toBeEnabled()
+  expect(screen.getByRole('link', { name: 'Join the monitoring waitlist' })).toHaveAttribute('href', '/waitlist/pro')
+  expect(screen.queryByText('Email me when a fix is verified')).not.toBeInTheDocument()
+})
+
 it('reveals advanced settings when a recovery link changes the current page hash', () => {
   const previous = window.location.href
   const rendered = render(<SiteAdvancedSettings><div id="scan-access">Access settings</div></SiteAdvancedSettings>)
@@ -138,8 +147,8 @@ describe('SiteSettingsControls Watch', () => {
       watch={watch} websiteAddress={address} />
     const onRefresh = vi.fn(async () => panel.rerender(element(checkAddress)))
     const panel = render(element('https://example.com/pricing'))
-    const input = screen.getByRole('textbox', { name: 'Page to watch' })
-    const save = screen.getByRole('button', { name: 'Save page to watch' })
+    const input = screen.getByRole('textbox', { name: 'Page to check' })
+    const save = screen.getByRole('button', { name: 'Save page to check' })
     expect(input).toHaveValue('https://example.com/pricing')
     expect(save).toBeDisabled()
     fireEvent.change(input, { target: { value: 'https://example.com/booking?access=temporary' } })
@@ -147,7 +156,7 @@ describe('SiteSettingsControls Watch', () => {
     expect(save).toBeDisabled()
     fireEvent.change(input, { target: { value: 'example.com/booking' } })
     fireEvent.click(save)
-    expect(await screen.findByText('Page to watch saved.')).toBeVisible()
+    expect(await screen.findByText('Check address saved.')).toBeVisible()
     expect(fetchMock).toHaveBeenCalledWith('/api/sites/site-1/settings', expect.objectContaining({
       method: 'PATCH', body: JSON.stringify({ checkAddress }),
     }))

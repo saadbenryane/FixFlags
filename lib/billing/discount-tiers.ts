@@ -73,7 +73,10 @@ export function getPlanReleaseDate(): Date | null {
 
 export function addMonths(date: Date, months: number): Date {
   const result = new Date(date)
-  result.setMonth(result.getMonth() + months)
+  // A promotion expires at the same UTC instant regardless of the host timezone.
+  const day = result.getUTCDate()
+  result.setUTCMonth(result.getUTCMonth() + months + 1, 0)
+  result.setUTCDate(Math.min(day, result.getUTCDate()))
   return result
 }
 

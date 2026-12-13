@@ -208,7 +208,7 @@ export const CHECK_ID_TO_RULE: Record<string, string> = {
   'flow-pricing-nav-broken':
     'Click the Pricing nav link; it should scroll to a #pricing section or open a /pricing page.',
   'flow-mobile-menu-broken':
-    'At 375px width, open the menu toggle; nav links should become visible and tappable.',
+    'At 375px width, visitors should see the navigation links directly or after opening the menu.',
   'flow-form-no-validation':
     'Submit the signup/contact form empty; inline errors or browser validation should appear.',
   'form-missing-validation':

@@ -33,7 +33,7 @@ export function readMobileNavigationTarget(value: unknown) {
 }
 export function mobileNavigationAssertions(observations: MobileNavigationObservation[]): CheckAssertion[] {
   const reasons: Record<string, string> = {
-    navigation_observed: 'Navigation was observed', compact_navigation_visible: 'The compact navigation stays visible',
+    navigation_observed: 'Navigation was observed', compact_navigation_visible: 'All navigation links are visible without a menu button',
     mobile_menu_control_missing: 'This navigation has no usable menu button', mobile_menu_control_disabled: 'The menu button is disabled',
     declared_navigation_already_open: 'The menu is already open', original_navigation_links_visible: 'The menu shows its navigation links',
     declared_menu_did_not_reveal_links_within_1500ms: 'The menu did not show its links within 1.5 seconds',
@@ -53,7 +53,7 @@ export function mobileNavigationFlags(observations: MobileNavigationObservation[
     const assertion = mobileNavigationAssertions([observation])[0]
     return assertion.complete && !assertion.passed ? [{ checkId: 'flow-mobile-menu-broken', rubric: 'EXPERIENCE' as const,
       impactTag: 'CONVERSION', severity: 'IMPORTANT' as const, problem: 'Mobile navigation needs a working menu',
-      evidence: assertion.observed, fix: '1. Provide a working menu control at 375px width\n2. Keep the original navigation links visible and usable inside the open menu\n3. Recheck the menu after the change',
+      evidence: assertion.observed, fix: '1. Check the navigation at 375px width\n2. Keep each link visible or provide a working menu button that reveals the links\n3. Recheck the menu after the change',
       confidence: 0.9, source: 'DETERMINISTIC' as const, pageUrl, verificationRule: MOBILE_NAVIGATION_RULE,
       evidenceTargets: [{ kind: 'page' as const, source: 'measured' as const, device: 'mobile' as const, selector: observation.selector,
         label: observation.label, context: observation.context + ':' + JSON.stringify(observation.links.map(link => link.identity)) }] }] : []

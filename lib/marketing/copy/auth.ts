@@ -146,7 +146,7 @@ export const AUTH = {
     retryBody: 'Try again to continue to your websites.',
     claimPrompt: (hostname: string) => `Add ${hostname} to your account?`,
     claimMultiple: (hostnames: string[]) => `Add ${hostnames.join(', ')} to your account?`,
-    claimBody: 'This will use a website slot in your account.',
+    claimBody: 'Save the results, get fix instructions and recheck this website. Monitoring stays off.',
     claimAdd: 'Add',
     claimNotNow: 'Not now',
   },
@@ -240,7 +240,7 @@ export const AUTH = {
   valueProps: [
     { icon: 'history' as const, text: 'Keep your website’s evidence and history' },
     { icon: 'reports' as const, text: 'Get fix instructions for your AI or developer' },
-    { icon: 'recheck' as const, text: 'Set a schedule and get email alerts' },
+    { icon: 'recheck' as const, text: 'Recheck fixes on demand' },
   ],
   passkeyErrors: {
     cancelled: 'Passkey sign-in was cancelled or failed. Try another method.',
@@ -251,7 +251,7 @@ export const AUTH = {
   me: {
     loadError: 'Could not load your account.',
     claimError: 'Could not save your Site to this account.',
-    claimSuccess: (n: number) => `Saved ${n} Site${n !== 1 ? 's' : ''} to monitor`,
+    claimSuccess: (n: number) => n === 1 ? 'Website saved' : `${n} websites saved`,
     claimFailure: 'Could not save this Site to your account. Refresh and try again.',
   },
   passkeyEnroll: {

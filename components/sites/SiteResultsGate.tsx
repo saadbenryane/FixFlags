@@ -246,7 +246,6 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
             {view.continuation === 'claim' ? <Link href={primaryHref}>{C.claim}</Link>
               : <Link href={primaryHref} onClick={() => trackEvent('report_signup_cta_clicked', { from: 'results_gate' })}>{C.signUp}</Link>}
           </Button>
-          {view.continuation === 'sign_in' && hasObservations && <p className={styles.note}>{C.note}</p>}
         </>}
         <p className={styles.note}><Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link></p>
         {view.continuation === 'sign_in' ? <p className={styles.signIn}>{C.signInLead}{' '}

@@ -115,6 +115,9 @@ export function SiteSettingsControls({
   return (
     <div className="flex w-full max-w-3xl flex-col gap-4">
       {websiteName !== undefined ? <SiteIdentitySettingsPanel siteId={siteId} name={websiteName} observation={initial.observedSiteName} onRefresh={onRefresh} /> : null}
+      {watch.eligible === false && websiteAddress ? <section className="space-y-3 rounded-card bg-muted/50 p-5">
+        <SiteCheckAddressForm siteId={siteId} address={websiteAddress} onRefresh={onRefresh} />
+      </section> : null}
       {watch.eligible === false ? <section id="watch" className="space-y-3 rounded-card bg-muted/50 p-5">
         <h2 className="font-semibold">{M.paidTitle}</h2>
         <p className="text-sm text-muted-foreground">{M.paidBody}</p>
@@ -122,7 +125,6 @@ export function SiteSettingsControls({
         {watch.interval && !watch.nextRunAt && !paused ? <>
           <p className="text-sm">{M.savedSchedule}</p>
           <Button variant="ghost" disabled={busy} onClick={() => void setMonitoringPaused(true)}>{M.pauseSaved}</Button></> : null}
-        {websiteAddress ? <SiteCheckAddressForm siteId={siteId} address={websiteAddress} onRefresh={onRefresh} /> : null}
       </section> : <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
         attention={needsAttention}
         pendingCadence={firstCheckPending ? scheduleLabel(scheduleFromWatch(watch.interval, watch.everyMinutes)) : null}
@@ -138,7 +140,7 @@ export function SiteSettingsControls({
         </Callout></div> : null}
         editor={scheduleOpen ? <SiteMonitoringSchedule siteId={siteId} interval={watch.interval} everyMinutes={watch.everyMinutes} onClose={() => setScheduleOpen(false)} onRefresh={onRefresh} /> : null}
       />}
-      <SiteNotificationSettingsPanel level={level} recovery={recovery} busy={busy} onChange={(nextLevel, nextRecovery) => void saveNotifications(nextLevel, nextRecovery)} />
+      {watch.eligible !== false ? <SiteNotificationSettingsPanel level={level} recovery={recovery} busy={busy} onChange={(nextLevel, nextRecovery) => void saveNotifications(nextLevel, nextRecovery)} /> : null}
       {initial.journeyFocus !== undefined
         ? <SiteJourneySettingsPanel focus={initial.journeyFocus} observation={initial.observedJourneyFocus}
           busy={busy} onChange={focus => void saveJourneyFocus(focus)} /> : null}

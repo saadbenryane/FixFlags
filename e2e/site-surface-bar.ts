@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
-import { inspectAccessibilityViolations } from './approved-contrast'
+import { accessibilityFailures } from './accessibility-failures'
 
 /**
  * The launch bar for an authenticated Outcome surface, checked in one pass:
@@ -76,7 +76,7 @@ export async function assertSiteSurfaceMeetsLaunchBar(page: Page, url: string): 
     }
 
     const violations = (await new AxeBuilder({ page: page as never }).analyze()).violations
-    const { failures } = await inspectAccessibilityViolations(page, violations)
+    const failures = accessibilityFailures(violations)
     expect(
       failures,
       `axe violations at ${label}`,

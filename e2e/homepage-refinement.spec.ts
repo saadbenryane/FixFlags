@@ -7,7 +7,7 @@ import { SITE_SETTINGS_COPY as Settings } from '../lib/marketing/copy/site-setti
 import { SITE_DASHBOARD_COPY } from '../lib/marketing/copy/site-dashboard'
 import { UPTIME_COPY as U } from '../lib/marketing/copy/uptime'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
-import { inspectAccessibilityViolations } from './approved-contrast'
+import { accessibilityFailures } from './accessibility-failures'
 
 async function visit(page: Page, theme: 'light' | 'dark' = 'light', path = '/') {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme })
@@ -46,7 +46,7 @@ async function sharedTargets(page: Page) {
 }
 async function accessible(page: Page) {
   const result = await new AxeBuilder({ page }).analyze()
-  expect((await inspectAccessibilityViolations(page, result.violations)).failures).toEqual([])
+  expect(accessibilityFailures(result.violations)).toEqual([])
 }
 
 for (const width of [320, 375, 390, 768, 1086, 1280, 1440]) for (const theme of ['light', 'dark'] as const) {
@@ -230,7 +230,7 @@ test('both homepage website fields have distinct keyboard focus in both themes',
   }
 })
 
-test('brand controls preserve the measured contrast exception in both themes', async ({ page }) => {
+test('brand controls meet text contrast requirements in both themes', async ({ page }) => {
   for (const theme of ['light', 'dark'] as const) {
     await visit(page, theme)
     await page.getByRole('textbox', { name: 'Website URL' }).first().fill('https://example.com')
@@ -247,14 +247,11 @@ test('brand controls preserve the measured contrast exception in both themes', a
         const fg = luminance(style.color), bg = luminance(style.backgroundColor)
         return { ratio: (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05), background: style.backgroundColor, foreground: style.color }
       })
-      expect(contrast.foreground).toBe('rgb(255, 255, 255)')
-      if (hover) expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
-      else {
-        expect(contrast.background).toBe('rgb(255, 90, 0)')
-        expect(contrast.ratio).toBeCloseTo(3.13, 2)
-      }
-      await test.info().attach(`approved-orange-${theme}-${hover ? 'hover' : 'rest'}`, { contentType: 'application/json',
-        body: Buffer.from(JSON.stringify({ ...contrast, smallTextMinimum: 4.5, approvedException: !hover })) })
+      expect(contrast.foreground).toBe('rgb(11, 11, 13)')
+      expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
+      if (!hover) expect(contrast.background).toBe('rgb(255, 90, 0)')
+      await test.info().attach(`orange-${theme}-${hover ? 'hover' : 'rest'}`, { contentType: 'application/json',
+        body: Buffer.from(JSON.stringify({ ...contrast, smallTextMinimum: 4.5 })) })
     }
     await accessible(page)
   }
