@@ -15,6 +15,8 @@ import { Container } from '@/components/ui/container'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { BILLING_PAGE_COPY, HELP_CENTER, MONITORING_COPY } from '@/lib/marketing/copy-barrel'
 import { billingAccountState } from '@/lib/billing/account-state'
+import { formatMoneyMinor } from '@/lib/billing/ledger'
+import { tierCheckoutDiscounts, TIER_PERCENT } from '@/lib/billing/discount-tiers'
 import { isPaidOpenServer } from '@/lib/billing/paid-open'
 import { helpHrefForSlug, helpHrefForSurface } from '@/lib/help/contextual'
 import { TextLink } from '@/components/ui/text-link'
@@ -46,7 +48,7 @@ export default async function BillingPage() {
   const [{ used: siteCount, limit: siteLimit }, waitlist] = await Promise.all([
     loadSiteCapacity(user.id),
     prisma.paidPlanWaitlistEntry.findFirst({
-      where: { userId: user.id, convertedAt: null },
+      where: { userId: user.id, plan: 'BUILDER', convertedAt: null },
       select: { id: true },
     }),
   ])
@@ -60,13 +62,23 @@ export default async function BillingPage() {
   // A lapsed subscription (payment failure, cancellation) only updates subscriptionStatus via
   // the Stripe webhook - plan can lag behind until a separate subscription.updated event
   // resyncs it. Billing must show the true current state, not the stale plan field.
-  const snapshot = user.stripeSubscriptionId && accountState === 'active'
-    ? await prisma.billingSubscriptionSnapshot.findFirst({
-        where: { userId: user.id, subscriptionId: user.stripeSubscriptionId },
-        select: { cancelAt: true, cancelAtPeriodEnd: true },
-      })
-    : null
   const isPaid = accountState === 'active'
+  const subscription = isPaid && user.stripeSubscriptionId
+    ? { userId: user.id, subscriptionId: user.stripeSubscriptionId }
+    : null
+  const [snapshot, invoice, discount] = await Promise.all([
+    subscription && prisma.billingSubscriptionSnapshot.findFirst({
+      where: subscription,
+      select: { cancelAt: true, cancelAtPeriodEnd: true },
+    }),
+    subscription && prisma.billingLedgerEntry.findFirst({
+      where: { ...subscription, kind: 'INVOICE_PAYMENT', status: 'SUCCEEDED' },
+      orderBy: { occurredAt: 'desc' },
+      select: { amountMinor: true, currency: true },
+    }),
+    eligible && !isPaid && accountState !== 'past_due'
+      ? tierCheckoutDiscounts('BUILDER', user.id) : null,
+  ])
   const hasStripeCustomer = Boolean(user.stripeCustomerId)
   const copy = BILLING_PAGE_COPY
   const betaAccess = hasOpenBetaAccess(user)
@@ -100,7 +112,10 @@ export default async function BillingPage() {
           <Muted>
             {isPaid ? (
               <>
-                {user.accountPricedSubscription ? `${planDef.price}${planDef.period}` : copy.historyInvoicesHint}
+                {invoice && copy.lastInvoice(formatMoneyMinor(invoice.amountMinor, invoice.currency))}
+                {invoice && user.accountPricedSubscription && ' · '}
+                {user.accountPricedSubscription && copy.standardPrice(`${planDef.price}${planDef.period}`)}
+                {!invoice && !user.accountPricedSubscription && copy.historyInvoicesHint}
               </>
             ) : (
               <>
@@ -140,8 +155,11 @@ export default async function BillingPage() {
         <SectionTitle>{copy.proTitle}</SectionTitle>
         <Muted>{siteCount > 1 ? copy.proCapacity : copy.proBody}</Muted>
         {siteCount <= 1 && (eligible ? <>
+          {discount && <p className="text-sm font-medium">
+            {discount.promotion_code ? copy.launchDiscount(TIER_PERCENT[discount.tier]) : copy.discountPending}
+          </p>}
           <p className="text-sm">{copy.proTerms}</p>
-          <ProCheckoutButton />
+          {(!discount || discount.promotion_code) && <ProCheckoutButton />}
         </> : <Button asChild variant="outline"><Link href="/waitlist/pro">{copy.upgradeCta}</Link></Button>)}
       </Card>}
 
