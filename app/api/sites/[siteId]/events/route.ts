@@ -38,7 +38,12 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
             controller.enqueue(encoder.encode('id: ' + encodeEventCursor(siteId, cursor) + '\nevent: projection\ndata: ' +
               JSON.stringify({ auditId: row.auditId, ...notice.data }) + '\n\n'))
           }
-          if (Date.now() >= until) { close!(); return }
+          if (stopped) return
+          if (Date.now() >= until) {
+            controller.enqueue(encoder.encode('event: rotate\ndata: {}\n\n'))
+            close!()
+            return
+          }
           controller.enqueue(encoder.encode(': heartbeat\n\n'))
           timer = setTimeout(() => void tick(), rows.length === 100 ? 20 : 2000)
         } catch {

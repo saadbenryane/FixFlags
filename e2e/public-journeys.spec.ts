@@ -18,6 +18,13 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/*', route => route.continue())
 })
 
+test('the blog cover fits a small phone without widening its layout viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/blog')
+  await expect(page.locator('article').first()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+})
+
 const widths = [320, 375, 768, 1280]
 
 for (const height of [900, 225]) {

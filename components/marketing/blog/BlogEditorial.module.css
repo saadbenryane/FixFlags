@@ -264,12 +264,14 @@
 
 .posts {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
   margin-top: 3.5rem;
 }
 
 .featured {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
   overflow: hidden;
   border-radius: 1.75rem;
@@ -285,7 +287,7 @@
 
 .featuredImage {
   position: relative;
-  min-height: 15rem;
+  width: 100%;
   aspect-ratio: 3 / 2;
 }
 
@@ -298,6 +300,7 @@
 }
 
 .postTitle {
+  overflow-wrap: anywhere;
   margin-top: 1.5rem;
   font-size: clamp(1.5rem, 3vw, 2rem);
   line-height: 1.2;

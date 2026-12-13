@@ -42,6 +42,18 @@ describe('private Site event transport', () => {
     expect(mocks.events).toHaveBeenCalledWith(site, BigInt(8))
     controller.abort(); await reader.cancel()
   })
+  it('announces a scheduled stream renewal only after checking current access', async () => {
+    vi.useFakeTimers()
+    try {
+      const response = await GET(new Request('https://fixflags.example/api/sites/site-one/events'), context)
+      const complete = response.text()
+      await vi.advanceTimersByTimeAsync(50_000)
+      const body = await complete
+      expect(body).toContain('event: rotate')
+      expect(body).not.toContain('event: disconnected')
+      expect(mocks.access.mock.calls.length).toBeGreaterThan(2)
+    } finally { vi.useRealTimers() }
+  })
   it('closes a connection when its viewer loses access', async () => {
     mocks.access.mockResolvedValueOnce({ ok: true, decision: { site, role: 'owner' } })
       .mockResolvedValue({ ok: false, status: 404, message: 'Site not found' })

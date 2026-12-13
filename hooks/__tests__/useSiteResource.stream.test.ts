@@ -57,6 +57,25 @@ function online(value: boolean) {
   act(() => window.dispatchEvent(new Event(value ? 'online' : 'offline')))
 }
 
+it('renews a bounded stream without a false outage and reports an actual replacement failure', async () => {
+  const { result, reads } = fixture()
+  const first = streams[0]
+  projection(first, 'saved-cursor')
+  emit(first, 'rotate')
+  expect(first.closed).toBe(true)
+  expect(streams).toHaveLength(2)
+  expect(streams[1].url).toContain('?after=saved-cursor')
+  emit(first, 'error')
+  expect(result.current.disconnected).toBe(false)
+  emit(streams[1], 'open')
+  await advance()
+  expect(reads).toHaveLength(1)
+  await act(async () => { reads[0]() })
+  expect(result.current.disconnected).toBe(false)
+  emit(streams[1], 'error')
+  expect(result.current.disconnected).toBe(true)
+})
+
 it('keeps stream interruptions separate from failed reads and recovers reads without claiming stream recovery', async () => {
   const { reads, result } = fixture()
   emit(streams[0], 'error')

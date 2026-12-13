@@ -171,6 +171,13 @@ export function useSiteResource(siteId: string, initial: SiteHomeView, onUpdate?
         reconnectPending = true
         schedule(0)
       })
+      // Renew the bounded stream from the last delivered cursor. A failed
+      // replacement still goes through the regular connection error handler.
+      source.addEventListener('rotate', () => {
+        if (!current()) return
+        pause()
+        connect()
+      })
       const disconnected = () => {
         if (!current()) return
         connectionRevision++
