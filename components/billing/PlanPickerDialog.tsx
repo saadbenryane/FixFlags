@@ -119,6 +119,8 @@ export function PlanPickerDialog({
     const completion = await submit<SelectionResult>(async signal => {
       setBusyPlan(plan)
       trackPicked(plan)
+      if (plan === 'TEAM') return { kind: 'waitlist', url: waitlistPathForPlan('TEAM') }
+      if (!user && plan === 'BUILDER' && !isPaidCheckoutGatedClient()) return { kind: 'sign_up', url: '/billing' }
       if (!user) return plan === 'FREE' ? { kind: 'sign_up', url: signUpHref() }
         : { kind: 'waitlist', url: waitlistPathForPlan(plan as CheckoutPlan) }
       return pickPlan({ plan, source, signal,

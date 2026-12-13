@@ -1,3 +1,4 @@
+import { isPaidOpenClient } from '@/lib/billing/paid-open'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 
 /** Monitoring speaks about the customer's website; execution mechanics stay in evidence. */
@@ -9,7 +10,8 @@ export const MONITORING_COPY = {
   paidBody: 'Scheduled checks, uptime monitoring and email alerts require a paid plan. You can still run a manual check and verify fixes for free.',
   pauseSaved: 'Pause saved schedule',
   manageSaved: 'Manage saved schedule',
-  paidLink: 'Join the monitoring waitlist',
+  paidHref: isPaidOpenClient() ? '/billing' : '/waitlist/pro',
+  paidLink: isPaidOpenClient() ? 'Get Pro' : 'Join the monitoring waitlist',
   quickStart: 'Turn on weekly monitoring',
   quickStartBody: 'Run a weekly website check and check availability every 10 minutes. You can pause both in Settings.',
   quickStartAlerts: 'Review email alerts',

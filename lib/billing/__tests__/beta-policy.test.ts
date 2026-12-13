@@ -112,11 +112,11 @@ describe('unrestricted one-website open beta', () => {
     expect(siteCarePolicy({ ...account, plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }).maxSites).toBe(5)
     expect(siteCarePolicy({ ...account, plan: 'TEAM', subscriptionStatus: 'ACTIVE' }).maxSites).toBeNull()
   })
-  it('keeps server and client paid checkout closed even when old flags are enabled', () => {
+  it('rejects enrollment on the server when only legacy switches are enabled', () => {
     vi.stubEnv('STRIPE_PAID_OPEN', 'true')
     vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'true')
     expect(isPaidOpenServer()).toBe(false)
-    expect(isPaidOpenClient()).toBe(false)
+    expect(isPaidOpenClient()).toBe(true)
     vi.unstubAllEnvs()
   })
 })

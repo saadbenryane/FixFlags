@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const prismaMock = vi.hoisted(() => ({
-  user: { findUnique: vi.fn() },
+  user: { findUnique: vi.fn(), updateMany: vi.fn() },
   project: { count: vi.fn() },
   paidPlanWaitlistEntry: { findUnique: vi.fn() },
 }))
@@ -20,6 +20,10 @@ vi.mock('@/lib/security/rate-limit', () => ({
   RateLimitError: class RateLimitError extends Error { retryAfter = 60 },
 }))
 vi.mock('@/lib/stripe', () => ({ getStripe }))
+vi.mock('@/lib/billing/checkout-readiness', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/checkout-readiness')>(),
+  checkoutReadiness: async () => ({ ok: true }),
+}))
 // paid-open is intentionally NOT mocked: the batch gate reads the real env
 // (STRIPE_PAID_OPEN, WAITLIST_OPEN_BATCH) so this test exercises the true gate.
 vi.mock('@/lib/billing/discount-tiers', () => ({ tierCheckoutDiscounts }))
@@ -45,17 +49,25 @@ function postCheckout(plan: string) {
 describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
   const stripe = {
     prices: { retrieve: vi.fn() },
-    checkout: { sessions: { create: vi.fn() } },
+    customers: { create: vi.fn().mockResolvedValue({ id: 'cus_new' }) },
+    subscriptions: { list: vi.fn().mockResolvedValue({ data: [] }) },
+    checkout: { sessions: { create: vi.fn(), list: vi.fn().mockResolvedValue({ data: [] }) } },
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
+    prismaMock.user.updateMany.mockResolvedValue({ count: 1 })
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_example')
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_example')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:3419')
+    vi.stubEnv('STRIPE_ENROLLMENT', 'invite')
+    vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'false')
     process.env.STRIPE_PAID_OPEN = 'true'
     getSession.mockResolvedValue({ user: { id: 'user-1', email: 'a@example.com' } })
     getStripe.mockReturnValue(stripe)
     stripe.prices.retrieve.mockImplementation(async (id: string) => ({
       active: true, product: { active: true }, billing_scheme: 'per_unit', currency: 'usd',
-      unit_amount: id === 'price_team' ? 14900 : 4900,
+      unit_amount: id === 'price_team' ? 14900 : 2900,
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
     }))
     getAppUrl.mockReturnValue('http://localhost:3000')
@@ -73,6 +85,7 @@ describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     delete process.env.STRIPE_PAID_OPEN
     delete process.env.WAITLIST_OPEN_BATCH
   })
@@ -125,16 +138,13 @@ describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
     expect((await response.json()).code).toBe('PAID_CHECKOUT_CLOSED')
   })
 
-  it('preserves legacy behavior for users with no waitlist row when paid is open', async () => {
+  it('denies unlisted users until public enrollment', async () => {
+    expect((await postCheckout('BUILDER')).status).toBe(403)
+    vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'true')
+    vi.stubEnv('STRIPE_ENROLLMENT', 'public')
     process.env.WAITLIST_OPEN_BATCH = '1'
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
     const response = await postCheckout('BUILDER')
     expect(response.status).toBe(200)
   })
 })
-
-// Retain post-beta subscription and quota contracts.
-vi.mock('@/lib/billing/beta-policy', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/billing/beta-policy')>(),
-  OPEN_BETA_ACCESS: false, hasOpenBetaAccess: () => false,
-}))

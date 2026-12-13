@@ -1,138 +1,40 @@
 ---
 status: supporting
 authority: operations
-reviewed_at: 2026-10-31
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
-# Stripe setup (FixFlags)
+# FixFlags Pro billing
 
-Test vs live is determined only by key prefix (`sk_test_` / `sk_live_`) and matching price IDs. Never mix test prices with live keys.
+Pro costs $29 USD per month plus applicable tax, billed per account. It covers one website with opt-in weekly checks, availability every 10 minutes, email alerts and five combined deploy or integration checks per billing month. Manual beta access stays independent. Team, Agency, add-ons and credits are closed to new purchases. Keep any historical price mappings needed by existing subscribers.
 
-## Paid-launch posture
+## Why $29
 
-Paid checkout is closed throughout open beta. Resolved accounts receive the supported capabilities and monitoring schedules without commercial usage quotas; Free accounts can own one active website. Existing subscriptions and purchased credits remain preserved. Planned paid pricing is Pro at $49 and Studio at $99 per website per month, as defined in `lib/billing/beta-policy.ts`. Opening paid enrollment requires its separate [release gates](product-masterplan.md#separate-release-gates-and-broader-direction), production reliability/cost evidence and Stripe test-mode acceptance.
+Railway usage for November 2 through December 2, 2026 was $50.88. Worker spend was $27.21, Postgres $16.08, web $6.57 and other services $1.02. The partial cycle through December 13 was $14.51 when read. Verify with `railway usage projects --project FixFlags --period previous --json`. These are project costs, including idle capacity. They do not measure the marginal cost of a monitored website.
 
-The discount-tier implementation below is retained compatibility for waitlist records. It is not current public packaging and must not be activated without a new explicit commercial decision.
+For planning, reserve $5.50 per paid site each month. Ten automatic reviews at $0.32 use $3.20 of that reserve. The remaining $2.30 covers a contingency for uptime, retries, notifications and other variable usage. $0.32 rounds up a local high-end scan estimate from a small sample. Production scan, support and acquisition costs remain unmeasured. Open beta manual usage is uncapped by month. Treat the reserve as a sensitivity assumption, never as a cost ceiling.
 
-## Retained waitlist discount tiers
+Using [US Stripe pricing](https://stripe.com/pricing) for domestic cards and Billing, plus [Tax](https://stripe.com/tax/pricing) where applicable, the example fee is 4.1% plus $0.30. Replace with the actual account rates, customer mix and currency fees. Monthly contribution before support, acquisition and overhead equals accounts times (price times 0.959 less $0.30 less reserve) less $50.88.
 
-Discounts are assigned by waitlist join order at join time (see `lib/billing/discount-tiers.ts` and `lib/billing/waitlist.ts`):
+| Monthly amount collected | Contribution per account before infrastructure | Accounts covering infrastructure |
+| --- | ---: | ---: |
+| $19 | $12.42 | 5 |
+| $21.75 with the first launch discount | $15.06 | 4 |
+| $24.65 with the second launch discount | $17.84 | 3 |
+| $29 | $22.01 | 3 |
+| $39 | $31.60 | 2 |
 
-- Positions 1..500 per plan → **tier 1: 25% off**
-- Positions 501..1000 per plan → **tier 2: 15% off**
-- Positions 1001+ → list price
+$29 leaves room for the promised discounts and matches the existing Pro sandbox price. Ten full-price subscriptions yield about $169 monthly contribution under this model. Doubling the reserve to $11 lowers it to about $114. Demand, conversion and realized margins still require observation.
 
-Each discount runs **12 months from plan release**, not from activation. Set `PLAN_RELEASE_DATE` (ISO date) in env; when it is unset or invalid there is no discount window and no promotion is applied at checkout. Stripe promotion codes must be created with `redeem_by = PLAN_RELEASE_DATE + 12 months` (the app also refuses to auto-apply outside the window, so a mis-set `redeem_by` cannot discount after the window).
+## Configuration and verification
 
-Create in Dashboard (test first, mirror in live):
+1. Keep `STRIPE_PAID_OPEN=false` and `NEXT_PUBLIC_PAID_OPEN=false` until the target environment is ready. The public switch is baked into the web build. An unset or invalid `STRIPE_ENROLLMENT` closes purchases. Closing checkout leaves billing management and webhook processing available.
+2. Create an active FixFlags Pro product and a licensed, flat USD monthly price of 2900 cents, quantity one, with exclusive tax behavior. Use the offer above for the description. Set `STRIPE_SECRET_KEY`, `STRIPE_BUILDER_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` and `BILLING_REQUIRED=true`. The SDK uses `2025-02-24.acacia`. Use test keys on loopback only. Public enrollment requires HTTPS and live keys. Keep secrets out of client variables.
+3. Configure the real business details and applicable registrations in Stripe Tax. Activate the default customer portal with invoice history, card updates and cancellation at period end. Disable subscription updates in the portal. Verify charges and payouts are enabled.
+4. Configure one live destination at `https://fixflags.com/api/webhooks/stripe`. Subscribe to `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `refund.created`, `refund.updated` and `refund.failed`. Include `checkout.session.completed`, `checkout.session.expired` and `invoice.payment_succeeded` for compatibility. Use the signing secret for that destination. A configuration check cannot prove the secret matches. Confirm delivery with a signed event and verify the receipt.
+5. Honor launch discounts for eligible waitlist entries. Set `PLAN_RELEASE_DATE`, `STRIPE_TIER1_PRO_PROMOTION_ID` and `STRIPE_TIER2_PRO_PROMOTION_ID`. The first 500 receive 25% off and the next 500 receive 15% off. Apply the Terms deadline of 12 months from release to both redemption and discount duration. A redemption deadline alone does not stop an already applied coupon. Verify late subscriptions against that deadline before opening those cohorts. Missing promotion settings block eligible checkout.
+6. For controlled access use `STRIPE_ENROLLMENT=invite`, `STRIPE_PAID_OPEN=true`, `NEXT_PUBLIC_PAID_OPEN=false` and explicit grants or `WAITLIST_OPEN_BATCH=1` or `2`. For public access set `STRIPE_ENROLLMENT=public` and both switches true, then rebuild. Use `/api/health/ready?profile=monitoring` for the paid website offer. It requires billing and all operating dependencies and excludes automatic account creation only when explicitly disabled. The broader commercial profile still requires that capability. Preserve the paid-opening release evidence requirements.
+7. Test a decline and retry, duplicate submission, payment, invoice, activation, monitoring opt-in, missed renewal, recovery, cancellation and refund. Check the customer, subscription, ledger and period dates. Never grant access from a redirect. Test with an isolated database, Redis, local web and worker, the Stripe CLI listener and [Stripe test cards](https://docs.stripe.com/testing). Use [test clocks](https://docs.stripe.com/billing/testing/test-clocks) for renewals. Keep production email credentials out of local runs.
 
-| Object | Internal name | Promotion code | Settings |
-|--------|---------------|----------------|----------|
-| Pro tier-1 coupon | `tier1_pro_25_12m` | `T1PRO25` | 25% off, repeating 12 months, max_redemptions 500, redeem_by = release + 12 months |
-| Studio tier-1 coupon | `tier1_studio_25_12m` | `T1STUDIO25` | 25% off, repeating 12 months, max_redemptions 500, redeem_by = release + 12 months |
-| Pro tier-2 coupon | `tier2_pro_15_12m` | `T2PRO15` | 15% off, repeating 12 months, max_redemptions 500, redeem_by = release + 12 months |
-| Studio tier-2 coupon | `tier2_studio_15_12m` | `T2STUDIO15` | 15% off, repeating 12 months, max_redemptions 500, redeem_by = release + 12 months |
-
-**Env vars:**
-
-```
-STRIPE_PAID_OPEN=false                    # server: false = waitlist only for paid
-NEXT_PUBLIC_PAID_OPEN=false               # client: mirrors server for UI gating
-PLAN_RELEASE_DATE=2026-09-01              # ISO date; unset = no discount window
-STRIPE_TIER1_PRO_PROMOTION_ID=promo_...
-STRIPE_TIER1_STUDIO_PROMOTION_ID=promo_...
-STRIPE_TIER2_PRO_PROMOTION_ID=promo_...
-STRIPE_TIER2_STUDIO_PROMOTION_ID=promo_...
-```
-
-When `STRIPE_PAID_OPEN=true`, checkout is public; the tier promotion auto-applies for waitlist members with a tier. Promotion codes are **not customer-enterable**: the checkout route only passes `discounts` for tier holders and never enables `allow_promotion_codes`, so the 500/500 caps cannot be burned by manual code entry.
-
-## Canonical prices
-
-| Product | Target | Env var | Notes |
-|---------|--------|---------|--------|
-| Pro | Planned $49/website/mo | `STRIPE_BUILDER_PRICE_ID` | Remains waitlisted during open beta; prepare matching prices for separate paid-opening acceptance |
-| Studio | Planned $99/website/mo | `STRIPE_TEAM_PRICE_ID` | Remains waitlisted during open beta; prepare matching prices for separate paid-opening acceptance |
-
-Legacy test IDs (2026-07-19, **$39 / $129**) are retained only to recognize active legacy subscriptions. Do not use them for new checkout sessions. Map them through `STRIPE_LEGACY_BUILDER_PRICE_IDS` and `STRIPE_LEGACY_TEAM_PRICE_IDS` until those subscriptions end or change.
-
-| Product | Price ID | Amount |
-|---------|----------|--------|
-| FixFlags Pro | `price_1Tv0h4AjciMDcWE189gBj6wf` | $39/mo |
-| FixFlags Studio | `price_1Tv0h5AjciMDcWE1qGjHsdJR` | $129/mo |
-| Credit Pack +10 | `price_1Tv0h6AjciMDcWE1BtRvPmOg` | `STRIPE_CREDIT_PACK_10_ID` | $15 |
-| Credit Pack +25 | `price_1Tv0h6AjciMDcWE1ShtiyPUu` | `STRIPE_CREDIT_PACK_25_ID` | $30 |
-| Credit Pack +50 | `price_1Tv0h7AjciMDcWE1XZWi26WU` | `STRIPE_CREDIT_PACK_50_ID` | $50 |
-
-Webhook (test): `https://fixflags.com/api/webhooks/stripe`, signing secret → `STRIPE_WEBHOOK_SECRET`.
-
-**Discarded:** Older price IDs from account `acct_1SmkqdHLxDz5YKn1` (“OH Old”) must not be used.
-
-## Local `.env.local`
-
-```
-STRIPE_SECRET_KEY=sk_test_...
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
-STRIPE_RESTRICTED_KEY=rk_test_...   # operator/MCP only; not read by the app
-STRIPE_WEBHOOK_SECRET=whsec_...     # Dashboard endpoint, or `npm run stripe:listen`
-STRIPE_BUILDER_PRICE_ID=price_...
-STRIPE_TEAM_PRICE_ID=price_...
-STRIPE_CREDIT_PACK_10_ID=price_...
-STRIPE_CREDIT_PACK_25_ID=price_...
-STRIPE_CREDIT_PACK_50_ID=price_...
-STRIPE_API_VERSION=2025-02-24.acacia
-STRIPE_PAID_OPEN=false
-NEXT_PUBLIC_PAID_OPEN=false
-PLAN_RELEASE_DATE=2026-09-01              # ISO date; unset = no discount window
-STRIPE_TIER1_PRO_PROMOTION_ID=promo_...
-STRIPE_TIER1_STUDIO_PROMOTION_ID=promo_...
-STRIPE_TIER2_PRO_PROMOTION_ID=promo_...
-STRIPE_TIER2_STUDIO_PROMOTION_ID=promo_...
-BILLING_REQUIRED=false              # local: allow boot while iterating
-```
-
-Local webhook forwarding (optional): install Stripe CLI, then `npm run stripe:listen` and use that `whsec_` for local only.
-
-## Railway (production service)
-
-Set via `railway variables set` (do not commit values):
-
-- All Stripe vars above except `STRIPE_RESTRICTED_KEY`
-- `BILLING_REQUIRED=true` once the set is complete
-
-Confirm: `railway variables | rg STRIPE_|BILLING_` (redact secrets in logs).
-Health: `/api/health` → `billingConfigured: true`.
-
-## Dashboard checklist (test mode)
-
-1. Customer Portal: cancel, update payment method, switch Pro↔Studio with proration
-2. Stripe Tax enabled (Checkout uses `automatic_tax`)
-3. Customer emails: receipts + invoices
-4. Webhook events: subscription created/updated/deleted, invoice payment_failed/succeeded, checkout.session completed/expired, charge.refunded
-
-## Live flip (when ready for real charges)
-
-1. Create identical products/prices in **live** mode on the same FixFlags Stripe account
-2. New live webhook endpoint + live `whsec_`
-3. Railway: replace all Stripe vars with `sk_live_` / live price IDs / live webhook secret; keep `BILLING_REQUIRED=true`
-4. Rotate any keys that were pasted in chat before going live
-5. One real smoke charge at list price (refund if desired); verify tier discount in test mode first
-
-## Smoke
-
-Stripe test card `4242 4242 4242 4242` → Pro checkout → webhook → user `plan=BUILDER` → Billing portal.
-
-## Deploy readiness (Railway)
-
-Confirmed present for revenue path (names only): `DATABASE_URL`, `REDIS_URL`, R2 set, `OPENAI_API_KEY`, `PAGESPEED_API_KEY`, auth URLs, `RESEND_*`, `ADMIN_NOTIFICATION_EMAIL`, full Stripe test set, `BILLING_REQUIRED=true`.
-
-After variable changes, redeploy the web service. Then:
-
-```bash
-curl -sS https://fixflags.com/api/health | jq '{billingConfigured, degraded, status}'
-```
-
-Expect `billingConfigured: true`. Test checkout with card `4242…`.
-
-Repository scanning and automatic pull requests remain parked. GitHub account authorization does not enable repository execution or its sale.
+Use the production Watch cost report before making margin commitments. Free-launch health alone cannot prove paid readiness.

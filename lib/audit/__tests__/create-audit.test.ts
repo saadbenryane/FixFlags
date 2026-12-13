@@ -635,6 +635,7 @@ describe('createAndEnqueueAudit', () => {
   })
 
   it('meters Watch creation inside the usage admission transaction', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(signedInUser({ plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }))
     prismaMock.audit.findUnique
       .mockResolvedValueOnce({
         id: 'parent-1',
@@ -727,6 +728,7 @@ describe('createAndEnqueueAudit', () => {
   })
 
   it('inherits the parent project and runs a full monitoring re-check', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(signedInUser({ plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }))
     prismaMock.audit.findUnique.mockResolvedValue({
       id: 'parent-1',
       userId: 'user-1',
@@ -1035,6 +1037,7 @@ describe('createAndEnqueueAudit', () => {
   })
 
   it('copies stored reviewDepth onto update reviews and Watch', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(signedInUser({ plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }))
     prismaMock.audit.findUnique.mockResolvedValue({
       id: 'parent-1',
       userId: 'user-1',

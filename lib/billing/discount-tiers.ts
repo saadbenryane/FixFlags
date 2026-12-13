@@ -112,9 +112,10 @@ export function tierLabel(tier: DiscountTier): string {
 export async function tierCheckoutDiscounts(
   plan: TierCheckoutPlan,
   userId: string
-): Promise<{ tier: DiscountTier; promotion_code: string } | null> {
+): Promise<{ tier: DiscountTier; promotion_code: string | null } | null> {
   if (!isPaidOpenServer()) return null
-  if (!isDiscountWindowActive()) return null
+  const release = getPlanReleaseDate()
+  if (release && Date.now() >= addMonths(release, TIER_DURATION_MONTHS).getTime()) return null
   const entry = await prisma.paidPlanWaitlistEntry.findUnique({
     where: { userId_plan: { userId, plan } },
     select: { discountTier: true },
@@ -122,6 +123,6 @@ export async function tierCheckoutDiscounts(
   const tier = entry?.discountTier
   if (tier !== 1 && tier !== 2) return null
   const promotionId = tierPromotionIdForPlan(tier, plan)
-  if (!promotionId) return null
+  if (!isDiscountWindowActive() || !promotionId) return { tier, promotion_code: null }
   return { tier, promotion_code: promotionId }
 }

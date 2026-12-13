@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/hooks/useMe', () => ({ useMe: () => ({ user: { id: 'owner', email: 'owner@example.com', plan: 'FREE' }, isLoading: false }) }))
 vi.mock('@/lib/audit/active-audit', () => ({ getActiveAudit: () => ({ auditId: 'remembered-audit', siteId: 'remembered-site' }) }))
 vi.mock('@/lib/analytics/events', () => ({ trackEvent: vi.fn() }))
-vi.mock('@/lib/billing/paid-open', () => ({ isPaidCheckoutGatedClient: () => true }))
+vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenClient: () => false, isPaidCheckoutGatedClient: () => true }))
 vi.mock('@/lib/billing/client-checkout', () => ({ requestPlanCheckout: (...args: unknown[]) => mocks.checkout(...args) }))
 
 beforeEach(() => { vi.clearAllMocks(); sessionStorage.removeItem('ff:plan-picker-dismissed') })

@@ -39,7 +39,7 @@ describe('usage plan ladder', () => {
       deepReviewLimit: -1,
     })
     expect(PLAN_DEFINITIONS.BUILDER).toMatchObject({
-      price: '$49',
+      price: '$29',
       period: '/month',
       auditLimit: 30,
       projectLimit: 5,

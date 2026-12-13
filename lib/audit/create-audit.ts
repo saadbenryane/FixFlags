@@ -60,6 +60,7 @@ import { hasPublicPageFailure } from '@/lib/sites/results-gate-contract'
 import { readPublicPreviewObservations } from './checks/public-site-preview'
 import { assertAdminDomainActor } from '@/lib/admin/domain-actor'
 import { assertScheduledClaim, staleScheduledClaim, type ScheduledClaimProject } from '@/lib/sites/application/scheduled-admission'
+import { deployAllowanceReached } from '@/lib/billing/deploy-allowance'
 import { RateLimitError, RateLimitUnavailableError } from '@/lib/security/rate-limit'
 import { canonicalIntent } from '@/lib/sites/domain/execution-spec'
 import { readRepairSources } from '@/lib/sites/domain/repair-source'
@@ -565,6 +566,10 @@ export async function createAndEnqueueAudit(
           )
         }
         return packageAudit(tx, { ...activeManualReview, reused: true })
+      }
+
+      if (await deployAllowanceReached(tx, user, options.runRequestAdmission?.source)) {
+        throw new ParentAuditError('The Pro deploy check allowance is used for this billing period. Weekly monitoring continues.', 429)
       }
 
       if (

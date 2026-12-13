@@ -1,14 +1,13 @@
-import { PLANNED_ADD_ON_PRICING as ADD_ON, PLANNED_PAID_PRICING as PAID } from '@/lib/billing/beta-policy'
+import { PRO_DEPLOY_CHECKS, PLANNED_ADD_ON_PRICING as ADD_ON, PLANNED_PAID_PRICING as PAID } from '@/lib/billing/beta-policy'
 import type { FaqEntry } from './faq'
 import { PRODUCT_STORY } from './product-story'
 
-/**
- * Pricing page: planned per-account pricing (owner decision 2026-11-11).
- * Open beta is free on one website. Paid plans are planned and not on sale.
- * Prices and included websites come from PLANNED_PAID_PRICING in
- * lib/billing/beta-policy.ts. The public offer, Terms, Help and in-app plans
- * derive their pricing words from PRICING_TIERS and PRICING_ADD_ONS here.
- */
+import { isPaidOpenClient } from '@/lib/billing/paid-open'
+
+const open = isPaidOpenClient()
+const proAction = open
+  ? { label: 'Get Pro', href: '/billing' } as const
+  : { label: 'Join Pro waitlist', href: '/waitlist/pro' } as const
 
 /** "1 website", "5 websites". */
 export function websitesLabel(count: number): string {
@@ -40,10 +39,10 @@ export const PRICING_TIERS = [
     cta: { label: PRODUCT_STORY.action, href: '#pricing-website-check' },
   },
   {
-    id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: 'Planned pricing', status: 'Coming soon', available: false,
+    id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: open ? 'USD per month, plus applicable tax' : 'USD per month at launch', status: open ? 'Available now' : 'Coming soon', available: open,
     summary: 'Get scheduled checks and downtime alerts for one website.',
-    features: [{ label: websitesLabel(PAID.BUILDER.websites) }, { label: 'Scheduled website checks' }, { label: 'Uptime checks every 10 minutes' }, { label: 'Problem and recovery emails' }],
-    cta: { label: 'Join Pro waitlist', href: '/waitlist/pro' },
+    features: [{ label: websitesLabel(PAID.BUILDER.websites) }, { label: 'Weekly website checks' }, { label: `${PRO_DEPLOY_CHECKS} deploy or integration checks per billing month` }, { label: 'Uptime checks every 10 minutes' }, { label: 'Problem and recovery emails' }],
+    cta: proAction,
   },
   {
     id: 'team', name: 'Team', ...PAID.TEAM, priceLabel: 'Planned pricing', status: 'Coming soon', available: false,
@@ -83,8 +82,8 @@ export const PRICING_PLAN_TABLE = {
   monitoringLink: { label: 'See how monitoring works', href: '/docs/site-care' },
   rows: [
     { feature: 'Websites', cells: [text('1'), text(String(PAID.BUILDER.websites)), text(String(PAID.TEAM.websites)), text(String(PAID.AGENCY.websites))] },
-    { feature: 'Scheduled checks', cells: [no, text('Daily'), text('Daily'), text('Daily')] },
-    { feature: 'Check after every deploy', cells: [no, yes, yes, yes] },
+    { feature: 'Scheduled checks', cells: [no, text('Weekly'), text('Daily'), text('Daily')] },
+    { feature: 'Deploy checks', cells: [no, text(`${PRO_DEPLOY_CHECKS} per billing month`), yes, yes] },
     { feature: 'Uptime monitoring', cells: [no, yes, yes, yes] },
     { feature: 'Fix instructions and rechecks', cells: [yes, yes, yes, yes] },
     { feature: 'Client reports', cells: [no, no, no, planned] },
@@ -101,12 +100,12 @@ export const PRICING_STORY = {
 
 export const PRICING_PAGE_FAQ: readonly FaqEntry[] = [
   { question: 'What do I get during open beta?', answer: 'Check one website on demand during beta, with no monthly check quota. Scheduled checks, uptime monitoring and checks after a deploy require a paid plan.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
-  { question: 'Can I buy monitoring now?', answer: 'New subscriptions are on a waitlist. We’ll confirm the price, schedule and limits before you decide. Joining the list does not start monitoring or charge you.', learnMore: { href: '/waitlist/pro', label: 'Join the monitoring waitlist' } },
+  { question: 'Can I buy monitoring now?', answer: open ? 'Yes. Subscribe in Billing, then turn on monitoring for your website. You can pause it anytime.' : 'New subscriptions are on a waitlist. Joining does not start monitoring or charge you.', learnMore: proAction },
   { question: 'Is pricing per website?', answer: 'No. Paid plans are priced per account. The first monitoring offer is for one website. Existing subscribers keep their billing terms.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
   { question: 'What counts as a check, and what is a recheck?', answer: 'A check tests the pages and actions in its scope. A recheck tests again after you publish a fix so you can see whether it worked.', learnMore: { href: '/coverage', label: 'What FixFlags checks' } },
   { question: 'Does uptime count as a check?', answer: 'No. Paid plans include uptime checks every 10 minutes. Turn on monitoring in Site settings to start it.', learnMore: { href: '/coverage#uptime', label: 'Uptime coverage' } },
-  { question: 'Can FixFlags check my site after every deploy?', answer: 'Yes. Add one request to your deploy pipeline, from GitHub Actions, Vercel, Netlify or a shell script, and FixFlags checks your live Site after each production deploy, including its open Flags. Automatic deploy checks require a paid plan.', learnMore: { href: '/docs/site-care#check-after-every-deploy', label: 'Check after every deploy' } },
+  { question: 'Can FixFlags check my site after every deploy?', answer: `Automatic deploy checks require a paid plan. Pro includes ${PRO_DEPLOY_CHECKS} deploy or integration checks per billing month. Weekly monitoring continues after you reach that limit.`, learnMore: { href: '/docs/site-care#check-after-every-deploy', label: 'Set up deploy checks' } },
   { question: 'What counts as one website?', answer: 'Pages on the same domain count as one website. For example, yourwebsite.com and yourwebsite.com/pricing belong together. A separate subdomain, such as app.yourwebsite.com, counts as another website. Adding www does not make a separate website.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
-  { question: 'Can I stop monitoring or cancel?', answer: 'Pause checks any time in Site settings. Joining a waitlist starts no subscription. Existing subscribers can manage or cancel through Billing.', learnMore: { href: '/help/account-and-billing/manage-an-existing-subscription', label: 'Manage billing' } },
+  { question: 'Can I stop monitoring or cancel?', answer: 'Pause checks any time in Site settings. Pausing does not stop billing. Cancel in Billing to stop renewal at the end of your paid period.', learnMore: { href: '/help/account-and-billing/manage-an-existing-subscription', label: 'Manage billing' } },
   { question: 'What happens when beta ends?', answer: 'We plan to keep manual checks free. Monitoring requires a paid plan. We’ll tell you before the beta offer changes. Paid plans require you to opt in. There is no automatic charge.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'Free and future paid plans' } },
 ] as const

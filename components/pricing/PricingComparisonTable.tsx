@@ -20,8 +20,8 @@ function TierHeading({ tier }: { tier: PricingTier }) {
   const Icon = TIER_ICONS[tier.id]
   return <header className={s.planHeading}>
     <div className={s.top}><h3 id={`pricing-${tier.id}`}><Icon aria-hidden size={22} strokeWidth={1.5} />{tier.name}</h3></div>
-    <div className={s.price}><PlanPrice price={tier.available ? tier.price : tier.status} /></div>
-    {tier.available && <p className={s.priceLabel}>{tier.priceLabel}</p>}
+    <div className={s.price}><PlanPrice price={tier.price} /></div>
+    <p className={s.priceLabel}>{tier.priceLabel}</p>
   </header>
 }
 

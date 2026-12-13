@@ -75,7 +75,9 @@ export function resolveEffectiveEntitlements(
     admin || beta || user.deepReviewsLimit === -1
       ? null
       : Math.max(user.deepReviewsLimit, deepReviewLimitForPlan(plan))
-  const allowed = monitoringAccess(user, active, now) ? [...intervals] : []
+  const allowed: EffectiveEntitlements['watchIntervals'] = !monitoringAccess(user, active, now)
+    ? []
+    : user.accountPricedSubscription && plan === 'BUILDER' ? ['weekly'] : [...intervals]
   for (const grant of active) {
     if (maxSites !== null && grant.siteAllowance !== null)
       maxSites = Math.max(maxSites, grant.siteAllowance)

@@ -15,7 +15,7 @@ vi.mock('@/lib/billing/client-checkout', () => ({
   requestPlanCheckout: (...args: unknown[]) => requestPlanCheckout(...args),
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => useRouter(), useSearchParams: () => useSearchParams() }))
-vi.mock('@/lib/billing/paid-open', () => ({
+vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenClient: () => false,
   isPaidCheckoutGatedClient: () => true,
 }))
 

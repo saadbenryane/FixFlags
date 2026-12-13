@@ -15,6 +15,8 @@ const {
   mockRefundPurchasedCredit,
   mockNotify,
   mockSubscriptionsRetrieve,
+  mockInvoiceRetrieve,
+  mockRefundList,
   mockConstructEvent,
   mockCreateLifecycle,
   mockWaitlistUpdateMany,
@@ -31,6 +33,8 @@ const {
   mockRefundPurchasedCredit: vi.fn(),
   mockNotify: vi.fn(),
   mockSubscriptionsRetrieve: vi.fn(),
+  mockInvoiceRetrieve: vi.fn(),
+  mockRefundList: vi.fn(),
   mockConstructEvent: vi.fn(),
   mockCreateLifecycle: vi.fn(),
   mockWaitlistUpdateMany: vi.fn(),
@@ -95,6 +99,8 @@ vi.mock('@/lib/stripe', () => ({
   getStripe: () => ({
     webhooks: { constructEvent: mockConstructEvent },
     subscriptions: { retrieve: mockSubscriptionsRetrieve },
+    invoices: { retrieve: mockInvoiceRetrieve },
+    refunds: { list: mockRefundList },
   }),
   planFromPriceId: (id: string) => {
     if (id === 'price_builder') return 'BUILDER'
@@ -358,6 +364,58 @@ describe('POST /api/webhooks/stripe', () => {
     expect(mockCreateLifecycle).toHaveBeenCalledWith({
       data: expect.objectContaining({ stale: true, plan: 'BUILDER', siteQuantity: 3 }),
     })
+  })
+
+  it('acknowledges signed sandbox events on the public site without writing customer data', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://fixflags.com')
+    try {
+      const event = { id: 'evt_test', livemode: false, type: 'customer.subscription.created', data: { object: subscriptionObject() } }
+      const body = JSON.stringify(event)
+      mockConstructEvent.mockReturnValue(event)
+      const res = await POST(makeRequest(body, signBody(body)))
+      expect(await res.json()).toMatchObject({ ignored: true })
+      expect(mockUserUpdate).not.toHaveBeenCalled()
+      expect(mockCreateProcessed).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('reads the plan item period from current Stripe subscriptions', async () => {
+    const subscription = subscriptionObject()
+    const item = { ...subscription.items.data[0], current_period_start: 100, current_period_end: 200 }
+    const event = { id: 'evt_period', created: 105, type: 'customer.subscription.created',
+      data: { object: { ...subscription, items: { data: [item] }, current_period_end: undefined } } }
+    const body = JSON.stringify(event)
+    mockConstructEvent.mockReturnValue(event)
+    expect((await POST(makeRequest(body, signBody(body)))).status).toBe(200)
+    expect(mockStripeUsagePeriodChanges).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({ start: new Date(100000), end: new Date(200000) }))
+  })
+
+  it('keeps first-payment declines retryable with no grant or renewal notice', async () => {
+    const event = { id: 'evt_declined', created: 101, type: 'invoice.payment_failed',
+      data: { object: { id: 'in_first', parent: { type: 'subscription_details' } } } }
+    const body = JSON.stringify(event)
+    mockConstructEvent.mockReturnValue(event)
+    mockInvoiceRetrieve.mockResolvedValue({ subscription: 'sub_1' })
+    mockSubscriptionsRetrieve.mockResolvedValue(subscriptionObject('incomplete'))
+    expect((await POST(makeRequest(body, signBody(body)))).status).toBe(200)
+    expect(mockInvoiceRetrieve).toHaveBeenCalledWith('in_first', {}, { apiVersion: '2025-02-24.acacia' })
+    expect(mockSubscriptionsRetrieve).toHaveBeenCalledWith('sub_1')
+    expect(mockUserUpdate).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it('loads refunds omitted from charge events before closing the receipt', async () => {
+    const event = { id: 'evt_refund', created: 120, type: 'charge.refunded',
+      data: { object: { id: 'ch_1', payment_intent: 'pi_1', amount: 2900 } } }
+    const body = JSON.stringify(event)
+    mockConstructEvent.mockReturnValue(event)
+    mockRefundList.mockReturnValue([{ id: 're_1', created: 120, currency: 'usd', status: 'succeeded', amount: 2900 }])
+    expect((await POST(makeRequest(body, signBody(body)))).status).toBe(200)
+    expect(mockRefundPurchasedCredit).toHaveBeenCalledWith(expect.anything(), 'pi_1',
+      { refundedMinor: 2900, paidMinor: 2900 })
   })
 
   it('payment_failed syncs subscription and notifies admin', async () => {

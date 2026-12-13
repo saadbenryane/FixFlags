@@ -107,7 +107,7 @@ export async function rollUserUsagePeriod(
   tx: Prisma.TransactionClient,
   userId: string,
   now = new Date()
-): Promise<UsagePeriodUser | null> {
+): Promise<(UsagePeriodUser & Pick<User, 'accountPricedSubscription'>) | null> {
   if (typeof tx.$executeRaw === 'function') {
     await lockUserUsagePeriod(tx, userId)
   }

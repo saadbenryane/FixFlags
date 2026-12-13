@@ -9,8 +9,8 @@ import { apiError, handleRouteError } from '@/lib/api/errors'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { getAppUrl } from '@/lib/get-app-url'
 import { ACCOUNT_OFFER_VERSION, PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
-import { hasRevokedSubscriptionStatus } from '@/lib/auth/entitlements'
 import { isPaidOpenServer } from '@/lib/billing/paid-open'
+import { checkoutReadiness, matchesProPrice } from '@/lib/billing/checkout-readiness'
 import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
 import { tierCheckoutDiscounts } from '@/lib/billing/discount-tiers'
 
@@ -46,15 +46,14 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    // Batch gate: paid is open, but waitlist members need a released batch or
-    // an explicit access grant (invite redeem or admin grant). Users with no
-    // waitlist row are governed by the master switch alone (legacy behavior).
+    if (plan !== 'BUILDER') {
+      return apiError('Only Pro is open for new subscriptions.', 403, { code: 'PLAN_CLOSED' })
+    }
+
     const hasAccess = await hasPlanAccessGranted(session.user.id, plan)
     if (!hasAccess) {
-      const planLabel =
-        PLAN_DEFINITIONS[plan]?.label ?? (plan === 'TEAM' ? 'Team' : 'Pro')
       return apiError(
-        `${planLabel} opens in batches. Your batch has not been released yet, so checkout is not open for you. Join the waitlist to hold your spot.`,
+        'Pro is open by invitation. Join the waitlist to request access.',
         403,
         { code: 'BATCH_ACCESS_REQUIRED' }
       )
@@ -71,15 +70,17 @@ export async function POST(req: NextRequest) {
     })
     const appUrl = getAppUrl()
 
-    const hasActiveSubscription =
-      Boolean(user?.stripeSubscriptionId) &&
-      Boolean(user?.stripeCustomerId) &&
-      user?.plan !== 'FREE' &&
-      !hasRevokedSubscriptionStatus(user?.subscriptionStatus ?? '')
-
-    if (hasActiveSubscription && user?.stripeCustomerId) {
+    if (!user) return apiError('Account unavailable', 401)
+    const stripe = getStripe()
+    const customer = user.stripeCustomerId
+    const subscribed = user.stripeSubscriptionId && user.subscriptionStatus !== 'CANCELED'
+    const providerSubscription = customer && !subscribed
+      ? (await stripe.subscriptions.list({ customer, limit: 100 })).data.some(
+          sub => sub.status !== 'incomplete' && sub.status !== 'incomplete_expired' && sub.status !== 'canceled')
+      : false
+    if (customer && (subscribed || providerSubscription)) {
       const portalSession = await getStripe().billingPortal.sessions.create({
-        customer: user.stripeCustomerId,
+        customer,
         return_url: `${appUrl}/billing`,
       })
       return NextResponse.json(
@@ -101,20 +102,24 @@ export async function POST(req: NextRequest) {
         { code: 'PLAN_CAPACITY_EXCEEDED' })
     }
 
-    const stripe = getStripe()
     const price = await stripe.prices.retrieve(priceId, { expand: ['product'] })
-    if (!price.active || typeof price.product === 'string' || price.product.deleted || !price.product.active ||
-        price.currency !== 'usd' || price.unit_amount !== offer.amountMinor || price.billing_scheme !== 'per_unit' ||
-        price.transform_quantity || price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1 ||
-        price.recurring.usage_type !== 'licensed') {
+    if (!matchesProPrice(price)) {
       return apiError('We could not confirm the monthly price for this plan. No payment was taken.', 503,
         { code: 'BILLING_PRICE_MISMATCH' })
+    }
+
+    if (!(await checkoutReadiness()).ok) {
+      return apiError('Billing setup is incomplete. No payment was taken.', 503, { code: 'BILLING_NOT_READY' })
     }
 
     // Auto-apply the launch discount tier when the user holds a waitlist spot.
     // Discount codes are never customer-enterable: a user without a tier gets
     // no promotion codes at all, so the 500/500 caps cannot be burned manually.
     const tierDiscount = await tierCheckoutDiscounts(plan, session.user.id)
+    if (tierDiscount && !tierDiscount.promotion_code) {
+      return apiError('We could not apply your launch discount. No payment was taken.', 503,
+        { code: 'DISCOUNT_NOT_READY' })
+    }
     const metadata: Record<string, string> = {
       userId: session.user.id,
       plan,
@@ -123,27 +128,45 @@ export async function POST(req: NextRequest) {
     }
     if (tierDiscount) metadata.discount_tier = String(tierDiscount.tier)
 
+    // Repeated submissions and concurrent tabs must converge on one customer and session.
+    const customerId = customer ?? (await stripe.customers.create({
+      email: session.user.email, metadata: { userId: session.user.id },
+    }, { idempotencyKey: `customer:${session.user.id}` })).id
+    if (!customer) {
+      const claimed = await prisma.user.updateMany({
+        where: { id: session.user.id, stripeCustomerId: null },
+        data: { stripeCustomerId: customerId },
+      })
+      if (!claimed.count) return apiError('Checkout is already starting. Please retry.', 409)
+    }
+    const [last] = (await stripe.checkout.sessions.list({ customer: customerId, limit: 1 })).data
+    if (last?.status === 'open' && last.mode === 'subscription') {
+      if (last.metadata?.userId === session.user.id && last.metadata?.priceId === priceId &&
+          last.metadata?.discount_tier === metadata.discount_tier && last.url) {
+        return NextResponse.json({ url: last.url })
+      }
+      await stripe.checkout.sessions.expire(last.id)
+    }
+    metadata.priceId = priceId
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: 'subscription',
+      adaptive_pricing: { enabled: false },
       payment_method_types: ['card'],
       line_items: [{ price: priceId, quantity: 1 }],
-      customer: user?.stripeCustomerId ?? undefined,
-      customer_email: user?.stripeCustomerId ? undefined : session.user.email,
+      customer: customerId,
       billing_address_collection: 'required',
       automatic_tax: { enabled: true },
-      customer_update: user?.stripeCustomerId
-        ? { address: 'auto', name: 'auto' }
-        : undefined,
+      customer_update: { address: 'auto', name: 'auto' },
       success_url: `${appUrl}/dashboard?upgraded=1&plan=${plan}`,
-      cancel_url: `${appUrl}/pricing`,
-      ...(tierDiscount
+      cancel_url: `${appUrl}/billing`,
+      ...(tierDiscount?.promotion_code
         ? { discounts: [{ promotion_code: tierDiscount.promotion_code }] }
         : {}),
       metadata,
       subscription_data: {
         metadata,
       },
-    })
+    }, { idempotencyKey: `pro:${customerId}:${priceId}:${last?.id ?? 'first'}` })
 
     return NextResponse.json({ url: checkoutSession.url })
   } catch (error) {

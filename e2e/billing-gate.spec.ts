@@ -18,9 +18,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 //      WAITLIST_OPEN_BATCH cohort: a member whose batch is released passes;
 //      a member whose batch is not released gets 403 BATCH_ACCESS_REQUIRED.
 //   3. An explicit admin grant (accessGrantedAt) bypasses the unreleased batch.
-//   4. A user with NO waitlist row passes when the master switch is on
-//      (intentional legacy behavior — see note on test 5; this differs from
-//      the earlier O-2 runbook expectation that non-members get 403).
+//   4. Invite enrollment blocks accounts without a waitlist entry.
 //   5. When STRIPE_PAID_OPEN=false every checkout returns 403
 //      PAID_CHECKOUT_CLOSED (client CTAs route to the waitlist).
 //   6. Tier promotion auto-applies for a released tier-1 member (verified on
@@ -29,7 +27,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 // Required env to run (test-mode app):
 //   E2E_BILLING_GATE=true                       — opt-in flag for this spec
 //   E2E_BASE_URL                                — test-mode app URL. The app
-//     must have: STRIPE_PAID_OPEN=true, NEXT_PUBLIC_PAID_OPEN=true,
+//     must have: STRIPE_PAID_OPEN=true, NEXT_PUBLIC_PAID_OPEN=false, STRIPE_ENROLLMENT=invite,
 //     WAITLIST_OPEN_BATCH=1, PLAN_RELEASE_DATE set to a date <= today,
 //     STRIPE_TIER1_PRO_PROMOTION_ID (+ tier2) set to test promo ids,
 //     STRIPE_SECRET_KEY/NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in test mode.
@@ -222,18 +220,14 @@ test.describe('billing batch gate (test mode, opt-in E2E_BILLING_GATE)', () => {
     }
   })
 
-  test('non-member with no waitlist row passes while the master switch is on (legacy behavior)', async ({
+  test('invite enrollment requires a released batch or an explicit grant', async ({
     browser,
   }) => {
     const member = await signedInRequest(browser, nonMemberEmail!, nonMemberPassword!)
     try {
-      // NOTE: shipped code treats "no waitlist row" as legacy global-open —
-      // `isCheckoutEligible(null) === true` — so a non-member is NOT 403'd.
-      // This differs from the earlier O-2 runbook step ("non-member gets 403")
-      // and from the flip-runbook task text; documented in docs/launch-checklist.md.
       const { status, json } = await startCheckout(member.request)
-      expect(status === 200 || status === 409).toBe(true)
-      expect(json.url).toMatch(/^https:\/\/(checkout|billing)\.stripe\.com\//)
+      expect(status).toBe(403)
+      expect(json.code).toBe(paidOpenExpected ? 'BATCH_ACCESS_REQUIRED' : 'PAID_CHECKOUT_CLOSED')
     } finally {
       await member.close()
     }

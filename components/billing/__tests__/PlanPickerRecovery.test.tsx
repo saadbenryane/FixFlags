@@ -10,7 +10,7 @@ vi.mock('@/hooks/useMe', () => ({ useMe: () => ({ user: mocks.user, isLoading: m
 vi.mock('@/lib/analytics/events', () => ({ trackEvent: mocks.track }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }), useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/lib/audit/active-audit', () => ({ getActiveAudit: () => null }))
-vi.mock('@/lib/billing/paid-open', () => ({ isPaidCheckoutGatedClient: () => false }))
+vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenClient: () => false, isPaidCheckoutGatedClient: () => false }))
 vi.mock('sonner', () => ({ toast: { error: mocks.error, message: mocks.message } }))
 
 beforeEach(() => {

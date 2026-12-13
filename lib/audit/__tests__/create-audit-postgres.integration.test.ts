@@ -153,7 +153,17 @@ runPostgres('manual Review creation PostgreSQL boundary', () => {
     expect(queueAdd).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses recurring Watch work on a free account before enqueue', async () => {
+    const parent = await completedParent(`free-watch-${suffix}`)
+    await expect(createAndEnqueueAudit({
+      admission: { kind: 'update', parentId: parent.id, trigger: 'WATCH', allowance: 'included' },
+      url, userId,
+    })).rejects.toMatchObject({ status: 403 })
+    expect(queueAdd).not.toHaveBeenCalled()
+  })
+
   it('allows one Watch observation alongside one manual Review', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const parent = await completedParent(`review-parent-watch-${suffix}`)
 
     const [manual, watch] = await Promise.all([

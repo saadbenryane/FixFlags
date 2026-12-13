@@ -103,8 +103,8 @@ describe('batch size and position math', () => {
 })
 
 describe('isCheckoutEligible (batch gate matrix)', () => {
-  it('passes users with no waitlist row (legacy global-open behavior)', () => {
-    expect(isCheckoutEligible(null)).toBe(true)
+  it('requires an invitation for users with no row', () => {
+    expect(isCheckoutEligible(null)).toBe(false)
   })
 
   it('passes explicitly granted members regardless of open batch', () => {
@@ -130,12 +130,11 @@ describe('isCheckoutEligible (batch gate matrix)', () => {
     expect(isCheckoutEligible({ batch: null, accessGrantedAt: null })).toBe(false)
   })
 
-  it('releases batch 1 and 2 (general release) when WAITLIST_OPEN_BATCH=2', () => {
+  it('releases batch 1 and 2 only when WAITLIST_OPEN_BATCH=2', () => {
     process.env.WAITLIST_OPEN_BATCH = '2'
     expect(isCheckoutEligible({ batch: 1, accessGrantedAt: null })).toBe(true)
     expect(isCheckoutEligible({ batch: 2, accessGrantedAt: null })).toBe(true)
-    // General release: waitlisters beyond the caps may buy at list price.
-    expect(isCheckoutEligible({ batch: null, accessGrantedAt: null })).toBe(true)
+    expect(isCheckoutEligible({ batch: null, accessGrantedAt: null })).toBe(false)
   })
 })
 
@@ -157,7 +156,7 @@ describe('hasPlanAccessGranted', () => {
     expect(await hasPlanAccessGranted('user-1', 'BUILDER')).toBe(false)
 
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    expect(await hasPlanAccessGranted('user-1', 'BUILDER')).toBe(true)
+    expect(await hasPlanAccessGranted('user-1', 'BUILDER')).toBe(false)
 
     expect(prismaMock.paidPlanWaitlistEntry.findUnique).toHaveBeenCalledWith({
       where: { userId_plan: { userId: 'user-1', plan: 'BUILDER' } },

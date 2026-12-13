@@ -53,6 +53,7 @@ describe('Product capacity', () => {
     const user = { id: 'bundle', role: 'user', lifecycleStatus: 'ACTIVE', subscriptionStatus: 'ACTIVE',
       plan, licensedSiteQuantity: limit, accountPricedSubscription: true, auditsLimit: 30, deepReviewsLimit: -1 } as const
     expect(resolveEffectiveEntitlements(user, []).maxSites).toBe(limit)
+    if (plan === 'BUILDER') expect(resolveEffectiveEntitlements(user, []).watchIntervals).toEqual(['weekly'])
     expect(resolveEffectiveEntitlements({ ...user, subscriptionStatus: 'CANCELED' }, []).maxSites).toBe(1)
   })
 

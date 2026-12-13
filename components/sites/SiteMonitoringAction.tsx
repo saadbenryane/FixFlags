@@ -26,6 +26,6 @@ export function SiteMonitoringAction({ siteId, site, watch, busy, onStart }: Pro
     {watch.eligible ? <Button type="button" disabled={busy} onClick={() => void onStart()}>{C.quickStart}</Button>
       : <Button asChild variant="outline">{saved
         ? <Link href={`${settings}#watch` as Route}>{C.manageSaved}</Link>
-        : <Link href="/waitlist/pro">{C.paidLink}</Link>}</Button>}
+        : <Link href={C.paidHref}>{C.paidLink}</Link>}</Button>}
   </div>
 }

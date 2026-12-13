@@ -5,7 +5,7 @@ import { prisma } from '@/lib/db'
 import { isAiProviderConfigured, isProdStorageConfigured } from '@/lib/env'
 import { providerBudgetConfiguration } from '@/lib/billing/provider-budget'
 import { validateAuthEnv } from '@/lib/auth/env'
-import { isBillingFullyConfigured } from '@/lib/billing/config'
+import { checkoutReadiness } from '@/lib/billing/checkout-readiness'
 import { productWatchReadiness } from '@/lib/sites/application/monitoring-settings'
 import { createQueueRedis } from '@/lib/queue/redis'
 import { readWorkerHeartbeat, type WorkerHeartbeatStatus } from '@/lib/queue/worker-heartbeat'
@@ -27,7 +27,7 @@ export type ReadinessSubsystemName =
   | 'uptime'
   | 'automaticAccounts'
 
-export type ReadinessProfile = 'free-launch' | 'commercial'
+export type ReadinessProfile = 'free-launch' | 'monitoring' | 'commercial'
 
 export type ReadinessSubsystem = {
   ok: boolean
@@ -192,7 +192,7 @@ export function workerAcceptsWork(heartbeat: WorkerHeartbeatStatus): boolean {
   return heartbeat.alive && heartbeat.workers.some(worker => worker.queueState === 'idle' || worker.queueState === 'active')
 }
 
-function productionDependencies(): ReadinessDependencies {
+function productionDependencies(profile: ReadinessProfile): ReadinessDependencies {
   return {
     database: async () => {
       await prisma.$queryRaw`SELECT 1`
@@ -238,7 +238,7 @@ function productionDependencies(): ReadinessDependencies {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) }
       }
     },
-    billing: () => configured(isBillingFullyConfigured(), 'Stripe billing is incomplete'),
+    billing: profile === 'free-launch' ? async () => ({ ok: false, enabled: false, detail: 'Use the monitoring profile to verify billing' }) : checkoutReadiness,
     email: () => configured(
       Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL),
       'Email delivery is incomplete'
@@ -283,13 +283,13 @@ export async function readLaunchReadiness(
   const useCache = dependencies == null && profile === 'free-launch'
   if (useCache && cached && cached.expiresAt > Date.now()) return cached.value
 
-  const activeDependencies = dependencies ?? productionDependencies()
+  const activeDependencies = dependencies ?? productionDependencies(profile)
   const names = Object.keys(activeDependencies) as ReadinessSubsystemName[]
   const values = await Promise.all(names.map((name) => safeCheck(activeDependencies[name])))
   const subsystems = Object.fromEntries(names.map((name, index) => [name, values[index]])) as LaunchReadiness['subsystems']
   const required = profile === 'commercial'
     ? names
-    : names.filter((name) => name !== 'billing' &&
+    : names.filter((name) => (profile === 'monitoring' || name !== 'billing') &&
       !(name === 'automaticAccounts' && subsystems[name].enabled === false))
   const missing = required.filter((name) => !subsystems[name].ok)
   const value = { ok: missing.length === 0, profile, checkedAt: new Date().toISOString(), missing, subsystems }

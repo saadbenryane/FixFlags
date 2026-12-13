@@ -145,22 +145,22 @@ describe('tierCheckoutDiscounts', () => {
     expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toBeNull()
   })
 
-  it('returns null when the tier promotion is not configured', async () => {
+  it('blocks list-price checkout when a promised promotion is missing', async () => {
     delete process.env.STRIPE_TIER1_PRO_PROMOTION_ID
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({
       id: 'entry-1',
       discountTier: 1,
     })
-    expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toBeNull()
+    expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toEqual({ tier: 1, promotion_code: null })
   })
 
-  it('returns null when the discount window is inactive', async () => {
+  it('protects an earned discount before release', async () => {
     process.env.PLAN_RELEASE_DATE = '2030-01-01'
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({
       id: 'entry-1',
       discountTier: 1,
     })
-    expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toBeNull()
+    expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toEqual({ tier: 1, promotion_code: null })
   })
 
   it('checks the plan the user joined, not any plan', async () => {

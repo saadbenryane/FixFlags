@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import type Stripe from 'stripe'
+import { getAppUrl } from '@/lib/get-app-url'
 import { logger } from '@/lib/logger'
 import { getStripe } from '@/lib/stripe'
 import {
@@ -27,6 +28,14 @@ export async function POST(req: NextRequest) {
       { message: 'Webhook signature verification failed' },
       { status: 400 }
     )
+  }
+
+  // A test destination pointing at the public site must never mutate live entitlements.
+  if (event.livemode === false && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(getAppUrl()).hostname)) {
+    return NextResponse.json({ received: true, ignored: true })
+  }
+  if (typeof event.livemode === 'boolean' && event.livemode !== process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) {
+    return NextResponse.json({ message: 'Stripe mode mismatch' }, { status: 400 })
   }
 
   try {

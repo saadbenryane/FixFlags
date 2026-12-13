@@ -6,6 +6,13 @@ import { SCAN_LIMIT_GATE } from '@/lib/marketing/copy-barrel'
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('offers only weekly and off for a new Pro subscription', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ intervals: ['weekly'] })))
+  render(<SiteMonitoringSchedule siteId="pro" interval={null} onClose={vi.fn()} onRefresh={vi.fn()} />)
+  await waitFor(() => expect(screen.getByRole('combobox', { name: C.frequency })).toBeEnabled())
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([C.weekly, C.off])
+})
+
 it('keeps a valid stored custom hourly schedule editable beyond the old per-unit cap', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ intervals: ['custom'] }))
     .mockResolvedValueOnce(Response.json({ ok: true, interval: 'custom', everyMinutes: 999 * 60 }))

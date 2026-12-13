@@ -121,7 +121,7 @@ export function SiteSettingsControls({
       {watch.eligible === false ? <section id="watch" className="space-y-3 rounded-card bg-muted/50 p-5">
         <h2 className="font-semibold">{M.paidTitle}</h2>
         <p className="text-sm text-muted-foreground">{M.paidBody}</p>
-        <Button asChild variant="outline"><Link href="/waitlist/pro">{M.paidLink}</Link></Button>
+        <Button asChild variant="outline"><Link href={M.paidHref}>{M.paidLink}</Link></Button>
         {watch.interval && !watch.nextRunAt && !paused ? <>
           <p className="text-sm">{M.savedSchedule}</p>
           <Button variant="ghost" disabled={busy} onClick={() => void setMonitoringPaused(true)}>{M.pauseSaved}</Button></> : null}

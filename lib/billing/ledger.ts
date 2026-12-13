@@ -1,3 +1,4 @@
+import { stripePeriod } from './stripe-period'
 import type Stripe from 'stripe'
 import type { Plan, Prisma } from '@prisma/client'
 import { planFromPriceId } from './plans'
@@ -38,7 +39,7 @@ export async function recordBillingSubscriptionSnapshot(
     select: { observedAt: true },
   })
   if (existing && existing.observedAt > observedAt) return
-  const periodEnd = (subscription as unknown as { current_period_end?: number }).current_period_end
+  const { end: periodEnd } = stripePeriod(subscription)
   const data = {
     userId,
     customerId:
@@ -50,7 +51,7 @@ export async function recordBillingSubscriptionSnapshot(
       typeof subscription.schedule === 'string'
         ? subscription.schedule
         : (subscription.schedule?.id ?? null),
-    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
+    currentPeriodEnd: periodEnd,
     items,
     observedAt,
     source,

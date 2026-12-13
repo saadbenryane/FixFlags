@@ -16,7 +16,7 @@ export const SITE_SETTINGS_COPY = {
     replacement: 'Saving replaces the previous access. Replacing or removing credentials stops unfinished checks that depend on them.',
   },
   advanced: 'Advanced settings', advancedBody: 'Website access, deploy checks, test accounts, and data preferences.',
-  deploy: { title: 'Check after every deploy', body: 'Send one request from your deploy pipeline and FixFlags checks this Site after each production release, including its open Flags.',
+  deploy: { title: 'Deploy checks', body: 'Request a check from your deploy pipeline. Pro includes five deploy or integration checks per billing month.',
     keys: 'Create an API key', guide: 'Read the setup guide' },
   signupSetup: 'Signup test setup',
   signupBody: 'Give FixFlags a synthetic test account and same-origin reset and cleanup hooks. After a safe dry run and your authorization, it can check that signup works without leaving accounts behind.',

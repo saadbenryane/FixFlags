@@ -48,9 +48,9 @@ function words(value: unknown): string {
 describe('one pricing model across every surface', () => {
   it('retains legacy planned prices separately from the public rollout', () => {
     expect(PLANNED_PAID_PRICING).toEqual({
-      BUILDER: { price: '$49', period: '/month', websites: 1 },
-      TEAM: { price: '$149', period: '/month', websites: 5 },
-      AGENCY: { price: '$399', period: '/month', websites: 25 },
+      BUILDER: { price: '$29', period: '/month', websites: 1, amountMinor: 2900 },
+      TEAM: { price: '$149', period: '/month', websites: 5, amountMinor: 14900 },
+      AGENCY: { price: '$399', period: '/month', websites: 25, amountMinor: 39900 },
     })
     expect(PLANNED_ADD_ON_PRICING).toEqual({
       extraWebsite: { price: '$19', unit: 'a month each' },
@@ -101,7 +101,7 @@ describe('one pricing model across every surface', () => {
     expect(PLANS.map(plan => plan.plan)).toEqual(['FREE', 'BUILDER', 'TEAM'])
     expect(PLANS[1]).toMatchObject({ name: 'Pro', price: 'Waitlist', period: '', products: '1 website', href: '/waitlist/pro' })
     expect(PLANS[2]).toMatchObject({ name: 'Team', price: 'Waitlist', period: '', products: '5 websites', href: '/waitlist/team' })
-    expect(PLAN_DEFINITIONS.BUILDER).toMatchObject({ label: 'Pro', price: '$49', period: '/month' })
+    expect(PLAN_DEFINITIONS.BUILDER).toMatchObject({ label: 'Pro', price: '$29', period: '/month' })
     expect(PLAN_DEFINITIONS.TEAM).toMatchObject({ label: 'Team', price: '$149', period: '/month' })
     expect(planLabel('TEAM')).toBe('Team')
     expect(WAITLIST_PAGE.plans.agency.detail).toBe(PRICING_TIERS[3].summary)
@@ -141,7 +141,7 @@ describe('open beta on one website', () => {
     expect(free.features.map(feature => feature.label)).toEqual(expect.arrayContaining(['Manual website checks', 'Fix instructions and rechecks']))
     const row = (feature: string) => PRICING_PLAN_TABLE.rows.find(entry => entry.feature === feature)!.cells[0]
     expect(row('Scheduled checks')).toEqual({ kind: 'no' })
-    expect(row('Check after every deploy')).toEqual({ kind: 'no' })
+    expect(row('Deploy checks')).toEqual({ kind: 'no' })
     expect(row('Uptime monitoring')).toEqual({ kind: 'no' })
     expect(PRICING_PAGE_FAQ.find(entry => entry.question.includes('every deploy'))!.answer).toMatch(/require a paid plan/)
   })

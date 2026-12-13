@@ -54,10 +54,10 @@ export function MonitoringScheduleEditor({ open, onOpenChange, schedule, availab
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (valid && supported && !busy && !loading && !loadError) onSave(selected) }}>
       <label className="grid gap-2 text-sm font-medium">{C.frequency}
         <InteractiveSelect ref={frequency} className={cn('min-h-11 rounded-control border border-border bg-background px-3', !sample && 'max-sm:text-base')} value={choice} disabled={busy || loading || Boolean(loadError)} onChange={event => setChoice(event.target.value as Choice)}>
-          <option value="daily">{C.daily}</option>
-          <option value="hourly">{C.hourly}</option>
-          <option value="weekly">{C.weekly}</option>
-          <option value="custom">{C.custom}</option>
+          {(sample || availableIntervals.includes('daily') || choice === 'daily') && <option value="daily">{C.daily}</option>}
+          {(sample || availableIntervals.includes('hourly') || choice === 'hourly') && <option value="hourly">{C.hourly}</option>}
+          {(sample || availableIntervals.includes('weekly') || choice === 'weekly') && <option value="weekly">{C.weekly}</option>}
+          {(sample || availableIntervals.includes('custom') || choice === 'custom') && <option value="custom">{C.custom}</option>}
           <option value="off">{C.off}</option>
         </InteractiveSelect>
       </label>

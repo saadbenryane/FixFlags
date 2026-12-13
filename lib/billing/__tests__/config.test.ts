@@ -34,7 +34,7 @@ describe('billing config', () => {
   it('reports missing vars when empty', () => {
     expect(isAnyStripeEnvSet()).toBe(false)
     expect(isBillingFullyConfigured()).toBe(false)
-    expect(missingStripeEnvVars()).toEqual([...STRIPE_ALL_ENV_KEYS])
+    expect(missingStripeEnvVars()).toEqual(['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_BUILDER_PRICE_ID'])
   })
 
   it('is fully configured when all vars present', () => {
@@ -43,6 +43,13 @@ describe('billing config', () => {
     }
     expect(isBillingFullyConfigured()).toBe(true)
     expect(missingStripeEnvVars()).toEqual([])
+  })
+
+  it('does not require a Team price to sell Pro', () => {
+    for (const [key, value] of Object.entries(SAMPLE)) {
+      if (key !== 'STRIPE_TEAM_PRICE_ID') vi.stubEnv(key, value)
+    }
+    expect(isBillingFullyConfigured()).toBe(true)
   })
 
   it('throws on partial Stripe config', () => {

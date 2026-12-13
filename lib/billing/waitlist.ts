@@ -11,7 +11,7 @@ import {
   DEFAULT_WAITLIST_CAMPAIGN,
   discountTierForPosition,
 } from '@/lib/billing/discount-tiers'
-import { isBatchReleased, openBatch } from '@/lib/billing/paid-open'
+import { isBatchReleased } from '@/lib/billing/paid-open'
 
 export type PaidWaitlistPlan = 'BUILDER' | 'TEAM'
 
@@ -166,26 +166,10 @@ export interface WaitlistAccessRow {
   accessGrantedAt: Date | null
 }
 
-/**
- * Checkout eligibility for a waitlist row, applied AFTER the global
- * isPaidOpenServer() master switch:
- * - explicit accessGrantedAt (invite redeem or admin grant) -> allowed
- * - batch released (batch <= WAITLIST_OPEN_BATCH) -> allowed
- * - batch 2 fully open (general release) -> every member allowed (list price
- *   for members beyond the caps)
- * - otherwise blocked (BATCH_ACCESS_REQUIRED)
- *
- * A user with NO waitlist row is governed by the master switch alone (legacy
- * behavior when paid opens globally); the batch model constrains waitlist
- * members, which is the launch cohort.
- */
+// The server gate checks enrollment mode before calling this policy.
 export function isCheckoutEligible(entry: WaitlistAccessRow | null): boolean {
-  if (!entry) return true
-  if (entry.accessGrantedAt) return true
-  const open = openBatch()
-  if (open <= 0) return false
-  if (isBatchReleased(entry.batch)) return true
-  return open >= 2
+  if (process.env.STRIPE_ENROLLMENT === 'public') return true
+  return Boolean(entry && (entry.accessGrantedAt || isBatchReleased(entry.batch)))
 }
 
 export async function hasPlanAccessGranted(

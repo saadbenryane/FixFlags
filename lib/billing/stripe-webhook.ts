@@ -1,3 +1,4 @@
+import { stripePeriod } from './stripe-period'
 import { ACCOUNT_OFFER_VERSION, PLANNED_PAID_PRICING } from './beta-policy'
 import { appendAdminActivity } from '@/lib/admin/activity'
 import { createHash } from 'node:crypto'
@@ -38,16 +39,6 @@ function entitlementStatus(status: Stripe.Subscription.Status): SubscriptionStat
 
 function hasPaidEntitlement(status: SubscriptionStatus): boolean {
   return status === 'ACTIVE' || status === 'TRIALING'
-}
-
-function subscriptionPeriodEnd(subscription: Stripe.Subscription): Date | null {
-  const value = (subscription as unknown as { current_period_end?: number }).current_period_end
-  return value ? new Date(value * 1000) : null
-}
-
-function subscriptionPeriodStart(subscription: Stripe.Subscription): Date | null {
-  const value = (subscription as unknown as { current_period_start?: number }).current_period_start
-  return value ? new Date(value * 1000) : null
 }
 
 async function resolveSubscriptionUser(
@@ -103,7 +94,10 @@ async function processSubscription(
   const sameSecondCancellation = sameSubscription && cancellation && !wasCanceled && previousEventTime === eventTime
   const alreadyApplied = previousEventTime !== undefined && previousEventTime >= eventTime
   // Stripe event times have second precision. Cancellation is terminal for this subscription ID.
-  if ((wasCanceled && !cancellation) || (alreadyApplied && !sameSecondCancellation)) {
+  // A declined initial card leaves an incomplete Checkout subscription. It is
+  // neither paid access nor an overdue renewal, and must not prevent retrying.
+  const unfinished = subscription.status === 'incomplete' || subscription.status === 'incomplete_expired'
+  if (unfinished || (wasCanceled && !cancellation) || (alreadyApplied && !sameSecondCancellation)) {
     return {
       userId: user.id,
       email: user.email,
@@ -119,8 +113,7 @@ async function processSubscription(
   }
   const mappedPlan = priceIds.reduce<Plan | null>((found, id) => found ?? planFromPriceId(id), null)
   const status = entitlementStatus(subscription.status)
-  const periodStart = subscriptionPeriodStart(subscription)
-  const periodEnd = subscriptionPeriodEnd(subscription)
+  const { start: periodStart, end: periodEnd } = stripePeriod(subscription)
   // Existing subscribers keep their current paid plan when Stripe sends a
   // legacy price that was already attached to this account. New checkouts use
   // the canonical current price IDs; optional legacy ID lists cover imports.
@@ -263,12 +256,26 @@ export async function processStripeWebhookEvent(event: Stripe.Event, rawBody: st
   const paymentFailedBox: { current: PaymentFailedNotify | null } = { current: null }
   const replayBox = { current: false }
 
-  const completeRefunds:Stripe.Refund[]=[]
-  if(event.type==='charge.refunded'){
-    const charge=event.data.object
-    completeRefunds.push(...(charge.refunds?.data??[]))
-    if(charge.refunds?.has_more){let cursor=completeRefunds.at(-1)?.id
-      while(cursor){const page=await getStripe().refunds.list({charge:charge.id,limit:100,starting_after:cursor},{timeout:15000,maxNetworkRetries:0});completeRefunds.push(...page.data);if(!page.has_more)break;cursor=page.data.at(-1)?.id}
+  // Newer event destinations omit legacy invoice payment references. Read
+  // the canonical invoice with the SDK's pinned schema before taking DB locks.
+  let invoice: Stripe.Invoice | undefined
+  if (event.type === 'invoice.paid' || event.type === 'invoice.payment_succeeded' || event.type === 'invoice.payment_failed') {
+    invoice = event.data.object
+    if (Object.hasOwn(invoice, 'parent') && !invoice.subscription) {
+      invoice = await getStripe().invoices.retrieve(invoice.id, {}, { apiVersion: '2025-02-24.acacia' })
+    }
+  }
+
+  const completeRefunds: Stripe.Refund[] = []
+  if (event.type === 'charge.refunded') {
+    const charge = event.data.object
+    if (charge.refunds && !charge.refunds.has_more && charge.refunds.data.length) {
+      completeRefunds.push(...charge.refunds.data)
+    } else {
+      // Modern charge events omit the embedded collection, including on full refunds.
+      for await (const refund of getStripe().refunds.list({ charge: charge.id, limit: 100 })) {
+        completeRefunds.push(refund)
+      }
     }
   }
   await prisma.$transaction(async (tx) => {
@@ -308,7 +315,7 @@ export async function processStripeWebhookEvent(event: Stripe.Event, rawBody: st
         break
       }
       case 'invoice.payment_failed': {
-        const synced = await syncSubscriptionFromInvoice(tx, event.data.object, eventOccurredAt)
+        const synced = await syncSubscriptionFromInvoice(tx, invoice ?? event.data.object, eventOccurredAt)
         if (synced) {
           await recordSubscriptionLifecycle(
             tx,
@@ -317,7 +324,7 @@ export async function processStripeWebhookEvent(event: Stripe.Event, rawBody: st
             synced.subscription,
             synced.result
           )
-          if (!synced.result.stale) paymentFailedBox.current = {
+          if (!synced.result.stale && ['PAST_DUE', 'UNPAID'].includes(synced.result.status)) paymentFailedBox.current = {
             userId: synced.result.userId,
             email: synced.result.email,
             subscriptionId: synced.subscription.id,
@@ -327,8 +334,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event, rawBody: st
       }
       case 'invoice.paid':
       case 'invoice.payment_succeeded': {
-        const synced = await syncSubscriptionFromInvoice(tx, event.data.object, eventOccurredAt)
-        await recordPaidInvoice(tx,event.data.object,synced?.result.userId??null,eventOccurredAt)
+        const synced = await syncSubscriptionFromInvoice(tx, invoice ?? event.data.object, eventOccurredAt)
+        await recordPaidInvoice(tx, invoice ?? event.data.object, synced?.result.userId ?? null, eventOccurredAt)
         if (synced) {
           await recordSubscriptionLifecycle(
             tx,

@@ -19,11 +19,32 @@ afterEach(() => {
 
 describe('paid-open gates', () => {
   it('mirrors the paid-open master switch across server and client env', () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_example')
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_example')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:3419')
+    vi.stubEnv('STRIPE_ENROLLMENT', 'public')
     vi.stubEnv('STRIPE_PAID_OPEN', 'true')
     vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'true')
     expect(isPaidOpenServer()).toBe(true)
     expect(isPaidOpenClient()).toBe(true)
     expect(isPaidCheckoutGatedClient()).toBe(false)
+  })
+
+  it('requires a compatible mode, key and origin even with all switches on', () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_example')
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_example')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:3419')
+    vi.stubEnv('STRIPE_PAID_OPEN', 'true')
+    vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'true')
+    vi.stubEnv('STRIPE_ENROLLMENT', 'invite')
+    expect(isPaidOpenServer()).toBe(false)
+    vi.stubEnv('STRIPE_ENROLLMENT', 'public')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://fixflags.com')
+    expect(isPaidOpenServer()).toBe(false)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_example')
+    expect(isPaidOpenServer()).toBe(true)
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000')
+    expect(isPaidOpenServer()).toBe(false)
   })
 
   it('gates checkout when the client flag is not set', () => {
@@ -73,10 +94,3 @@ describe('isBatchReleased', () => {
     expect(isBatchReleased(1)).toBe(false)
   })
 })
-
-// Preserve post-beta billing contracts alongside the explicit open-beta tests.
-vi.mock('@/lib/billing/beta-policy', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/billing/beta-policy')>(),
-  OPEN_BETA_ACCESS: false,
-  hasOpenBetaAccess: () => false,
-}))

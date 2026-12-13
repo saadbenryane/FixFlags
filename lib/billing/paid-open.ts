@@ -1,23 +1,24 @@
-/**
- * Paid checkout gate. When false, Pro and Team CTAs route to the waitlist instead of Stripe.
- *
- * Batch awareness: STRIPE_PAID_OPEN is the MASTER switch (a kill switch for all
- * paid checkout). WAITLIST_OPEN_BATCH then controls cohort release on top of it:
- * a waitlist member whose batch is released (batch <= WAITLIST_OPEN_BATCH) or who
- * holds an explicit access grant may check out; others get a 403
- * BATCH_ACCESS_REQUIRED even while paid is open. The master switch is never
- * bypassed by a batch value.
- */
-
-import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
-
+// Manual beta access is independent of enrollment. Invites never advertise public availability.
 export function isPaidOpenServer(): boolean {
-  return !OPEN_BETA_ACCESS && process.env.STRIPE_PAID_OPEN === 'true'
+  if (process.env.STRIPE_PAID_OPEN !== 'true') return false
+  const mode = process.env.STRIPE_ENROLLMENT
+  if (mode !== 'invite' && mode !== 'public') return false
+  if (isPaidOpenClient() !== (mode === 'public')) return false
+  const key = process.env.STRIPE_SECRET_KEY
+  if (!process.env.STRIPE_WEBHOOK_SECRET || !key) return false
+  const origin = process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL
+  if (!origin) return false
+  try {
+    const url = new URL(origin)
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    return local ? key.startsWith('sk_test_') : url.protocol === 'https:' && key.startsWith('sk_live_')
+  } catch {
+    return false
+  }
 }
 
-/** Client bundle: must match STRIPE_PAID_OPEN on the server. */
 export function isPaidOpenClient(): boolean {
-  return !OPEN_BETA_ACCESS && process.env.NEXT_PUBLIC_PAID_OPEN === 'true'
+  return process.env.NEXT_PUBLIC_PAID_OPEN === 'true'
 }
 
 export function isPaidCheckoutGatedClient(): boolean {
@@ -32,8 +33,7 @@ export function isPaidCheckoutGatedClient(): boolean {
  */
 export function openBatch(): number {
   const raw = process.env.WAITLIST_OPEN_BATCH
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0
+  return raw === '1' || raw === '2' ? Number(raw) : 0
 }
 
 /** True when a member's batch has been released (batch 1 and 2 open in order). */

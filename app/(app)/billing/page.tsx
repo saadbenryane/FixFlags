@@ -6,8 +6,8 @@ import { prisma } from '@/lib/db'
 import { Button } from '@/components/ui/button'
 import { PLAN_DEFINITIONS } from '@/lib/billing/plans'
 import { ManageSubscriptionButton } from '@/components/billing/ManageSubscriptionButton'
-import { BillingPlanActions } from '@/components/billing/BillingPlanActions'
-import { BillingPlansSection } from '@/components/billing/BillingPlansSection'
+import { ProCheckoutButton } from '@/components/billing/ProCheckoutButton'
+import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
 import { Heading, Muted, SectionTitle } from '@/components/ui/typography'
 import { Callout } from '@/components/ui/callout'
 import { Card } from '@/components/ui/card'
@@ -32,8 +32,8 @@ export default async function BillingPage() {
       id: true,
       plan: true,
       role: true,
-      auditsUsed: true,
-      auditsLimit: true,
+      accountPricedSubscription: true,
+      stripeSubscriptionId: true,
       stripeCustomerId: true,
       stripeCurrentPeriodEnd: true,
       subscriptionStatus: true,
@@ -50,15 +50,22 @@ export default async function BillingPage() {
       select: { id: true },
     }),
   ])
+  const eligible = isPaidOpenServer() && await hasPlanAccessGranted(user.id, 'BUILDER')
   const accountState = billingAccountState({
     plan: user.plan,
     subscriptionStatus: user.subscriptionStatus,
-    paidCheckoutOpen: isPaidOpenServer(),
+    paidCheckoutOpen: eligible && siteCount <= 1,
     waitlisted: Boolean(waitlist),
   })
   // A lapsed subscription (payment failure, cancellation) only updates subscriptionStatus via
   // the Stripe webhook - plan can lag behind until a separate subscription.updated event
   // resyncs it. Billing must show the true current state, not the stale plan field.
+  const snapshot = user.stripeSubscriptionId && accountState === 'active'
+    ? await prisma.billingSubscriptionSnapshot.findFirst({
+        where: { userId: user.id, subscriptionId: user.stripeSubscriptionId },
+        select: { cancelAt: true, cancelAtPeriodEnd: true },
+      })
+    : null
   const isPaid = accountState === 'active'
   const hasStripeCustomer = Boolean(user.stripeCustomerId)
   const copy = BILLING_PAGE_COPY
@@ -93,8 +100,7 @@ export default async function BillingPage() {
           <Muted>
             {isPaid ? (
               <>
-                {planDef.price}
-                {planDef.period} · {planDef.auditLimitLabel}
+                {user.accountPricedSubscription ? `${planDef.price}${planDef.period}` : copy.historyInvoicesHint}
               </>
             ) : (
               <>
@@ -106,27 +112,38 @@ export default async function BillingPage() {
         </div>
 
         {(user.subscriptionStatus === 'CANCELED' || user.subscriptionStatus === 'UNPAID') && (
-          <Callout variant="danger" title={copy.paymentIssueTitle}>
+          <Callout variant={user.subscriptionStatus === 'CANCELED' ? 'neutral' : 'danger'}
+            title={user.subscriptionStatus === 'CANCELED' ? copy.cancellationTitle : copy.paymentIssueTitle}>
             {user.subscriptionStatus === 'CANCELED' ? copy.canceledBody : copy.unpaidBody}
           </Callout>
         )}
         <dl className="grid gap-3 pt-5 text-sm sm:grid-cols-3">
           <div><dt className="text-xs text-muted-foreground">{copy.websitesLabel}</dt><dd className="mt-1 font-medium">{siteCount}{siteLimit !== null ? ` of ${siteLimit}` : ''}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">{copy.cadenceLabel}</dt><dd className="mt-1 font-medium">{betaAccess ? copy.betaCadence : MONITORING_COPY.heading(isPaid ? 'daily' : 'weekly')}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">{copy.cadenceLabel}</dt><dd className="mt-1 font-medium">{isPaid ? user.accountPricedSubscription && user.plan === 'BUILDER' ? copy.proActive : MONITORING_COPY.heading('daily') : copy.betaCadence}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{copy.statusLabel}</dt><dd className="mt-1 font-medium">{copy.state[accountState]}</dd></div>
         </dl>
         {user.stripeCurrentPeriodEnd && isPaid && (
           <p className="text-xs text-muted-foreground">
-            {copy.periodEnds(new Date(user.stripeCurrentPeriodEnd).toLocaleDateString())}
+            {snapshot?.cancelAtPeriodEnd || snapshot?.cancelAt
+              ? copy.ending((snapshot.cancelAt ?? user.stripeCurrentPeriodEnd).toLocaleDateString())
+              : copy.periodEnds(user.stripeCurrentPeriodEnd.toLocaleDateString())}
           </p>
         )}
-        <BillingPlanActions
-          isPaid={isPaid}
-          hasStripeCustomer={hasStripeCustomer}
-        />
+        {isPaid && <div className="flex flex-wrap gap-3">
+          <Button asChild><Link href="/dashboard">{copy.proSetup}</Link></Button>
+          {hasStripeCustomer && <ManageSubscriptionButton />}
+        </div>}
+        {user.subscriptionStatus === 'UNPAID' && hasStripeCustomer && <ManageSubscriptionButton />}
       </Card>
 
-      <BillingPlansSection currentPlan={user.plan} />
+      {!isPaid && accountState !== 'past_due' && <Card variant="subtle" className="space-y-4 p-6">
+        <SectionTitle>{copy.proTitle}</SectionTitle>
+        <Muted>{siteCount > 1 ? copy.proCapacity : copy.proBody}</Muted>
+        {siteCount <= 1 && (eligible ? <>
+          <p className="text-sm">{copy.proTerms}</p>
+          <ProCheckoutButton />
+        </> : <Button asChild variant="outline"><Link href="/waitlist/pro">{copy.upgradeCta}</Link></Button>)}
+      </Card>}
 
       <Card variant="subtle" className="space-y-4 p-6" id="billing-history">
         <div className="space-y-1">
