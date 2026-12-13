@@ -141,8 +141,14 @@ describe('operator security contracts', () => {
     ).toMatchObject({ available: false, maxSites: 0, watchIntervals: [] })
   })
   it('uses Casablanca midnight independently of process timezone', () => {
-    expect(startOf(0, new Date('2026-10-13T12:00:00Z')).toISOString()).toBe(
-      '2026-10-12T23:00:00.000Z',
+    // Casablanca rules vary by tzdata release. Verify local midnight for 2026
+    // and retain fixed UTC checks on both sides of a historical offset change.
+    const midnight = startOf(0, new Date('2026-10-13T12:00:00Z'))
+    expect(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Casablanca', day: '2-digit',
+      month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(midnight))
+      .toMatch(/13\/10\/2026.*00:00/)
+    expect(startOf(0, new Date('2025-10-13T12:00:00Z')).toISOString()).toBe(
+      '2025-10-12T23:00:00.000Z',
     )
     expect(startOf(0, new Date('2026-03-01T12:00:00Z')).toISOString()).toBe(
       '2026-03-01T00:00:00.000Z',

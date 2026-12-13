@@ -1,3 +1,4 @@
+import { monitoringAccountSql } from '@/lib/billing/monitoring-query'
 import { Prisma, type Project } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { incompleteScheduledAnalysisSql } from '@/lib/audit/progressive/recorded-completeness'
@@ -55,7 +56,7 @@ export function dueWatchSelection(now: Date, limit: number, scope: DueSelectionS
     SELECT p.id, p."userId", p.url, p."watchTargetRevision", p."watchInterval", p."watchEveryMinutes", p."watchNextRunAt",
       p."watchLastAttemptAt", p."watchConsecutiveFailures"
     FROM projects p JOIN users u ON u.id = p."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND p."watchPausedAt" IS NULL
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND p."watchPausedAt" IS NULL
       AND p."watchInterval" IS NOT NULL AND p."watchNextRunAt" <= ${now}
       AND (p."watchLeaseUntil" IS NULL OR p."watchLeaseUntil" < ${now})
       AND ${predecessorSettled}

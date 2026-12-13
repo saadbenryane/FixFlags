@@ -1,3 +1,4 @@
+import { canMonitorShop } from './path-authority'
 import type { Prisma } from '@prisma/client'
 import { trackEvent } from '@/lib/analytics/events'
 import { prisma } from '@/lib/db'
@@ -21,6 +22,8 @@ export async function runIntegrityPathJob(pathId: string, trigger: string): Prom
   })
   if (!path || path.shop.uninstalledAt || !path.shop.encryptedAccessToken) return
 
+  const recurring = ['schedule', 'pulse', 'webhook'].includes(trigger)
+  if (recurring && !await canMonitorShop(prisma, path.shop.projectId)) return
   const namespace = newPathArtifactNamespace(pathId)
   const result = await runPathProbe({
     runId: namespace,
@@ -34,6 +37,8 @@ export async function runIntegrityPathJob(pathId: string, trigger: string): Prom
   const hasEvidence = Boolean(result.videoUrl || result.gifUrl || result.steps.some(step => step.screenshotUrl))
   const published = await integrityPathWrite(path, async (tx, current, shop) => {
     if (current.lastVerificationRunId !== path.lastVerificationRunId || current.lastVerifiedAt?.getTime() !== path.lastVerifiedAt?.getTime()) return null
+    const monitored = await canMonitorShop(tx, shop.projectId)
+    if (recurring && !monitored) return null
     const previous = current.health, transitioned = previous !== next, now = new Date()
     const run = await tx.verificationRun.create({ data: { pathId, health: next, reason: verdict.reason,
       confirmed: result.confirmed, trigger, videoUrl: result.videoUrl, gifUrl: result.gifUrl, createdAt: now,
@@ -51,7 +56,7 @@ export async function runIntegrityPathJob(pathId: string, trigger: string): Prom
       projectId: shop.projectId, pathId, pathLabel: current.label, storefrontUrl: current.storefrontUrl,
       health: next, reason: verdict.reason,
     }, tx)
-    return { previous, transitioned, firstVerification, runId: run.id }
+    return { previous, transitioned, firstVerification, monitored, runId: run.id }
   })
   if (!published) {
     await deleteIntegrityRunArtifacts(namespace)
@@ -65,7 +70,7 @@ export async function runIntegrityPathJob(pathId: string, trigger: string): Prom
       health: next,
       has_evidence: true,
     })
-    trackEvent('shopify_monitoring_on', { shop: path.shop.shopDomain })
+    if (published.monitored) trackEvent('shopify_monitoring_on', { shop: path.shop.shopDomain })
   }
 
   if (next === 'GREEN') {

@@ -1,3 +1,4 @@
+import { subscribedToMonitoring } from '@/lib/billing/monitoring-access'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 import type { Plan, SubscriptionStatus } from '@prisma/client'
 import { PLAN_DEFINITIONS, projectLimitForPlan } from '@/lib/billing/plans'
@@ -29,14 +30,15 @@ function siteCapForPlan(plan: Plan): number | null {
  * resolve active grants and operator access from the account record.
  */
 export function siteCarePolicy(user: CareUser): SiteCarePolicy {
+  const watchIntervals: WatchInterval[] = subscribedToMonitoring(user) ? ['weekly', 'daily', 'hourly', 'custom'] : []
   if (user.role === 'admin') {
-    return { maxSites: null, watchIntervals: ['weekly', 'daily', 'hourly', 'custom'], targetedVerify: true }
+    return { maxSites: null, watchIntervals, targetedVerify: true }
   }
   const revoked = ['PAST_DUE', 'CANCELED', 'UNPAID'].includes(user.subscriptionStatus)
   const effectivePlan: Plan = revoked ? 'FREE' : user.plan
   return {
     maxSites: siteCapForPlan(effectivePlan),
-    watchIntervals: ['ACTIVE', 'TRIALING'].includes(user.subscriptionStatus) && effectivePlan !== 'FREE' ? ['weekly', 'daily', 'hourly', 'custom'] : ['weekly'],
+    watchIntervals,
     targetedVerify: true,
   }
 }

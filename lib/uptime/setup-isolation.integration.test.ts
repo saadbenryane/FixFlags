@@ -14,7 +14,7 @@ run('independent initial Uptime setup with the installed runtime', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
-    const user = await prisma.user.create({ data: { email: 'uptime-setup-' + randomUUID() + '@example.test', role: 'admin', auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'uptime-setup-' + randomUUID() + '@example.test', role: 'admin', auditsUsed: 3 } })
     let release!: () => void, locked!: () => void
     const released = new Promise<void>(resolve => { release = resolve })
     const owner = new Promise<void>(resolve => { locked = resolve })

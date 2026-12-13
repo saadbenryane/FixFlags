@@ -62,6 +62,7 @@ export type SiteHomeView = {
   }
   monitoringHistory: MonitoringHistoryEntry[]
   watch: {
+    eligible?: boolean
     state: WatchBoardState
     interval: WatchInterval | null
     everyMinutes?: number | null

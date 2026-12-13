@@ -1,9 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { EntitlementGrant } from '@prisma/client'
 import { uptimeEligible, type MonitoringProject } from './eligibility'
 
-const policy = vi.hoisted(() => ({ beta: false }))
-vi.mock('@/lib/billing/beta-policy', () => ({ hasOpenBetaAccess: () => policy.beta }))
 const now = new Date('2026-10-16T12:00:00Z')
 const grant: EntitlementGrant = { id: 'grant', userId: 'owner', operationId: 'operation', grantedBy: 'fixture', plan: 'TEAM',
   siteAllowance: null, scanAllowance: null, deepReviewAllowance: null, allowedWatchIntervals: [],
@@ -13,29 +11,25 @@ function project(grants: EntitlementGrant[] = []): MonitoringProject {
     user: { id: 'owner', role: 'user', plan: 'FREE', subscriptionStatus: 'NONE', lifecycleStatus: 'ACTIVE',
       auditsLimit: 5, deepReviewsLimit: 1, licensedSiteQuantity: 0, entitlementGrants: grants } } as MonitoringProject
 }
-beforeEach(() => { policy.beta = false; vi.stubEnv('DEV_SIMULATE_BILLING', 'true') })
-afterEach(() => vi.unstubAllEnvs())
-describe('uptime included independently of analysis entitlements', () => {
-  it('includes uptime for a Free account with an active analysis grant', () => {
-    const site = project([grant])
-    expect(uptimeEligible(site)).toBe(true)
-  })
-  it('does not require a paid plan for a schedule-only grant', () => {
-    expect(uptimeEligible(project([{ ...grant, plan: null, allowedWatchIntervals: ['daily'] }]))).toBe(true)
-  })
-  it('keeps basic uptime when an analysis grant expires or is revoked', () => {
-    expect(uptimeEligible(project([{ ...grant, expiresAt: now }]))).toBe(true)
-    expect(uptimeEligible(project([{ ...grant, revokedAt: now }]))).toBe(true)
-    expect(uptimeEligible(project())).toBe(true)
-  })
-  it('retains open-beta access while honoring pauses and account lifecycle', () => {
-    policy.beta = true
+describe('paid monitoring access', () => {
+  it('requires an active paid subscription or unexpired paid plan grant', () => {
     const site = project()
-    expect(uptimeEligible(site)).toBe(true)
-    expect(uptimeEligible({ ...site, watchNextRunAt: null })).toBe(true)
-    expect(uptimeEligible({ ...site, watchPausedAt: now })).toBe(false)
-    expect(uptimeEligible({ ...site, watchInterval: null, watchNextRunAt: null })).toBe(false)
-    expect(uptimeEligible({ ...site, deletedAt: now })).toBe(false)
-    expect(uptimeEligible({ ...site, user: { ...site.user, lifecycleStatus: 'SUSPENDED' } })).toBe(false)
+    expect(uptimeEligible(site, now)).toBe(false)
+    expect(uptimeEligible(project([{ ...grant, plan: null, allowedWatchIntervals: ['daily'] }]), now)).toBe(false)
+    expect(uptimeEligible(project([{ ...grant, expiresAt: now }]), now)).toBe(false)
+    expect(uptimeEligible(project([{ ...grant, revokedAt: now }]), now)).toBe(false)
+    expect(uptimeEligible(project([grant]), now)).toBe(true)
+    for (const subscriptionStatus of ['ACTIVE', 'TRIALING', 'PAST_DUE', 'CANCELED', 'UNPAID', 'NONE'] as const) {
+      expect(uptimeEligible({ ...site, user: { ...site.user, plan: 'BUILDER', subscriptionStatus } }, now))
+        .toBe(['ACTIVE', 'TRIALING'].includes(subscriptionStatus))
+    }
+  })
+  it('honors pauses, deletion and lifecycle even with a paid grant', () => {
+    const site = project([grant])
+    expect(uptimeEligible({ ...site, watchNextRunAt: null }, now)).toBe(true)
+    expect(uptimeEligible({ ...site, watchPausedAt: now }, now)).toBe(false)
+    expect(uptimeEligible({ ...site, watchInterval: null }, now)).toBe(false)
+    expect(uptimeEligible({ ...site, deletedAt: now }, now)).toBe(false)
+    expect(uptimeEligible({ ...site, user: { ...site.user, lifecycleStatus: 'SUSPENDED' } }, now)).toBe(false)
   })
 })

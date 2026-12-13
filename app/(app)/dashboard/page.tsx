@@ -27,7 +27,7 @@ function handoffUrl(raw: string | string[] | undefined): string | null {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ url?: string | string[] }>
+  searchParams: Promise<{ url?: string | string[]; entry?: string | string[] }>
 }) {
   const viewer = await getAppViewer()
   if (!viewer) redirect('/sign-in')
@@ -37,6 +37,11 @@ export default async function DashboardPage({
     searchParams,
     loadSiteCapacity(viewer.user.id),
   ])
+  // Only a default sign-in can skip the list. Preserve direct visits, checkout,
+  // invitations, URL handoffs and the explicit All websites destination.
+  if (params?.entry === 'login' && Object.keys(params).length === 1 && sites.length === 1) {
+    redirect(`/sites/${encodeURIComponent(sites[0]!.id)}`)
+  }
   const resumedUrl = handoffUrl(params?.url)
 
   return (

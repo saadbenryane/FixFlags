@@ -2,6 +2,7 @@ export const BOARD_PREVIEW_COPY = {
   attentionHeading: 'Needs attention',
   recentVerifiedFix: 'Recently verified fix',
   actions: 'Website actions',
+  checkResult: 'Check result',
   otherChecksHeading: 'Other checks',
   detectedTools: 'Detected tools',
   viewTools: 'View detected tools',

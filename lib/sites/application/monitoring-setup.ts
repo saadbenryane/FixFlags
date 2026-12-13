@@ -1,3 +1,4 @@
+import { monitoringAccountSql } from '@/lib/billing/monitoring-query'
 import { Prisma } from '@prisma/client'
 
 export const MONITORING_SETUP_RETRY_MS = 60_000
@@ -34,7 +35,7 @@ export function selectMonitoringSetupSites(db: Prisma.TransactionClient, field: 
   return db.$queryRaw<MonitoringSetupSite[]>(Prisma.sql`
     SELECT p.id, p."userId", p.url, ${retry} AS "retryAt"
     FROM projects p JOIN users u ON u.id = p."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND p."watchPausedAt" IS NULL
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND p."watchPausedAt" IS NULL
       AND (${retry} IS NULL OR ${retry} <= ${now}) AND (${eligible})
       ${scope?.id !== undefined ? Prisma.sql`AND p.id = ${scope.id}` : Prisma.empty}
       ${scope?.userId !== undefined ? Prisma.sql`AND p."userId" = ${scope.userId}` : Prisma.empty}

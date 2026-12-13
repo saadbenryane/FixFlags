@@ -16,6 +16,8 @@
 .summaryMonitoring dt { grid-column: 1; grid-row: 2; }
 .summaryMonitoring .summaryDetail { grid-column: 2; grid-row: 2; justify-self: start; }
 .summaryItem dd.summaryDetail { order: 1; font-family: var(--font-sans), sans-serif; font-size: var(--text-xs); font-weight: 400; line-height: 1.4; letter-spacing: 0; color: hsl(var(--muted-foreground)); }
+.summaryItem[data-format="status"] { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.summaryItem[data-format="status"] dd { font-size: var(--text-base); line-height: 1.35; letter-spacing: var(--tracking-heading); overflow-wrap: anywhere; }
 .summaryMonitoring dt, .summaryMonitoring dd { white-space: nowrap; }
 .summary-attention { --summary-signal: hsl(var(--brand)); }
 .summary-healthy { --summary-signal: hsl(var(--success)); }
@@ -195,7 +197,9 @@
 @container board-summary (max-width: 12.5rem) {
   .summaryStrip, .summaryStrip:has(.summaryItem:nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
   .summaryItem.summaryMonitoring { grid-template-columns: minmax(0, 1fr); }
-  .summaryMonitoring dt, .summaryMonitoring dd { white-space: normal; overflow-wrap: anywhere; }
+  .summaryItem[data-format="status"] { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.summaryItem[data-format="status"] dd { font-size: var(--text-base); line-height: 1.35; letter-spacing: var(--tracking-heading); overflow-wrap: anywhere; }
+.summaryMonitoring dt, .summaryMonitoring dd { white-space: normal; overflow-wrap: anywhere; }
   .summaryMonitoring .summaryDetail { grid-column: 1; grid-row: 3; }
 }
 @container board-rows (max-width: 280px) {

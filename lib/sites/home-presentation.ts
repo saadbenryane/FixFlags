@@ -12,14 +12,14 @@ import { parseReviewCoverage } from '@/lib/audit/review-coverage'
 
 type Audit = Awaited<ReturnType<typeof resolveLatestAudit>>
 export function projectHomePresentation(input: {
-  siteId: string; site: SiteHomeView['site']; cards: SiteHomeView['cards']; flags: SiteHomeView['flags'];
+  eligible?: boolean; siteId: string; site: SiteHomeView['site']; cards: SiteHomeView['cards']; flags: SiteHomeView['flags'];
   health: ReturnType<typeof siteCardHealth>; coverage: CoverageFact[];
   pageCoverage: PageCoverage; capture?: SiteCapture; audit: Audit; prior: Audit; finished: boolean; now: Date;
 }) {
   const { siteId, site, cards, flags, health, coverage, pageCoverage, capture, audit, prior, finished, now } = input
   const siteCardState = health.state
   const watchState = watchBoardState({
-    interval: site.watchInterval,
+    eligible: input.eligible, interval: site.watchInterval,
     nextRunAt: site.watchNextRunAt,
     pausedAt: site.watchPausedAt,
     lastError: site.watchLastError,

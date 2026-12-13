@@ -1,3 +1,4 @@
+import { monitoringAccountSql, monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { prisma } from '@/lib/db'
 import { resend } from '@/lib/email/client'
@@ -30,7 +31,7 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
     JOIN uptime_incidents i ON i.id = n."incidentId" JOIN uptime_monitors m ON m.id = i."monitorId"
     JOIN projects p ON p.id = m."projectId" JOIN users u ON u.id = p."userId"
     CROSS JOIN LATERAL (SELECT (${currentUptimeNotificationTargetSql}) AS is_current) target
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND u."emailVerified" = true
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND u."emailVerified" = true
       ${onlyReceiptId ? Prisma.sql`AND n.id = ${onlyReceiptId}` : Prisma.empty}
       ${ownerId ? Prisma.sql`AND p."userId" = ${ownerId}` : Prisma.empty}
       AND n.status IN ('PENDING', 'FAILED', 'SENDING') AND n."nextAttemptAt" <= ${now}
@@ -44,7 +45,7 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
   if (!selected.length) return
   const receipts = await prisma.uptimeNotification.findMany({ where: { id: { in: selected.map(item => item.id) },
     status: { in: ['PENDING', 'FAILED', 'SENDING'] },
-    incident: { monitor: { project: { userId: ownerId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE', emailVerified: true } } } },
+    incident: { monitor: { project: { userId: ownerId, deletedAt: null, user: { ...monitoringAccountWhere(now), emailVerified: true } } } },
   }, include: { incident: { include: { monitor: { include: { project: { include: uptimeProjectInclude } } } } } } })
   const byId = new Map(receipts.map(receipt => [receipt.id, receipt]))
   async function deliver(receipt: (typeof receipts)[number]) {
@@ -61,7 +62,7 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
           watchPausedAt: project.watchPausedAt,
           watchInterval: project.watchInterval ? { not: null } : null,
           notificationLevel: project.notificationLevel, notifyOnRecovery: project.notifyOnRecovery,
-          user: { id: project.user.id, email: project.user.email, emailVerified: true, lifecycleStatus: project.user.lifecycleStatus } } } } }
+          user: { ...monitoringAccountWhere(attemptAt), id: project.user.id, email: project.user.email, emailVerified: true, lifecycleStatus: project.user.lifecycleStatus } } } } }
     const target = normalizeAuditUrl(project.url)
     try {
       // Delivery describes the still-current event. Retain older incidents and
@@ -72,7 +73,7 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
         where: laterIncident, select: { id: true },
       }))
       if (!['DOWN', 'RECOVERED'].includes(receipt.kind) || !target.ok || target.url !== monitor.targetUrl ||
-        incident.targetUrl !== monitor.targetUrl || !monitor.enabled || !uptimeEligible(project) || project.notificationLevel === 'OFF' ||
+        incident.targetUrl !== monitor.targetUrl || !monitor.enabled || !uptimeEligible(project, attemptAt) || project.notificationLevel === 'OFF' ||
         receipt.kind === 'DOWN' && incident.recoveredAt !== null || recoverySuperseded ||
         (receipt.kind === 'RECOVERED' && (!project.notifyOnRecovery || !incident.recoveredAt)) ||
         incident.supersededAt || incident.version !== monitor.version || !await notificationRecipientAllowed(project.user.email)) {

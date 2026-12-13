@@ -1,3 +1,4 @@
+import { monitoringAccountSelect } from '@/lib/billing/monitoring-query'
 import { Prisma, type Project, type UptimeMonitor } from '@prisma/client'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { UPTIME_INTERVAL_MS, uptimeSlotStart } from './domain'
@@ -64,8 +65,8 @@ export async function reconcileEditedUptimeTarget(tx: Prisma.TransactionClient, 
   // Site edits hold the project row first, matching probe commit and pause.
   const [monitor] = await lockSiteUptimeMonitor(tx, project.id)
   if (monitor) {
-    const user = await tx.user.findUniqueOrThrow({ where: { id: project.userId }, select: { id: true, lifecycleStatus: true } })
-    await applyUptimeMonitorTransition(tx, monitor, { targetUrl: target.url, enabled: uptimeEligible({ ...project, user }), changed: true }, now)
+    const user = await tx.user.findUniqueOrThrow({ where: { id: project.userId }, select: monitoringAccountSelect })
+    await applyUptimeMonitorTransition(tx, monitor, { targetUrl: target.url, enabled: uptimeEligible({ ...project, user }, now), changed: true }, now)
   }
   return project.uptimeSetupRetryAt ? tx.project.update({ where: { id: project.id }, data: { uptimeSetupRetryAt: null } }) : project
 }

@@ -34,9 +34,9 @@ export function SiteOverview({ host, captures, captureAvailability, capturePrior
     {notice ? <p role="status" className={styles.notice}>{notice}</p> : null}
     <div className={styles.layout} data-lead={lead ? true : undefined}>
       {lead ? <div className={styles.lead}>{lead}</div> : null}
-      <section className={styles.findings} aria-label={SITE_BOARD_COPY.flagsSummary}>
+      {summaryItems.length ? <section className={styles.findings} aria-label={SITE_BOARD_COPY.flagsSummary}>
         <BoardSummaryStrip items={summaryItems} label={summaryLabel} onSelect={onSelectSummary} />
-      </section>
+      </section> : null}
       <div className={styles.preview}>
         <Button variant="ghost" className={styles.previewToggle} aria-expanded={previewExpanded} onClick={() => setPreviewExpanded(value => !value)}>
           {SITE_BOARD_COPY.capture}<ChevronDown aria-hidden className={previewExpanded ? 'rotate-180' : undefined} />

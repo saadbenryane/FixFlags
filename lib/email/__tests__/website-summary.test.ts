@@ -1,3 +1,4 @@
+import { weeklyMonitoringStartedEmail } from '../monitoring-started'
 import { afterEach, expect, it, vi } from 'vitest'
 import { websiteSummaryEmail, type SummarySite } from '../website-summary'
 import { uptimeNotificationEmail } from '../uptime-notification'
@@ -115,5 +116,24 @@ it('gives outage and recovery emails a real button and matching plain text actio
     expect(email.text).toContain('View website status:')
     expect(email.text).not.toContain('HTTP')
     expect(Buffer.byteLength(email.html)).toBeLessThan(8_000)
+  }
+})
+
+it('confirms weekly setup without asserting the first check passed or revealing a query', () => {
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.example.test')
+  const email = weeklyMonitoringStartedEmail({ projectId: 'site/id', url: 'https://example.com/pricing?token=private#secret' })
+  expect(email.text).toContain('Weekly monitoring is on')
+  expect(email.text).toContain('every 10 minutes')
+  expect(email.text).toContain('/sites/site%2Fid/settings#watch')
+  expect(email.text).toContain('/sites/site%2Fid/settings#notifications')
+  expect(email.html + email.text).not.toMatch(/private|secret|all clear/i)
+})
+
+it('only promises a next check when the saved date is in the future', () => {
+  const asOf = new Date('2026-10-29T09:00:00Z')
+  for (const days of [-1, 0, 1]) {
+    const nextRunAt = new Date(asOf.getTime() + days * 86400_000)
+    const email = websiteSummaryEmail({ cadence: 'WEEKLY', asOf, timeZone: 'UTC', totalSites: 1, sites: [{ ...site, nextRunAt }] })
+    expect(email.text.includes('Next scheduled check')).toBe(days > 0)
   }
 })

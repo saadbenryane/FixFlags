@@ -30,7 +30,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
   beforeEach(async () => {
     async function site(position: number) {
       const userId = 'watch-scheduling-' + randomUUID(); userIds.push(userId)
-      await prisma.user.create({ data: { id: userId, email: userId + '@example.test' } })
+      await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: userId, email: userId + '@example.test' } })
       return prisma.project.create({ data: { userId, name: 'Scheduling fixture', url: 'https://schedule-' + position + '.example.com/',
         canonicalHost: 'schedule-' + position + '.example.com', watchInterval: 'WEEKLY',
         watchNextRunAt: new Date(now.getTime() - (3 - position) * 60_000), watchConsecutiveFailures: 3 }, select: { id: true, userId: true } })
@@ -382,6 +382,7 @@ run('watch scheduling state with migrated PostgreSQL', () => {
   })
 
   it('halts a faster cadence when its grant expires during lookup', async () => {
+    await prisma.user.update({ where: { id: first.userId }, data: { plan: 'FREE', subscriptionStatus: 'NONE' } })
     const start = new Date()
     let instant = start.getTime(), returnedGrant = false
     await prisma.project.update({ where: { id: first.id }, data: { watchInterval: 'DAILY' } })
@@ -407,10 +408,10 @@ run('watch scheduling state with migrated PostgreSQL', () => {
     expect(await processDueProjectWatches(1, { clock: { now: () => new Date(instant) }, onlyProjectId: first.id }))
       .toEqual({ processed: 0, enqueued: 0, errors: 0 })
     expect(returnedGrant).toBe(true)
-    expect(policy).toMatchObject({ plan: 'FREE', grantIds: [], watchIntervals: ['weekly'], sources: expect.arrayContaining(['OPEN_BETA']) })
+    expect(policy).toMatchObject({ plan: 'FREE', grantIds: [], watchIntervals: [], sources: expect.arrayContaining(['OPEN_BETA']) })
     expect(scheduledRuns.requestScheduledSiteRun).not.toHaveBeenCalled()
     expect(await prisma.project.findUniqueOrThrow({ where: { id: first.id } }))
-      .toMatchObject({ watchInterval: 'DAILY', watchLeaseUntil: null, watchNextRunAt: null })
+      .toMatchObject({ watchInterval: 'DAILY', watchLeaseUntil: null, watchNextRunAt: expect.any(Date) })
     expect(await prisma.user.findUniqueOrThrow({ where: { id: first.userId } })).toMatchObject({ plan: 'FREE', subscriptionStatus: 'NONE' })
   })
 

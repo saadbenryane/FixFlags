@@ -6,7 +6,7 @@ vi.mock('@/lib/db', () => ({ prisma: { $queryRaw: db.periods, uptimeMonitor: { f
 import { loadUptimeEvents, loadUptimeHistory, loadUptimeSummary, loadUptimeStatus } from './queries'
 import { uptimeSummarySchema } from './contracts'
 const project = { id: 'owned-project', userId: 'owner', url: 'https://example.com/', deletedAt: null, watchInterval: 'WEEKLY', watchNextRunAt: new Date('2026-10-20T12:00:00Z'),
-  user: { id: 'owner', role: 'admin', plan: 'FREE', subscriptionStatus: null, lifecycleStatus: 'ACTIVE' } }
+  user: { id: 'owner', role: 'admin', plan: 'BUILDER', subscriptionStatus: 'ACTIVE', entitlementGrants: [], lifecycleStatus: 'ACTIVE' } }
 beforeEach(() => {
   vi.clearAllMocks()
   db.authorize.mockResolvedValue({ id: project.id })
@@ -30,7 +30,7 @@ describe('Uptime before the first recorded observation', () => {
   })
   it('keeps included uptime enabled when the analysis cadence has no next run', async () => {
     db.project.mockResolvedValue({ ...project, watchInterval: 'DAILY', watchNextRunAt: null,
-      user: { ...project.user, role: 'user', plan: 'FREE' } })
+      user: { ...project.user, role: 'user', plan: 'BUILDER' } })
     expect(await loadUptimeHistory(uptimeReadSite(project))).toMatchObject({ enabled: true, state: 'unknown', nextCheckAt: null })
   })
   it('withholds private monitoring data from a suspended owner before a monitor exists', async () => {

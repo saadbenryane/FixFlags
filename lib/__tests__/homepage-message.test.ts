@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { PUBLIC_OFFER } from '@/lib/marketing/copy/public-offer'
+import { FREE_TOOLS_PAGE } from '@/lib/marketing/copy/free-tools'
+import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { PRODUCT_PAGES } from '@/lib/marketing/copy/acquisition'
+import { FAQ } from '@/lib/marketing/copy/faq'
 import { CARE_HOME, SEO } from '@/lib/marketing/copy-barrel'
 import { PUBLIC_SITE_COPY } from '@/lib/marketing/copy/public-site'
 import { REVIEW_ENTRY } from '@/lib/marketing/copy/terminology'
@@ -15,14 +20,21 @@ describe('shared product story contracts', () => {
     expect(SIGNATURE_SEQUENCE.steps.map(step => step.tab)).toEqual(PRODUCT_STORY.loop)
     expect([...PUBLIC_SITE_COPY.howItWorks.steps.map(step => step.label), PUBLIC_SITE_COPY.howItWorks.repeat.label]).toEqual(PRODUCT_STORY.loop)
     expect(AI_BUILDERS_PAGE.loop.map(step => step.label)).toEqual(PRODUCT_STORY.loop)
-    expect(PUBLIC_SITE_COPY.howItWorks.steps[0].body).toMatch(/save your website.*monitoring schedule/i)
+    expect(PUBLIC_SITE_COPY.howItWorks.steps[0].body).toMatch(/save your website.*paid plan adds scheduled checks/i)
     expect(SEO.home.description).toBe(PRODUCT_STORY.description)
     expect(SEO.home.description).toMatch(/scheduled checks/i)
-    expect(CARE_HOME.hero.body).toBe('More visitors. More customers. Fewer things going wrong. FixFlags helps your website perform better, every day.')
-    expect(CARE_HOME.hero.cta).toBe('Check for free')
-    expect(CARE_HOME.hero.placeholder).toBe('Enter your website')
+    expect(CARE_HOME.hero.body).toBe('Find broken links, downtime and SEO issues. Get clear fixes and check that they work.')
+    expect(CARE_HOME.hero.cta).toBe('Check my website free')
+    expect(CARE_HOME.hero.placeholder).toBe('Enter your website URL')
     expect(CARE_HOME.hero.setup).toBe('No installation. No credit card.')
     expect(SEO.home.title).toBe(`FixFlags | ${PRODUCT_STORY.headline.join(" ")}`)
+  })
+  it('distinguishes a free saved check from monitoring at every entry to setup', () => {
+    expect(PUBLIC_OFFER.manual).toMatch(/monitoring requires a paid plan/i)
+    for (const copy of [SEO.websiteChecker.description, FREE_TOOLS_PAGE.websiteChecker.body,
+      PRODUCT_PAGES['website-monitoring'].fieldHint, SITE_ACTION_COPY.signupPrompt.body,
+      FAQ.find(item => item.question === 'How do I start?')?.answer]) expect(copy).toContain(PUBLIC_OFFER.manual)
+    expect(FAQ.find(item => item.question === 'When does monitoring start?')?.answer).toBe(PUBLIC_OFFER.setup)
   })
   it('keeps the hero and social artwork on the same product promise', () => {
     expect(CARE_HOME.hero.headline.join(' ')).toBe(BRAND.tagline)

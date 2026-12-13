@@ -1,4 +1,5 @@
-import { Prisma } from '@prisma/client'
+import { weeklyReceiptOwner } from './weekly-receipt'
+import { Prisma, type EmailLog } from '@prisma/client'
 import { resend } from '@/lib/email/client'
 import { prisma } from '@/lib/db'
 import { NURTURE_EMAILS, NEWSLETTER_EMAIL, KEEP_REPORT_EMAIL, type NurtureEmailType } from './templates'
@@ -57,10 +58,31 @@ export async function sendNurtureEmail(userId: string, emailType: NurtureEmailTy
       errorMsg: reason.slice(0, 500), nextAttemptAt: notificationRetryAt(log.attempts + 1, now) } })
     return { sent: false, reason }
   }
+  return deliverLoggedEmail(log, available, payload, now, promotional ? { notificationPreference: { productTips: true } } : {})
+}
+
+export async function deliverWeeklyReceipt(log: EmailLog) {
+  const now = new Date()
+  const selection = notificationEmailSnapshotSchema.safeParse(log.payload)
+  const permission = weeklyReceiptOwner(log.emailType, now)
+  if (log.status === 'SENT' || log.attempts >= 5 || !selection.success || !permission ||
+    now.getTime() - log.sentAt.getTime() > 6 * 3600_000) return { sent: false, reason: 'receipt_expired' }
+  const payload = selection.data
+  if (isReservedEmailRecipient(payload.to) || !(await notificationRecipientAllowed(payload.to)))
+    return { sent: false, reason: 'recipient_suppressed' }
+  const available = { id: log.id, userId: log.userId, emailType: log.emailType, attempts: log.attempts, status: log.status,
+    AND: [{ OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
+      { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] }] }
+  return deliverLoggedEmail(log, available, prepareNotificationReplay(payload, now, log.sentAt), now, permission)
+}
+
+async function deliverLoggedEmail(log: EmailLog, available: Prisma.EmailLogWhereInput,
+  payload: ReturnType<typeof notificationEmailSnapshotSchema.parse>, now: Date, permission: Prisma.UserWhereInput) {
+  if (!resend) return { sent: false, reason: 'RESEND_API_KEY not configured' }
+  const { userId, emailType } = log
   const leaseUntil = new Date(now.getTime() + 60_000)
   const claimed = await prisma.emailLog.updateMany({ where: { ...available,
-    payload: { equals: log.payload ?? Prisma.DbNull }, user: { lifecycleStatus: 'ACTIVE', emailVerified: true, email: user.email,
-      ...(promotional ? { notificationPreference: { productTips: true } } : {}) } },
+    payload: { equals: log.payload ?? Prisma.DbNull }, user: { ...permission, lifecycleStatus: 'ACTIVE', emailVerified: true, email: payload.to } },
   data: { status: 'PENDING', attempts: { increment: 1 }, payload, leaseUntil } })
   if (!claimed.count) return { sent: false, reason: 'delivery_changed' }
   const owned = { id: log.id, status: 'PENDING' as const, attempts: log.attempts + 1, leaseUntil }

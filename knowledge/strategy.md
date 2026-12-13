@@ -1,15 +1,23 @@
 ---
 status: canonical
 authority: product
-reviewed_at: 2026-11-23
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # Business and plan strategy
 
+## December 13 monitoring pilot
+
+Measure a single one-site offer at $19 per month with a target direct cost ceiling of 20% of realized revenue. Use actual observations for scheduling and limits. Require a representative cost sample before public pricing. Keep manual checks free on one website. Require paid-plan access and explicit opt-in for scheduled analysis, uptime and monitoring email, including during beta. Preserve purchased allowances and saved intent. Communicate the change before rollout. Never map old price IDs, Team waitlist intent or purchased credits to a new subscription.
+
+[Work packages](../docs/product/relaunch-review.md) govern the pilot sequence. The existing runtime policies in lib/billing remain authoritative for access until the commercial release. No automatic beta conversion.
+
+## Earlier assumptions and compatibility history
+
 **TARGET direction from the accepted September 21 vision.** Existing billing and plans are reusable infrastructure. Current prices, identifiers, quotas and checkout behavior are owned by lib/billing/, lib/auth/entitlements.ts and their tests; this document does not silently change customer entitlements.
 
-## Free relationship
+## Historical free relationship (superseded for monitoring)
 
 **Founder direction, October 11:** offer the full supported product free during open beta on one website, with any supported monitoring schedule and no commercial usage quotas. Learn from unrestricted actual use rather than imposing a promotional spend budget. Keep account ownership, explicit protected-action authorization, execution deadlines, and concurrency safeguards. Retain a useful Free plan after beta and communicate changes before the temporary promotion ends. Paid access remains on the waitlist.
 

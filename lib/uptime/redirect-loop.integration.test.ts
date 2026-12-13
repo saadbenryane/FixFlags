@@ -108,7 +108,7 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
       return nativeFetch(transport + url.pathname + url.search, options)
     })
     userId = 'redirect-uptime-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', auditsUsed: 3 } })
+    await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: userId, email: userId + '@example.test', auditsUsed: 3 } })
     const site = await prisma.project.create({ data: { userId, name: 'Redirect uptime fixture', canonicalHost: 'example.com', url: target,
       watchInterval: 'WEEKLY', watchNextRunAt: instant } })
     projectId = site.id
@@ -237,7 +237,7 @@ run('redirect evidence through public HTTP and the installed uptime worker', () 
   }, 30_000)
 
   it('records the confirming HTTP error and later recovery on the exact monitored page', async () => {
-    const owner = await prisma.user.create({ data: { email: randomUUID() + '@example.test' } })
+    const owner = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: randomUUID() + '@example.test' } })
     try {
       const page = new URL('/pricing', target).href
       const site = await prisma.project.create({ data: { userId: owner.id, name: 'Pricing fixture', canonicalHost: 'example.com',

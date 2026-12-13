@@ -12,7 +12,6 @@ import { commitScheduledRun, reconcileScheduledCompletions, settleIdleScheduledC
 import * as scheduledCompletion from '../scheduled-completion'
 import { updateOwnedSiteIdentity } from '../settings-commands'
 import { dispatchAudit } from '@/lib/audit/dispatch'
-import * as betaPolicy from '@/lib/billing/beta-policy'
 import { expireUnownedExecution } from '@/lib/audit/execution-ownership'
 import { reconcileOutcomeRunsForAudit } from '../run-reconciliation'
 import { fixedClock } from '@/lib/time/clock'
@@ -27,6 +26,10 @@ import { JOURNEY_FOCUS_ADMISSION } from '../observed-site-context'
 
 const queue = vi.hoisted(() => ({ add: vi.fn(async () => ({ id: 'queued' })) }))
 const session = vi.hoisted(() => vi.fn())
+vi.mock('node:dns/promises', async () => (await import('@/lib/audit/__tests__/dns-fixture')).dnsFixture({
+  resolve4: async hostname => hostname === 'example.com' || hostname === 'example.org' || hostname.endsWith('.example.com') ? ['203.0.114.1'] : [],
+  resolve6: async () => [],
+}))
 vi.mock('@/lib/queue/client', () => ({ getAuditQueue: () => queue }))
 vi.mock('@/lib/audit/ai-report-entitlement', () => ({ resolveIncludeAiForNewAudit: async () => false }))
 vi.mock('@/lib/auth', () => ({ auth: { api: { getSession: session } } }))
@@ -43,7 +46,7 @@ run('scheduled admission against the current monitoring claim', () => {
     now = new Date(); scheduledAt = new Date(now.getTime() - 60_000); leaseUntil = new Date(now.getTime() + 600_000)
     userId = 'scheduled-admission-' + randomUUID()
     session.mockReset().mockResolvedValue({ user: { id: userId } })
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test' } })
+    await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: userId, email: userId + '@example.test' } })
     const project = await prisma.project.create({ data: { userId, name: 'Scheduled admission', url: 'https://example.com/',
       canonicalHost: 'example.com', watchInterval: 'WEEKLY', watchNextRunAt: scheduledAt,
       watchLastAttemptAt: now, watchLeaseUntil: leaseUntil, accountChecksEnabled: false, notificationLevel: 'OFF' } })
@@ -430,14 +433,25 @@ run('scheduled admission against the current monitoring claim', () => {
     await prisma.project.update({ where: { id: projectId }, data: { watchNextRunAt: scheduledAt, watchLeaseUntil: null } })
   }
 
+  it('retires a queued scheduled check before creating any tasks when payment ends', async () => {
+    const admitted = await requestScheduledSiteRun(input())
+    await prisma.user.update({ where: { id: userId }, data: { subscriptionStatus: 'CANCELED' } })
+    const { coordinateProgressiveAudit } = await import('@/lib/audit/progressive/runtime')
+    await coordinateProgressiveAudit(admitted.auditId!)
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: admitted.auditId! } }))
+      .toMatchObject({ status: 'FAILED', failureCode: 'MONITORING_ACCESS_ENDED', startedAt: null })
+    expect(await prisma.auditExecutionTask.count({ where: { auditId: admitted.auditId! } })).toBe(0)
+    expect(await prisma.runRequest.findUniqueOrThrow({ where: { id: admitted.runId } })).toMatchObject({ status: 'FAILED' })
+  })
+
   it('resumes an entitlement-halted schedule after its saved cadence is permitted again', async () => {
-    vi.spyOn(betaPolicy, 'hasOpenBetaAccess').mockReturnValue(false)
+    await prisma.user.update({ where: { id: userId }, data: { subscriptionStatus: 'CANCELED' } })
     await prisma.project.update({ where: { id: projectId }, data: {
       watchInterval: 'DAILY', watchLeaseUntil: null,
     } })
     expect(await processDueProjectWatches(5)).toEqual({ processed: 0, enqueued: 0, errors: 0 })
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } }))
-      .toMatchObject({ watchInterval: 'DAILY', watchPausedAt: null, watchNextRunAt: null })
+      .toMatchObject({ watchInterval: 'DAILY', watchPausedAt: null, watchNextRunAt: scheduledAt })
     await prisma.user.update({ where: { id: userId }, data: { plan: 'TEAM', subscriptionStatus: 'ACTIVE' } })
     await initializeDefaultMonitoring(5)
     expect(await processDueProjectWatches(5)).toEqual({ processed: 1, enqueued: 1, errors: 0 })

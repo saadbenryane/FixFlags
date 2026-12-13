@@ -1,3 +1,4 @@
+import { monitoringAccountSql } from '@/lib/billing/monitoring-query'
 import { Prisma, type Audit } from '@prisma/client'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { monitoringOverdueBefore } from '@/lib/sites/monitoring-freshness'
@@ -35,7 +36,7 @@ function uptimeOperationSites(now: Date) {
   return Prisma.sql`SELECT p.id, p.name, p."createdAt", m.id AS "monitorId", m.state,
     ${dueAt} AS "dueAt", m."lastCheckedAt", CASE WHEN ${overdue} THEN 'overdue' ELSE 'inconclusive' END AS gap
     FROM projects p JOIN users u ON u.id = p."userId" LEFT JOIN uptime_monitors m ON m."projectId" = p.id
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE'
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)}
       AND p."watchPausedAt" IS NULL AND p."watchInterval" IS NOT NULL
       AND (${overdue} OR ${inconclusive})`
 }
@@ -43,7 +44,7 @@ function uptimeOperationSites(now: Date) {
 /** Missing monitors sort after every saved probe time, matching NULLS LAST. */
 async function missingPublicMonitorGaps(db: Pick<Prisma.TransactionClient, 'project'>, now: Date): Promise<UptimeGap[]> {
   const rows = await db.project.findMany({
-    where: { ...uptimeProjectWhere,
+    where: { ...uptimeProjectWhere(now),
       uptimeMonitor: null, createdAt: { lt: monitoringOverdueBefore(now) } },
     select: { id: true, name: true, url: true, createdAt: true },
     orderBy: { id: 'asc' },
@@ -91,7 +92,7 @@ async function countUptimeOperationSites(db: UptimeRead, now: Date) {
 export function monitoringOperationsWhere(now: Date) {
   const overdueBefore = monitoringOverdueBefore(now)
   return {
-    schedules: { ...uptimeProjectWhere, watchNextRunAt: { lt: monitoringOverdueBefore(now) } },
+    schedules: { ...uptimeProjectWhere(now), watchNextRunAt: { lt: monitoringOverdueBefore(now) } },
     summaryAlerts: { user: { lifecycleStatus: 'ACTIVE' }, OR: [
       { status: 'FAILED' },
       { status: 'PENDING', nextAttemptAt: { lt: overdueBefore } },
@@ -111,7 +112,7 @@ function uptimeOperationAlerts(now: Date) {
   return Prisma.sql`FROM uptime_notifications n
     JOIN uptime_incidents i ON i.id = n."incidentId" JOIN uptime_monitors m ON m.id = i."monitorId"
     JOIN projects p ON p.id = m."projectId" JOIN users u ON u.id = p."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND ${currentUptimeNotificationTargetSql}
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND ${currentUptimeNotificationTargetSql}
       AND (n.status = 'FAILED' OR (n.status = 'PENDING' AND n."nextAttemptAt" < ${overdueBefore})
         OR (n.status = 'SENDING' AND (n."leaseUntil" <= ${now}
           OR (n."leaseUntil" IS NULL AND n."nextAttemptAt" < ${overdueBefore}))))`
@@ -127,7 +128,7 @@ function watchOperationAlerts(now: Date) {
   const overdue = Prisma.sql`COALESCE(a."completedAt", a."createdAt") < ${monitoringOverdueBefore(now)}`
   return Prisma.sql`FROM audits a JOIN projects p ON p.id = a."projectId" AND p."userId" = a."userId"
     JOIN users u ON u.id = p."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND ${currentWatchObservationSql} AND ${sameSiteWatchParentSql}
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND ${currentWatchObservationSql} AND ${sameSiteWatchParentSql}
       AND (a."watchNotificationStatus" = 'FAILED'
         OR (a."watchNotificationStatus" = 'NOT_APPLICABLE' AND a."recheckTrigger" IS DISTINCT FROM 'WATCH'
           AND a."watchRegressionCount" IS NULL AND a."watchRecoveryCount" IS NULL AND ${watchNotificationSourceReadySql} AND ${overdue})

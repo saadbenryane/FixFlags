@@ -1,7 +1,7 @@
 ---
 status: supporting
 authority: evidence
-reviewed_at: 2026-10-29
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
@@ -32,7 +32,7 @@ Browser diagnostics now inventory native context ownership and record render-pro
 | Current report        | /report/[id], report projections, ranked Flags, evidence and gated prompts                                                                                 | Private creator reports and preserved historical public-report compatibility                                                                   |
 | Product workspace     | /sites/[id] Overview · Timeline · Integrations · Settings                                                                                                                   | Parked `/products/[id]` remains undiscoverable                                                                                                 |
 | Fix and comparison    | Send a Flag to your AI, clipboard handoff, independent targeted Verify                                                                                     | Checkout-targeted Verify now enters the shared RunRequest path; other Flags retain the existing verifier. Absence is not Verified.            |
-| Monitoring            | Opt-in weekly analysis during beta, faster cadences for paid plans or explicit access grants, independent ten-minute HTTP uptime, durable recovery and notification records, and production reliability and COGS projection | Paid access remains waitlisted until the production projection passes. Do not print 24h or hourly until pulse ships. 3/30/90 pool stays hidden. |
+| Monitoring            | Paid-plan opt-in for scheduled analysis, ten-minute HTTP uptime and alerts. Saved intent survives loss of access. | New enrollment remains waitlisted. The local candidate requires an announced transition before deployment. |
 | Shopify               | Native install, purchase-path walks, Can buy / Can't buy. RED paths upsert a Flag on a matching Site                                                       | Connection, not a second product                                                                                                               |
 | Signals               | Narrow ProductSignal path and observer foundation                                                                                                          | Supporting context only; not Outcome truth or full real-user monitoring.                                                                       |
 | MCP/CLI               | SDK v2 stateless HTTP server with a legacy-client mode, nine registry-defined Site/Outcome/Run/Flag tools, OAuth discovery/scopes, API keys, device auth, stdio bridge, editor setup and interaction ledger | Local contract and authorization are implemented. Exact-client and production canary proof remain. |
@@ -57,9 +57,9 @@ The following apply to old routes until deliberately migrated. They are not futu
 
 ## Existing plans
 
-The workspace now applies the explicit open-beta policy in `lib/billing/beta-policy.ts`: resolved accounts receive all supported capabilities, full analysis depth, all supported monitoring schedules, and no commercial usage quotas. Free accounts can own one active website. Existing subscriber Site allowances, stored plans, Stripe prices, and purchased credits are preserved. Usage and cost records continue without consuming purchased credit packs during beta. Anonymous visitors retain the sign-in and claim boundaries.
+Free beta owners can save one website, run manual checks and verify fixes. Explicit opt-in and [paid-plan access](lib/billing/monitoring-access.ts) are required for recurring monitoring, uptime and alerts. Open beta and staff roles confer no automatic monitoring access. Existing subscriptions, price IDs, purchased credits, anonymous claim boundaries and stored schedules are preserved.
 
-Pricing displays Free and planned Pro, Team and Agency offers. Free is available during open beta. Paid plans are waitlist-only, with checkout closed to new enrollment. The [public pricing policy](lib/billing/beta-policy.ts) owns the amounts, included websites and add-on pricing. Offered availability schedules and deeper browser checks have distinct execution and cost profiles. The [completion plan](docs/product-masterplan.md) records what needs proof before opening paid enrollment.
+Pricing shows Free and a paid monitoring waitlist. Public enrollment stays closed. Earlier multi-plan and add-on values remain in the repository for compatibility. The [relaunch ledger](docs/product/relaunch-progress.md) records the proposed one-site experiment and its commercial gates.
 
 ## Existing evidence and recovery
 

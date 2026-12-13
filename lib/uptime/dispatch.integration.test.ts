@@ -23,7 +23,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
       throw new Error('Use the disposable uptime execution verifier')
     const now = new Date(), clock = fixedClock(now)
     const scheduledAt = new Date(Math.floor(now.getTime() / UPTIME_INTERVAL_MS) * UPTIME_INTERVAL_MS)
-    const user = await prisma.user.create({ data: { email: `committed-${randomUUID()}@uptime-test.example` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `committed-${randomUUID()}@uptime-test.example` } })
     const connection = createQueueRedis(), producer = new Queue('uptime-probes', { connection })
     const observe = vi.fn((url: string) => probeUptime(url, async () => ({ statusCode: 200, finalUrl: url,
       headers: { 'content-type': 'text/html' }, body: '<html><body>Controlled public response</body></html>', complete: true, redirects: [] })))
@@ -65,7 +65,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
       throw new Error('Use the disposable uptime execution verifier')
     const now = new Date(), identity = randomUUID()
     const scheduledAt = new Date(Math.floor(now.getTime() / UPTIME_INTERVAL_MS) * UPTIME_INTERVAL_MS)
-    const user = await prisma.user.create({ data: { email: `retained-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `retained-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
     const connection = createQueueRedis(), producer = new Queue('uptime-probes', { connection })
     const observe = vi.fn((url: string) => probeUptime(url, async () => ({ statusCode: 200, finalUrl: url,
       headers: { 'content-type': 'text/html' }, body: '<html><body>Controlled public response</body></html>', complete: true, redirects: [] })))
@@ -120,7 +120,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
     const restartedAt = new Date(slot + 2 * UPTIME_INTERVAL_MS + 1000)
     let currentTime = admittedAt
     const clock = { now: () => currentTime }
-    const user = await prisma.user.create({ data: { email: `confirmation-restart-${randomUUID()}@uptime-test.example` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `confirmation-restart-${randomUUID()}@uptime-test.example` } })
     const site = await prisma.project.create({ data: { userId: user.id, name: 'Confirmation restart', canonicalHost: 'example.com',
       url: 'https://example.com/', watchInterval: 'WEEKLY' } })
     const scheduledAt = new Date(slot)
@@ -170,7 +170,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
     const scheduledAt = new Date(uptimeSlotStart(Date.now()) + UPTIME_INTERVAL_MS)
     const failedAt = new Date(scheduledAt.getTime() + 1000)
     const confirmationAt = new Date(failedAt.getTime() + UPTIME_CONFIRMATION_MS)
-    const user = await prisma.user.create({ data: { email: `confirmation-backlog-${randomUUID()}@uptime-test.example` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `confirmation-backlog-${randomUUID()}@uptime-test.example` } })
     const connection = createQueueRedis(), broker = new Queue('uptime-probes', { connection })
     let releaseRoutine!: () => void
     const holdRoutine = new Promise<void>(resolve => { releaseRoutine = resolve })
@@ -221,7 +221,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
     const now = new Date(), scheduledAt = new Date(Math.floor(now.getTime() / UPTIME_INTERVAL_MS) * UPTIME_INTERVAL_MS)
-    const user = await prisma.user.create({ data: { email: `replay-race-${randomUUID()}@uptime-test.example` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `replay-race-${randomUUID()}@uptime-test.example` } })
     const connection = createQueueRedis(), broker = new Queue('uptime-probes', { connection })
     const observe = vi.fn(async (url: string) => ({
       result: 'ONLINE' as const, reason: 'response_received', statusCode: 200, durationMs: 20, finalUrl: url,
@@ -279,7 +279,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
       throw new Error('Use the disposable uptime execution verifier')
     const now = new Date(), identity = randomUUID()
     const clock = fixedClock(now)
-    const user = await prisma.user.create({ data: { email: `fair-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `fair-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
     const observe = vi.fn((url: string) => probeUptime(url, async () => ({ statusCode: 200, finalUrl: url,
       headers: { 'content-type': 'text/html' }, body: '<html><body>Controlled public response</body></html>', complete: true, redirects: [] })))
     const worker = startUptimeWorker(job => executeUptimeProbe(job, observe, clock))
@@ -336,7 +336,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
     const identity = randomUUID(), now = new Date()
-    const user = await prisma.user.create({ data: { email: `bounded-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `bounded-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
     const observe = vi.fn((url: string) => probeUptime(url, async () => ({ statusCode: 200, finalUrl: url,
       headers: { 'content-type': 'text/html' }, body: '<html><body>Controlled public response</body></html>', complete: true, redirects: [] })))
     const worker = startUptimeWorker(job => executeUptimeProbe(job, observe))
@@ -379,7 +379,7 @@ run('Uptime dispatch through the installed queue and worker', () => {
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
     const now = new Date(), identity = randomUUID()
-    const user = await prisma.user.create({ data: { email: `dispatch-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `dispatch-${identity}@uptime-test.example`, role: 'admin', preferredTools: [], auditsUsed: 3 } })
     const observe = vi.fn((url: string) => probeUptime(url, async () => ({ statusCode: 200, finalUrl: url,
       headers: { 'content-type': 'text/html' }, body: '<html><body>Controlled public response</body></html>', complete: true, redirects: [] })))
     const worker = startUptimeWorker(job => executeUptimeProbe(job, observe))

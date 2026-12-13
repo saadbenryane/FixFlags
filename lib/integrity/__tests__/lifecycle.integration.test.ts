@@ -27,6 +27,7 @@ vi.mock('@/lib/email/client', () => ({ resend: { emails: { send: boundaries.emai
 const run = process.env.PROGRESSIVE_EXECUTION_DB_REQUIRED === 'true' ? describe : describe.skip
 
 run('Shopify path publication in disposable PostgreSQL', () => {
+  const owners: string[] = []
   const domains: string[] = [], namespaces: string[] = []
   beforeAll(() => {
     const database = new URL(process.env.DATABASE_URL ?? '')
@@ -40,6 +41,7 @@ run('Shopify path publication in disposable PostgreSQL', () => {
   })
   afterEach(async () => {
     vi.unstubAllGlobals()
+    await prisma.user.deleteMany({ where: { id: { in: owners } } })
     if (domains.length) await prisma.shopifyShop.deleteMany({ where: { shopDomain: { in: domains } } })
     for (const namespace of namespaces) await fs.rm(path.join(process.cwd(), '.data', 'integrity', namespace), { recursive: true, force: true })
   })
@@ -56,6 +58,26 @@ run('Shopify path publication in disposable PostgreSQL', () => {
       paths: { create: { storefrontUrl: 'https://example.com/product', label: 'Canvas Tote', watchNextRunAt: new Date(), pulseNextRunAt: new Date() } } }, include: { paths: true } })
     return { shop, source: shop.paths[0] }
   }
+  async function monitoredPath() {
+    const pair = await shopPath()
+    const owner = await prisma.user.create({ data: { email: randomUUID() + '@example.test', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
+    owners.push(owner.id)
+    const site = await prisma.project.create({ data: { userId: owner.id, name: 'Store', url: pair.source.storefrontUrl, canonicalHost: 'example.com', watchInterval: 'WEEKLY' } })
+    await prisma.shopifyShop.update({ where: { id: pair.shop.id }, data: { projectId: site.id } })
+    return { ...pair, owner }
+  }
+
+  it('skips unlinked and canceled store schedules, including previously queued probes', async () => {
+    await shopPath()
+    const { source, owner } = await monitoredPath()
+    await prisma.user.update({ where: { id: owner.id }, data: { subscriptionStatus: 'CANCELED' } })
+    expect(await processDueIntegrityWatches()).toEqual({ processed: 0 })
+    expect(await processDueIntegrityPulses()).toEqual({ processed: 0, walks: 0 })
+    for (const trigger of ['schedule', 'pulse', 'webhook']) await runIntegrityPathJob(source.id, trigger)
+    expect(boundaries.probe).not.toHaveBeenCalled()
+    expect(boundaries.enqueue).not.toHaveBeenCalled()
+  })
+
   function heldProbe() {
     const gates: Array<{ release: () => void; namespace: string; url: string; healthy: boolean }> = []
     boundaries.probe.mockImplementation(async ({ runId, url }: { runId: string; url: string }) => {
@@ -132,7 +154,7 @@ run('Shopify path publication in disposable PostgreSQL', () => {
   })
 
   it('cannot claim a Watch selected before uninstall', async () => {
-    const { shop, source } = await shopPath()
+    const { shop, source } = await monitoredPath()
     const original = prisma.revenuePath.findMany.bind(prisma.revenuePath)
     const reader = vi.spyOn(prisma.revenuePath, 'findMany').mockImplementationOnce(async args => {
       const selected = await original(args)
@@ -146,7 +168,7 @@ run('Shopify path publication in disposable PostgreSQL', () => {
     } finally { reader.mockRestore() }
   })
   it('cannot reschedule a pulse or enqueue a walk after uninstall during its HTTP observation', async () => {
-    const { shop, source } = await shopPath()
+    const { shop, source } = await monitoredPath()
     let release!: () => void
     const held = new Promise<void>(resolve => { release = resolve })
     const observation = vi.spyOn(openCheck, 'openCheckDestination').mockImplementation(async url => {
@@ -223,7 +245,7 @@ run('Shopify path publication in disposable PostgreSQL', () => {
   })
 
   it('keeps active Watch and pulse work functional without inventing a completed purchase', async () => {
-    const { source } = await shopPath()
+    const { source } = await monitoredPath()
     const observation = vi.spyOn(openCheck, 'openCheckDestination').mockResolvedValue({ url: source.storefrontUrl,
       canonicalUrl: source.storefrontUrl, finalUrl: source.storefrontUrl, status: 503, outcome: 'server_error', evidence: 'Controlled failure', shouldFlagDead: true })
     try {

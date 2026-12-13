@@ -1,3 +1,4 @@
+import { monitoringAccountSelect } from '@/lib/billing/monitoring-query'
 import type { UptimeIncident, UptimeMonitor } from '@prisma/client'
 import { normalizeAuditUrl } from '@/lib/audit/url'
 import { currentUptimeState, UPTIME_STALE_MS, type UptimeSummary, type UptimeState } from './domain'
@@ -17,7 +18,7 @@ export const uptimeStatusMonitorSelect = {
 /** Account summaries read status with the Site row, without probe history. */
 export const uptimeStatusProjectSelect = {
   id: true, url: true, deletedAt: true, watchInterval: true, watchNextRunAt: true, watchPausedAt: true,
-  user: { select: { id: true, lifecycleStatus: true } },
+  user: { select: monitoringAccountSelect },
   uptimeMonitor: { select: uptimeStatusMonitorSelect },
 } as const
 
@@ -29,7 +30,7 @@ export function currentUptimeIncidents(monitor: MonitorStatus, now: Date) {
 export function projectUptimeStatus(project: MonitoringProject, monitor: MonitorStatus | null, now: Date): UptimeStatus {
   const target = normalizeAuditUrl(project.url)
   const targetMatches = Boolean(target.ok && monitor?.targetUrl === target.url)
-  const enabled = uptimeEligible(project)
+  const enabled = uptimeEligible(project, now)
   const lastCheckedAt = targetMatches ? monitor?.lastCheckedAt ?? null : null
   const state = currentUptimeState({ enabled, now, lastCheckedAt,
     state: monitor?.enabled && targetMatches ? monitor.state as UptimeState : 'unknown' })

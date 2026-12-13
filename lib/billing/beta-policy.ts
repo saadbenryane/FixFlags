@@ -5,8 +5,8 @@
 export const OPEN_BETA_ACCESS = true
 
 /**
- * Planned paid pricing (owner decision 2026-11-11), the one source every
- * pricing surface reads. Plans are priced per account and include a number of
+ * Historical paid pricing (owner decision 2026-11-11). Public enrollment
+ * remains waitlisted while the single-site offer is evaluated. Plans are priced per account and include a number of
  * websites; each additional website has its own monthly fee. Paid plans are
  * waitlist-only. Internal plan TEAM displays as Team (it displayed as Studio
  * before 2026-11-11). Agency has no internal plan yet; its waitlist records TEAM.

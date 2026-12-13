@@ -1,21 +1,21 @@
-import type { Prisma, Project, User } from '@prisma/client'
+import type { Prisma, Project } from '@prisma/client'
 import { fromStoredWatchInterval } from '@/lib/audit/watch-interval'
+import { monitoringAccess } from '@/lib/billing/monitoring-access'
+import { monitoringAccountSelect, monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 
 export type MonitoringProject = Pick<Project, 'id' | 'url' | 'deletedAt' | 'watchInterval' | 'watchNextRunAt' | 'watchPausedAt'> & {
-  user: Pick<User, 'id' | 'lifecycleStatus'>
+  user: Prisma.UserGetPayload<{ select: typeof monitoringAccountSelect }>
 }
 
-/** Basic reachability is included separately on every plan. Analysis cadence,
- * allowances and grants cannot revoke an active Site's uptime monitoring. */
 export const uptimeProjectInclude = {
-  user: { select: { id: true, email: true, emailVerified: true, lifecycleStatus: true } },
-} as const
+  user: { select: { ...monitoringAccountSelect, email: true, emailVerified: true } },
+} satisfies Prisma.ProjectInclude
 
-/** Scheduling and operational gaps describe the same currently watched Sites. */
-export const uptimeProjectWhere = {
-  deletedAt: null, user: { lifecycleStatus: 'ACTIVE' }, watchPausedAt: null, watchInterval: { not: null },
-} satisfies Prisma.ProjectWhereInput
+export function uptimeProjectWhere(now: Date) {
+  return { deletedAt: null, user: monitoringAccountWhere(now), watchPausedAt: null, watchInterval: { not: null } } satisfies Prisma.ProjectWhereInput
+}
 
-export function uptimeEligible(project: MonitoringProject) {
-  return project.user.lifecycleStatus === 'ACTIVE' && !project.deletedAt && !project.watchPausedAt && fromStoredWatchInterval(project.watchInterval) !== null
+export function uptimeEligible(project: MonitoringProject, now = new Date()) {
+  return project.user.lifecycleStatus === 'ACTIVE' && !project.deletedAt && !project.watchPausedAt &&
+    fromStoredWatchInterval(project.watchInterval) !== null && monitoringAccess(project.user, project.user.entitlementGrants, now)
 }

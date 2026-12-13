@@ -270,3 +270,11 @@ describe('combined Site notification', () => {
     }
   })
 })
+
+it('marks regressions without calling a newly observed problem a recurrence', () => {
+  for (const status of ['OPEN', 'REGRESSED']) {
+    const email = siteNotificationEmail({ projectId: 'site', url: 'https://example.com/', name: null,
+      checkedAt: null, regressions: [{ id: 'flag', status, problem: 'Link failed' }], recoveries: [] })
+    expect(email.text.includes('Problem returned or worsened')).toBe(status === 'REGRESSED')
+  }
+})

@@ -1,7 +1,7 @@
 ---
 status: supporting
 authority: engineering
-reviewed_at: 2026-10-12
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
@@ -9,30 +9,11 @@ supersedes: []
 
 An owned, eligible Site with monitoring enabled receives one public HTTP probe per ten-minute schedule slot. Its full website analysis continues on the saved analysis cadence. Pausing monitoring stops both schedules. Probes use the existing public fetch capacity and strict public URL validation, including redirects, with an eight-second response deadline after local HTTP admission and a bounded response body. They do not use browser credentials or full-analysis credits.
 
-Saving, claiming or restoring a Site keeps manual checks available. An owner or
-operator can start recurring monitoring in Site settings. The free beta includes
-weekly scheduled analysis once enabled. Faster analysis requires a paid plan
-with an active or trialing subscription, a current access grant, or operator access.
+Saving, claiming or restoring a Site keeps manual checks available. Uptime and scheduled analysis require explicit monitoring intent and the active Site owner's paid-plan access. A paid subscription in ACTIVE or TRIALING state qualifies, as does an unexpired, unrevoked paid-plan grant. Staff status, open beta, cadence-only grants and Free do not qualify. See [monitoring access](../lib/billing/monitoring-access.ts) and the [database predicates](../lib/billing/monitoring-query.ts).
 
-Basic uptime is included separately on every plan, including Free. Its eligibility
-requires an active account, a non-deleted Site and an enabled monitoring intent.
-The saved analysis interval, analysis allowances, entitlement grants and next
-analysis date do not authorize or revoke ten-minute HTTP reachability. An
-analysis schedule halted by an entitlement change cannot strand uptime setup,
-dispatch, observations, history or notifications. Explicitly pausing the Site
-stops both schedules and retains the selected cadence for resumption.
+Uptime runs independently of the analysis interval, next analysis date and credit balance. Pausing stops both schedules. Losing access suspends recurring work without erasing the saved schedule. Restoring access can resume an enabled schedule. An explicit pause remains in force. Recheck owner, access, intent, target and delivery permissions at each relevant boundary. Never use a suspended schedule as evidence of current reachability.
 
-One eligibility function supplies initialization, execution, read projections
-and alert delivery. These paths do not query billing grants. Notification claims
-retain current owner, account lifecycle, monitoring intent, recipient, preference,
-incident and target-generation fences, independently of analysis billing changes.
-Controlled closed-beta-policy fixtures exercise default setup, real HTTP, BullMQ
-and PostgreSQL while grants expire or are revoked, and with a halted legacy
-analysis clock. Healthy uptime observations and notifications continue without
-subscription changes, complete analyses or scan credits. Simulated-provider
-fixtures retain one delivery identity across grant changes; explicit pauses,
-suspension and target changes remain enforced. These checks do not establish
-production scheduling or real-provider acceptance.
+Controlled local fixtures cover HTTP, queues, access changes, stale observations and delivery claims. Production timing and actual provider delivery need separate evidence.
 
 Local HTTP admission is independently bounded and excluded from recorded response
 duration. A caller's execution deadline still caps the whole operation. Exhausted

@@ -30,7 +30,7 @@ export function faqEntryAnchor(question: string): string {
 export const FAQ: readonly FaqEntry[] = [
   {
     question: 'How do I start?',
-    answer: 'Enter your website address for a free check. See a preview first, then create a free account to keep the results and get fix instructions. You can set up monitoring in Settings when you’re ready.',
+    answer: `Enter your website address for a free check. See a preview before you sign up. ${PUBLIC_OFFER.manual}`,
     learnMore: { href: '/docs/getting-started', label: 'Get started' },
   },
   {
@@ -50,7 +50,7 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'How do I know a fix worked?',
-    answer: 'Publish the update, open the problem in FixFlags, and select Recheck. We mark it fixed only when a fresh check confirms the same page or action works. Your scheduled checks keep running too.',
+    answer: 'Publish the update, open the problem in FixFlags, and select Recheck. We mark it fixed only when a fresh check confirms the same page or action works. Rechecking a fix leaves your monitoring settings unchanged.',
     learnMore: { href: '/docs/fix-with-ai', label: 'Check a fix' },
   },
   {
@@ -65,12 +65,12 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Do I have to keep running checks?',
-    answer: 'Turn on monitoring once and FixFlags runs checks on your schedule. Choose which new problems and confirmed fixes you’d like to hear about by email.',
+    answer: 'With a paid plan, turn on monitoring once and FixFlags runs checks on your schedule. Choose which new problems and confirmed fixes you’d like to hear about by email.',
     learnMore: { href: '/docs/site-care#watch', label: 'Set up monitoring' },
   },
   {
     question: 'When does monitoring start?',
-    answer: 'Monitoring starts when you save a schedule in your website’s Settings. A new schedule starts with First check pending. For a paused website, select Resume monitoring.',
+    answer: PUBLIC_OFFER.setup,
     learnMore: { href: '/docs/site-care#watch', label: 'Understand monitoring' },
   },
   {

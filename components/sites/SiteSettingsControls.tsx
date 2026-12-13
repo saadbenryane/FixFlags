@@ -6,6 +6,7 @@ import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { SiteRemovalDialog } from './SiteRemovalDialog'
 import { ACCOUNT_CHECK_COPY as A } from '@/lib/marketing/copy/account-checks'
 import type { AccountChecksView } from '@/lib/sites/accounts/contracts'
+import { MONITORING_COPY as M } from '@/lib/marketing/copy/monitoring'
 import { SiteMonitoringSchedule } from './SiteMonitoringSchedule'
 import Link from 'next/link'
 import type { Route } from 'next'
@@ -114,7 +115,15 @@ export function SiteSettingsControls({
   return (
     <div className="flex w-full max-w-3xl flex-col gap-4">
       {websiteName !== undefined ? <SiteIdentitySettingsPanel siteId={siteId} name={websiteName} observation={initial.observedSiteName} onRefresh={onRefresh} /> : null}
-      <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
+      {watch.eligible === false ? <section id="watch" className="space-y-3 rounded-card bg-muted/50 p-5">
+        <h2 className="font-semibold">{M.paidTitle}</h2>
+        <p className="text-sm text-muted-foreground">{M.paidBody}</p>
+        <Button asChild variant="outline"><Link href="/waitlist/pro">{M.paidLink}</Link></Button>
+        {watch.interval && !watch.nextRunAt && !paused ? <>
+          <p className="text-sm">{M.savedSchedule}</p>
+          <Button variant="ghost" disabled={busy} onClick={() => void setMonitoringPaused(true)}>{M.pauseSaved}</Button></> : null}
+        {websiteAddress ? <SiteCheckAddressForm siteId={siteId} address={websiteAddress} onRefresh={onRefresh} /> : null}
+      </section> : <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
         attention={needsAttention}
         pendingCadence={firstCheckPending ? scheduleLabel(scheduleFromWatch(watch.interval, watch.everyMinutes)) : null}
         nextCheck={firstCheckPending ? null : formatEvidenceTimestamp(watch.reviewRecovery ? watch.reviewRecovery.priorityCheckAt : watch.nextRunAt)}
@@ -128,7 +137,7 @@ export function SiteSettingsControls({
           <Button asChild size="sm" variant="outline" className="mt-2"><Link href={alertNotice.actionHref as Route}>{alertNotice.actionLabel}</Link></Button>
         </Callout></div> : null}
         editor={scheduleOpen ? <SiteMonitoringSchedule siteId={siteId} interval={watch.interval} everyMinutes={watch.everyMinutes} onClose={() => setScheduleOpen(false)} onRefresh={onRefresh} /> : null}
-      />
+      />}
       <SiteNotificationSettingsPanel level={level} recovery={recovery} busy={busy} onChange={(nextLevel, nextRecovery) => void saveNotifications(nextLevel, nextRecovery)} />
       {initial.journeyFocus !== undefined
         ? <SiteJourneySettingsPanel focus={initial.journeyFocus} observation={initial.observedJourneyFocus}

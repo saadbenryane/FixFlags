@@ -35,14 +35,14 @@ export type PricingTier = {
 export const PRICING_TIERS = [
   {
     id: 'free', name: 'Free', price: '$0', period: '', websites: 1, priceLabel: 'During open beta', status: 'Available now', available: true,
-    summary: 'Check your website, keep the evidence and set up ongoing care for one saved website during open beta.',
-    features: [{ label: websitesLabel(1) }, { label: 'Optional weekly monitoring' }, { label: 'A check after every deploy' }, { label: 'Uptime monitoring' }, { label: 'Fix instructions and rechecks' }],
+    summary: 'Check one website on demand, save the evidence and verify your fixes.',
+    features: [{ label: websitesLabel(1) }, { label: 'Manual website checks' }, { label: 'Saved results' }, { label: 'Fix instructions and rechecks' }],
     cta: { label: PRODUCT_STORY.action, href: '#pricing-website-check' },
   },
   {
     id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: 'Planned pricing', status: 'Coming soon', available: false,
-    summary: 'For one website that needs a daily eye on it.',
-    features: [{ label: websitesLabel(PAID.BUILDER.websites) }, { label: 'Daily checks' }, { label: 'Uptime monitoring' }, { label: 'Fix instructions and rechecks' }],
+    summary: 'Get scheduled checks and downtime alerts for one website.',
+    features: [{ label: websitesLabel(PAID.BUILDER.websites) }, { label: 'Scheduled website checks' }, { label: 'Uptime checks every 10 minutes' }, { label: 'Problem and recovery emails' }],
     cta: { label: 'Join Pro waitlist', href: '/waitlist/pro' },
   },
   {
@@ -78,14 +78,14 @@ export const PRICING_PLAN_TABLE = {
   id: 'compare-plans',
   lines: ['Compare plans.', 'Priced per account.'] as const,
   caption: 'FixFlags plan comparison',
-  note: 'During open beta, Free includes every supported feature and schedule on one website. Pro, Team and Agency show planned pricing.',
+  note: 'Free covers manual checks and fixes. Scheduled checks, deploy checks and uptime alerts require a paid plan.',
   notIncluded: 'Not included',
   monitoringLink: { label: 'See how monitoring works', href: '/docs/site-care' },
   rows: [
     { feature: 'Websites', cells: [text('1'), text(String(PAID.BUILDER.websites)), text(String(PAID.TEAM.websites)), text(String(PAID.AGENCY.websites))] },
-    { feature: 'Scheduled checks', cells: [text('Weekly, opt-in'), text('Daily'), text('Daily'), text('Daily')] },
-    { feature: 'Check after every deploy', cells: [yes, no, yes, yes] },
-    { feature: 'Uptime monitoring', cells: [yes, yes, yes, yes] },
+    { feature: 'Scheduled checks', cells: [no, text('Daily'), text('Daily'), text('Daily')] },
+    { feature: 'Check after every deploy', cells: [no, yes, yes, yes] },
+    { feature: 'Uptime monitoring', cells: [no, yes, yes, yes] },
     { feature: 'Fix instructions and rechecks', cells: [yes, yes, yes, yes] },
     { feature: 'Client reports', cells: [no, no, no, planned] },
   ],
@@ -93,20 +93,20 @@ export const PRICING_PLAN_TABLE = {
 
 export const PRICING_STORY = {
   title: `${PRODUCT_STORY.loop.join('. ')}.`,
-  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings and independent rechecks. You can also set up monitoring.',
+  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings and independent rechecks. Paid plans add scheduled monitoring.',
   areasLabel: 'Areas FixFlags can look after',
   link: { label: 'See what gets checked', href: '/coverage' },
   compareLink: { label: 'How FixFlags compares', href: '/compare' },
 } as const
 
 export const PRICING_PAGE_FAQ: readonly FaqEntry[] = [
-  { question: 'What do I get during open beta?', answer: 'Check one website on demand during beta, with no monthly check quota. You can turn on weekly monitoring, uptime, and checks after every deploy.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
-  { question: 'Are Pro, Team and Agency available now?', answer: `Not yet. All three are coming soon. Planned pricing is ${PAID.BUILDER.price} a month for Pro, ${PAID.TEAM.price} for Team and ${PAID.AGENCY.price} for Agency. Final terms will be confirmed before paid launch. Joining a waitlist does not start a subscription or charge you.`, learnMore: { href: '/waitlist', label: 'Paid plan waitlist' } },
-  { question: 'Is pricing per website?', answer: `No. Paid plans are priced per account and include a number of websites: ${PAID.BUILDER.websites} on Pro, ${PAID.TEAM.websites} on Team and ${PAID.AGENCY.websites} on Agency. Extra websites are ${ADD_ON.extraWebsite.price} ${ADD_ON.extraWebsite.unit} on any plan.`, learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
-  { question: 'What counts as a check, and what is a recheck?', answer: `One check runs the pages and actions available for your website and setup. It can find several problems and tells you what it couldn’t check. A recheck is a new check after you publish a fix, so you can see whether it worked. Extra checks and rechecks beyond your plan are ${ADD_ON.extraChecks.price} ${ADD_ON.extraChecks.unit}.`, learnMore: { href: '/coverage', label: 'What FixFlags checks' } },
-  { question: 'Does uptime count as a check?', answer: 'No. Uptime monitoring is included separately on every plan, including Free. Turn on monitoring in Site settings to start it.', learnMore: { href: '/coverage#uptime', label: 'Uptime coverage' } },
-  { question: 'Can FixFlags check my site after every deploy?', answer: 'Yes. Add one request to your deploy pipeline, from GitHub Actions, Vercel, Netlify or a shell script, and FixFlags checks your live Site after each production deploy, including its open Flags. It is included on Free during open beta and planned for Team and Agency.', learnMore: { href: '/docs/site-care#check-after-every-deploy', label: 'Check after every deploy' } },
+  { question: 'What do I get during open beta?', answer: 'Check one website on demand during beta, with no monthly check quota. Scheduled checks, uptime monitoring and checks after a deploy require a paid plan.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
+  { question: 'Can I buy monitoring now?', answer: 'New subscriptions are on a waitlist. We’ll confirm the price, schedule and limits before you decide. Joining the list does not start monitoring or charge you.', learnMore: { href: '/waitlist/pro', label: 'Join the monitoring waitlist' } },
+  { question: 'Is pricing per website?', answer: 'No. Paid plans are priced per account. The first monitoring offer is for one website. Existing subscribers keep their billing terms.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
+  { question: 'What counts as a check, and what is a recheck?', answer: 'A check tests the pages and actions in its scope. A recheck tests again after you publish a fix so you can see whether it worked.', learnMore: { href: '/coverage', label: 'What FixFlags checks' } },
+  { question: 'Does uptime count as a check?', answer: 'No. Paid plans include uptime checks every 10 minutes. Turn on monitoring in Site settings to start it.', learnMore: { href: '/coverage#uptime', label: 'Uptime coverage' } },
+  { question: 'Can FixFlags check my site after every deploy?', answer: 'Yes. Add one request to your deploy pipeline, from GitHub Actions, Vercel, Netlify or a shell script, and FixFlags checks your live Site after each production deploy, including its open Flags. Automatic deploy checks require a paid plan.', learnMore: { href: '/docs/site-care#check-after-every-deploy', label: 'Check after every deploy' } },
   { question: 'What counts as one website?', answer: 'Pages on the same domain count as one website. For example, yourwebsite.com and yourwebsite.com/pricing belong together. A separate subdomain, such as app.yourwebsite.com, counts as another website. Adding www does not make a separate website.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
   { question: 'Can I stop monitoring or cancel?', answer: 'Pause checks any time in Site settings. Joining a waitlist starts no subscription. Existing subscribers can manage or cancel through Billing.', learnMore: { href: '/help/account-and-billing/manage-an-existing-subscription', label: 'Manage billing' } },
-  { question: 'What happens when beta ends?', answer: 'The full-access beta promotion is temporary. We plan to keep a useful Free plan with uptime monitoring. Paid plans add more websites and checks. We’ll tell you before the beta offer changes. Paid plans require you to opt in; there is no automatic charge.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'Free and future paid plans' } },
+  { question: 'What happens when beta ends?', answer: 'We plan to keep manual checks free. Monitoring requires a paid plan. We’ll tell you before the beta offer changes. Paid plans require you to opt in. There is no automatic charge.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'Free and future paid plans' } },
 ] as const

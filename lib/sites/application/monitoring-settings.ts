@@ -1,3 +1,5 @@
+import { queueWeeklyReceipt } from '@/lib/email/weekly-receipt'
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { loadEffectiveEntitlements } from '@/lib/billing/effective-entitlements'
@@ -11,7 +13,7 @@ import { normalizeAuditUrl } from '@/lib/audit/url'
 import { enableUptimeMonitor } from '@/lib/uptime/monitor-target'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 
-export type MonitoringChange = { interval: WatchInterval | null; everyMinutes?: number } | { action: 'pause' | 'resume' }
+export type MonitoringChange = { interval: WatchInterval | null; everyMinutes?: number; initialTarget?: string } | { action: 'pause' | 'resume' }
 type MonitoringResult = { ok: true; interval?: WatchInterval | null; everyMinutes?: number | null }
   | { ok: false; error: string; code?: string }
 
@@ -36,6 +38,10 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     const project = await tx.project.findFirst({ where: owner,
       select: { id: true, url: true, watchInterval: true, watchEveryMinutes: true, watchNextRunAt: true, watchPausedAt: true } })
     if (!project) return { ok: false, error: SITE_ERRORS.notFound, code: 'SITE_NOT_FOUND' }
+    if ('initialTarget' in input && input.initialTarget !== undefined &&
+      (input.initialTarget !== project.url || project.watchInterval !== null || project.watchPausedAt != null)) {
+      return { ok: false, error: 'Monitoring settings changed. Refresh and try again.', code: 'WATCH_CHANGED' }
+    }
     const previous = fromStoredWatchInterval(project.watchInterval)
     if (action && !previous)
       return { ok: false, error: 'Choose a monitoring schedule first.', code: 'SCHEDULE_REQUIRED' }
@@ -50,7 +56,7 @@ export async function setProjectWatch(input: { projectId: string; userId: string
       if (!effective?.available)
         return { ok: false, error: WATCH_MESSAGES.accountUnavailable, code: 'WATCH_UNAVAILABLE' }
       if (!effective.watchIntervals.includes(interval)) return { ok: false,
-        error: interval === 'daily' ? 'Daily watching is available on paid plans. Free Sites watch weekly.'
+        error: !effective.watchIntervals.length ? 'Monitoring requires a paid plan. You can still check manually.'
           : 'That watch interval is not available on your plan.', code: 'INTERVAL_NOT_ALLOWED' }
       const readiness = productWatchReadiness()
       if (!readiness.available) return { ok: false, error: readiness.error!, code: 'WATCH_UNAVAILABLE' }
@@ -79,7 +85,7 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     const changed = await tx.project.updateMany({
       where: { ...owner, watchInterval: project.watchInterval, watchEveryMinutes: project.watchEveryMinutes ?? null,
         watchNextRunAt: project.watchNextRunAt ?? null, watchPausedAt: project.watchPausedAt ?? null,
-        ...(enabling ? { url: project.url, user: { lifecycleStatus: 'ACTIVE' } } : {}) },
+        ...(enabling ? { url: project.url, user: monitoringAccountWhere(now) } : {}) },
       data: uptimeTarget?.ok ? { ...data, uptimeSetupRetryAt: null } : data,
     })
     if (changed.count !== 1) {
@@ -95,6 +101,7 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     if (action !== 'pause') await tx.siteOutcome.updateMany({ where: { projectId: project.id },
       data: { staleAfterMinutes: outcomeFreshnessMinutes(interval, everyMinutes) } })
     if (enabling && dependencies.recordOwnerActivation) {
+      if (!project.watchInterval && interval === 'weekly') await queueWeeklyReceipt(tx, input.userId, project.id)
       await recordSiteLifecycleEvent({
         name: 'watch_enabled',
         idempotencyKey: `watch-enabled:${project.id}:${interval}:${everyMinutes ?? ''}`,

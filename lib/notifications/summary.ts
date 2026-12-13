@@ -1,3 +1,4 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import type { NotificationDigest, NotificationPreference } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { FROM_EMAIL } from '@/lib/email/from'
@@ -17,8 +18,8 @@ const periodSnapshot = digestPayloadSchema.pick({ observedThrough: true, sites: 
 /** Project only the same current findings and coverage that the owner sees on
  * the website board. The sender separately owns permission and delivery. */
 export async function buildSummaryPayload(receipt: SummaryReceipt, now: Date, currentTime: () => Date) {
-  const projects = await prisma.project.findMany({ where: { userId: receipt.userId, ...monitored },
-    orderBy: { id: 'asc' }, select: { id: true, url: true, watchInterval: true, watchEveryMinutes: true,
+  const projects = await prisma.project.findMany({ where: { userId: receipt.userId, ...monitored, user: monitoringAccountWhere(now) },
+    orderBy: { id: 'asc' }, select: { id: true, url: true, watchNextRunAt: true, watchInterval: true, watchEveryMinutes: true,
       notificationLevel: true, notifyOnRecovery: true, watchTargetRevision: true,
     } })
   if (!projects.length) return null
@@ -72,7 +73,7 @@ export async function buildSummaryPayload(receipt: SummaryReceipt, now: Date, cu
       const facts = site.presentation
       const checkedAt = facts.freshness.checkedAt ? new Date(facts.freshness.checkedAt) : null
       const recoveryCount = recoveries.get(site.id) ?? 0
-      return { id: site.id, url: project.url, checkedAt,
+      return { id: site.id, url: project.url, checkedAt, nextRunAt: project.watchNextRunAt,
         urgentOnly: project.notificationLevel === 'CRITICAL_ONLY',
         problems: project.notificationLevel === 'CRITICAL_ONLY' ? site.notification.criticalCount : facts.flags.count,
         issuePreview: site.notification.preview,
@@ -82,6 +83,9 @@ export async function buildSummaryPayload(receipt: SummaryReceipt, now: Date, cu
     }) })
   return digestPayloadSchema.parse({ version: 1, ownerId: receipt.userId, revision: receipt.revision,
     from: FROM_EMAIL, to: receipt.user.email, ...message, tags: [{ name: 'type', value: 'website-summary' }],
-    sites: summaries.map(({ project }) => project), observedThrough: now.toISOString(),
+    sites: summaries.map(({ project }) => ({
+      id: project.id, url: project.url, watchInterval: project.watchInterval, watchEveryMinutes: project.watchEveryMinutes,
+      notificationLevel: project.notificationLevel, notifyOnRecovery: project.notifyOnRecovery, watchTargetRevision: project.watchTargetRevision,
+    })), observedThrough: now.toISOString(),
     firstAttemptAt: currentTime().toISOString() })
 }

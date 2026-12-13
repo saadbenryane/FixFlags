@@ -93,14 +93,24 @@ describe('workspace projections', () => {
 })
 
 describe('board summary tone', () => {
-  it('reads a complete clean result as healthy and a partial or running one as unknown', () => {
+  it('distinguishes an unstarted check from an active check before the first finding', () => {
+    const view = siteViewFixture({ flags: [] })
+    view.audit.id = null
+    view.presentation.result = { state: 'could_not_verify', label: 'Couldn’t verify' }
+    view.presentation.flags.count = 0
+    const summary = (running: boolean) => projectSiteBoard(view, view.site.siteId, true, running, null).summaryItems[0]
+    expect(summary(false)).toMatchObject({ value: 'Not checked yet', interactive: false, format: 'status' })
+    expect(summary(true)?.id).not.toBe('flags')
+  })
+
+  it('reserves healthy zero counts for complete results and leaves running status to the header', () => {
     const view = siteViewFixture({ flags: [] })
     const tone = (state: string, checking = false) => projectSiteBoard({ ...view, presentation: { ...view.presentation,
       flags: { ...view.presentation.flags, count: 0 }, result: { ...view.presentation.result, state } } } as typeof view,
       view.site.siteId, true, checking, null).summaryItems.find(item => item.id === 'flags')?.state
     expect(tone('clear')).toBe('healthy')
     expect(tone('could_not_verify')).toBe('unknown')
-    expect(tone('clear', true)).toBe('unknown')
+    expect(tone('clear', true)).toBeUndefined()
   })
 })
 

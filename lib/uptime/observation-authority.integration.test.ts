@@ -24,7 +24,7 @@ const online: ProbeObservation = { result: 'ONLINE', reason: 'response_received'
 const ownerDomain = '@authority-uptime-test.example'
 
 async function monitorFixture() {
-  const user = await db().user.create({ data: { email: 'owner' + ownerDomain, preferredTools: [] } })
+  const user = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'owner' + ownerDomain, preferredTools: [] } })
   const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com',
     url: online.finalUrl!, watchInterval: 'WEEKLY', watchNextRunAt: now } })
   const monitor = await db().uptimeMonitor.create({ data: { projectId: project.id, targetUrl: project.url,
@@ -100,7 +100,7 @@ describe.skipIf(!databaseUrl)('Uptime observation commit authority', () => {
 
   it('retains the incident and due slot when ownership changes during the public request', async () => {
     const { project, monitor, incident, job } = await monitorFixture()
-    const nextOwner = await db().user.create({ data: { email: 'next' + ownerDomain, preferredTools: [] } })
+    const nextOwner = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'next' + ownerDomain, preferredTools: [] } })
     await executeUptimeProbe(job, async () => {
       await db().project.update({ where: { id: project.id }, data: { userId: nextOwner.id } })
       return online
@@ -199,7 +199,7 @@ describe.skipIf(!databaseUrl)('Uptime observation commit authority', () => {
 
   it.each(['transfer', 'suspend'] as const)('waits for an in-flight %s before deciding whether recovery is authorized', async change => {
     const { user, project, monitor, incident, job } = await monitorFixture()
-    const nextOwner = await db().user.create({ data: { email: 'next' + ownerDomain, preferredTools: [] } })
+    const nextOwner = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'next' + ownerDomain, preferredTools: [] } })
     const writer = new Client({ connectionString: databaseUrl })
     await writer.connect()
     let probe: Promise<void> | undefined

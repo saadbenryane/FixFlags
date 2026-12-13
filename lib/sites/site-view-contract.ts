@@ -112,7 +112,7 @@ export const siteHomeViewSchema: z.ZodType<SiteHomeView> = z.object({
     items: z.array(z.object({ slug: text, name: text, category: z.enum(['framework', 'builder', 'hosting', 'analytics', 'monitoring', 'cms', 'commerce', 'payments', 'support', 'security', 'form']), confidenceBand: z.enum(['verified', 'supported']) })) }).optional(),
   monitoringHistory: z.array(historyEntry),
   monitoringTrend: z.array(historyEntry),
-  watch: z.object({ state: z.enum(['off', 'watching', 'paused', 'delayed', 'quota']), interval: watchIntervalSchema.nullable(),
+  watch: z.object({ eligible: z.boolean().optional(), state: z.enum(['off', 'watching', 'paused', 'delayed', 'quota']), interval: watchIntervalSchema.nullable(),
     everyMinutes: count.nullable().optional(), nextRunAt: nullableTime, lastRunAt: nullableTime, lastError: nullableText,
     priorityChecks: z.array(z.object({ id: text, name: text })).optional(),
     reviewRecovery: z.object({ retryAt: time, priorityCheckAt: nullableTime }).strict().optional(),

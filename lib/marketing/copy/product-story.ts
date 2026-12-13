@@ -1,10 +1,11 @@
 /** Shared public promise for the homepage, metadata, and social artwork. */
 export const PRODUCT_STORY = {
-  headline: ['Get more out of', 'your website.'],
-  description: 'Check your website for free. See what could make it easier to find and use, what needs fixing, and how scheduled checks can help you spot problems.',
-  lede: 'More visitors. More customers. Fewer things going wrong. FixFlags helps your website perform better, every day.',
-  summary: 'More visitors. More customers. Fewer things going wrong.',
-  action: 'Check for free',
+  category: 'Website monitoring',
+  headline: ['Catch website issues', 'before they cost you customers.'],
+  description: 'Check your website for free. Find broken links, downtime and SEO issues. Verify your fixes for free. Paid monitoring adds scheduled checks and email alerts.',
+  lede: 'Find broken links, downtime and SEO issues. Get clear fixes and check that they work.',
+  summary: 'Website monitoring with clear fixes.',
+  action: 'Check my website free',
   setup: 'No installation. No credit card.',
   /** The one product loop. Every surface that names its steps uses these words in this order. */
   loop: ['Check', 'Flag', 'Fix', 'Verify'],

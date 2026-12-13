@@ -11,7 +11,7 @@ describe('customer email delivery boundaries', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     fixture.existing.mockResolvedValue(null)
-    fixture.upsert.mockResolvedValue({ id: 'email-log', status: 'PENDING', attempts: 0, payload: null, sentAt: new Date() })
+    fixture.upsert.mockResolvedValue({ id: 'email-log', userId: 'user', emailType: 'welcome', status: 'PENDING', attempts: 0, payload: null, sentAt: new Date() })
     fixture.update.mockResolvedValue({ count: 1 })
     fixture.user.mockResolvedValue({ email: 'owner@fixflags.com', emailVerified: true, name: 'Owner', plan: 'FREE', lifecycleStatus: 'ACTIVE' })
     fixture.send.mockResolvedValue({ data: { id: 'actual-provider-receipt-contract' }, error: null })

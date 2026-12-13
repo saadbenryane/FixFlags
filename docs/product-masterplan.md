@@ -1,11 +1,15 @@
 ---
 status: supporting
 authority: product
-reviewed_at: 2026-12-01
+reviewed_at: 2026-12-13
 supersedes: [docs/product-masterplan-history-2026-11-09.md]
 ---
 
 # FixFlags completion plan
+
+## December 13 delivery order
+
+Use the [current completion plan](product/completion-plan.md) for the work and acceptance cases within [A through E](product/relaunch-review.md). Establish cost and eligibility, prove one full public path, stabilize the service, rehearse billing, then expand according to actual renewals. The [evidence log](product/relaunch-progress.md) distinguishes code from live acceptance. Earlier completion records below retain their original dates and technical requirements.
 
 FixFlags must take an ordinary website URL through discovery, meaningful Flags, useful repair, independent verification and automatic continuing monitoring. The owner should understand what is watched, what needs attention, what to do next and whether the fix worked.
 

@@ -1,3 +1,5 @@
+import { monitoringAccess } from '@/lib/billing/monitoring-access'
+import { monitoringAccountSelect } from '@/lib/billing/monitoring-query'
 import type { Audit } from '@prisma/client'
 import { loadTechnologyProfile } from '@/lib/audit/technology-profile'
 import { watchAlertDelivery } from '@/lib/audit/watch-notification'
@@ -140,6 +142,7 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     site.projectId ? prisma.project.findUnique({
       where: { id: site.projectId },
       select: {
+        user: { select: monitoringAccountSelect },
         notificationLevel: true,
         notifyOnRecovery: true,
         ...(settingsEvidence ? { journeyFocus: true, productIntelligence: true } : {}),
@@ -241,7 +244,10 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     if (categoryInFlight) card.activity = 'checking'
   }
 
+  const eligible = Boolean(projectSettings?.user?.lifecycleStatus === 'ACTIVE' &&
+    monitoringAccess(projectSettings.user, projectSettings.user.entitlementGrants, now))
   const { presentation, watchState, watching, monitoring } = projectHomePresentation({
+    eligible,
     siteId, site, cards, flags, health, coverage, pageCoverage, capture, audit, prior, finished, now,
   })
 
@@ -307,12 +313,13 @@ async function readSiteHome(site: SiteRecord, options: SiteReadOptions): Promise
     monitoringTrend,
     watch: {
       state: watchState,
+      eligible,
       interval: site.watchInterval,
       everyMinutes: site.watchEveryMinutes ?? null,
-      nextRunAt: site.watchNextRunAt?.toISOString() ?? null,
+      nextRunAt: eligible ? site.watchNextRunAt?.toISOString() ?? null : null,
       priorityChecks: projectSettings?.siteOutcomes,
-      reviewRecovery: watchReviewRecovery({ state: watchState, retryAt: site.watchBroadRetryAt, nextRunAt: site.watchNextRunAt, now,
-        hasPriorityChecks: Boolean(projectSettings?.siteOutcomes?.length) }),
+      reviewRecovery: eligible ? watchReviewRecovery({ state: watchState, retryAt: site.watchBroadRetryAt, nextRunAt: site.watchNextRunAt, now,
+        hasPriorityChecks: Boolean(projectSettings?.siteOutcomes?.length) }) : undefined,
       lastRunAt: site.watchLastRunAt?.toISOString() ?? null,
       lastError: site.watchLastError,
       covered: watching,

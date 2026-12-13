@@ -258,6 +258,7 @@ run('grouped repair through the installed task workers', () => {
     expect(await prisma.improvementAttempt.findUniqueOrThrow({ where: { id: fixed.attemptId } })).toEqual(proof)
     expect(await prisma.audit.findMany({ where: { id: { in: [first.auditId, second.auditId] } }, orderBy: { id: 'asc' } })).toEqual(originals)
     mode = 'partial'
+    await prisma.user.update({ where: { id: currentOwner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const recurring = await requestSiteRun({ projectId: site.id, userId: currentOwner, source: 'WATCH', scope: 'SITE',
       outcomeIds: [], idempotencyKey: 'retained-owner-monitor' })
     await coordinateProgressiveAudit(recurring.auditId!)
@@ -612,7 +613,7 @@ run('grouped repair through the installed task workers', () => {
   })
   it.each(['forms', 'actions', 'pricing'] as const)('independently rechecks every original control in grouped %s instead of accepting only the first control', async kind => {
     const pageUrl = origin + '/' + kind, formCheck = kind === 'forms' ? 'flow-form-no-validation' : kind === 'actions' ? 'flow-cta-404' : 'flow-pricing-nav-broken', formOwner = owner + '-' + kind
-    await prisma.user.create({ data: { id: formOwner, email: formOwner + '@example.test', role: 'admin' } })
+    await prisma.user.create({ data: { id: formOwner, plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: formOwner + '@example.test', role: 'admin' } })
     const site = await prisma.project.create({ data: { userId: formOwner, name: 'Grouped form repair', canonicalHost: 'example.com', url: pageUrl } })
     const originals: string[] = [], incidents: string[] = []
     for (const name of ['first', 'second'] as const) {

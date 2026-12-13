@@ -4,6 +4,7 @@ import { siteTrendChecks, type MonitoringHistoryEntry } from './monitoring-histo
 import { formatEvidenceTimestamp } from '@/lib/time/format'
 import { outcomeFreshnessDisclosure } from './outcome-state'
 import { BOARD_PREVIEW_COPY as B } from '@/lib/marketing/copy/board-preview'
+import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { discoveryCoverageNote, SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { UPTIME_COPY as U, uptimeFailureDetail } from '@/lib/marketing/copy/uptime'
@@ -76,10 +77,17 @@ export function projectSiteBoard(view: SiteHomeView, siteId: string, _signedIn: 
   // A complete clean result is good news; zero Flags from a partial check is not.
   const clean = !checking && view.presentation.result.state === 'clear'
   const quietState = clean ? 'healthy' as const : 'unknown' as const
-  const summaryItems: BoardSummaryItem[] = [
-    { id: 'flags', value: view.presentation.flags.count, interactive: view.presentation.flags.count > 0,
-      label: checking ? SITE_ACTION_COPY.execution.flagsSoFar : B.flags(view.presentation.flags.count).replace(/^\d+ /, ''), state: view.presentation.flags.count > 0 ? 'attention' as const : quietState },
-  ]
+  const { flags, result } = view.presentation
+  const summaryItems: BoardSummaryItem[] = []
+  if (flags.count > 0 || clean) {
+    summaryItems.push({ id: 'flags', value: flags.count, interactive: flags.count > 0,
+      label: checking ? SITE_ACTION_COPY.execution.flagsSoFar : B.flags(flags.count).replace(/^\d+ /, ''),
+      state: flags.count > 0 ? 'attention' : quietState })
+  } else if (!checking) {
+    const value = !view.audit.id && result.state === 'could_not_verify' ? SITE_BOARD_COPY.notCheckedYet : result.label
+    summaryItems.push({ id: 'flags', value, label: B.checkResult, interactive: false, format: 'status',
+      state: result.state === 'flags' ? 'attention' : 'unknown' })
+  }
   const recordedPageCount = view.counts.recordedPages
   if (recordedPageCount > 0) summaryItems.push({ id: 'pages', value: recordedPageCount, label: SITE_DASHBOARD_COPY.pageLabel(recordedPageCount),
     detail: pagesNeedingAttention ? SITE_DASHBOARD_COPY.pagesWithFlags(pagesNeedingAttention) : undefined, state: pagesNeedingAttention ? 'attention' : quietState })

@@ -6,6 +6,7 @@ import { SITE_DASHBOARD_COPY as C } from '@/lib/marketing/copy/site-dashboard'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import type { SiteHomeView } from '@/lib/sites/site-home'
 import { FlagEvidenceDetails } from './FlagEvidenceDetails'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import { SiteFlagActions } from './SiteFlagActions'
 import { SitePromptAccessActions } from './SiteActionContinuation'
 import { BoardDetails } from './BoardDetails'
@@ -47,6 +48,8 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
       : flag && stale ? <p role="status" className="text-xs text-muted-foreground">{refreshing ? C.flagRefreshing : C.flagPrevious}</p> : null}
     {flag ? <>
       {resolved ? <p role="status" className="rounded-control bg-muted/30 p-4 text-sm">{C.flagResolved}</p> : null}
+      {resolved && !stale && !failed && flag.checkId === 'broken-internal-links' && view.actions.ownership === 'owner'
+        ? <p className="text-sm text-muted-foreground">{MONITORING_COPY.recoveryScope[view.watch.state]}</p> : null}
       {!resolved && !dismissed && !verifying && !stale && flag.verificationFeedback ? <FlagVerificationNotice feedback={flag.verificationFeedback} /> : null}
       {!needsReview ? repairActions : null}
       {flag.pageUrl || otherPaths.length ? <div className="text-sm">

@@ -73,11 +73,10 @@ export function canUseAuthenticatedScanAccess(user: Pick<User, 'id' | 'role' | '
   return !hasRevokedSubscriptionStatus(user.subscriptionStatus) && user.plan === 'TEAM'
 }
 
-/** Scheduled Site watching. Beta includes every supported interval. */
+/** Subscription projection. Site commands also resolve time-limited plan grants. */
 export function canAccessProductWatch(
   user: Pick<User, 'id' | 'role' | 'plan' | 'subscriptionStatus'>
 ): boolean {
-  if (!shouldEnforcePlanGates()) return true
   return siteCarePolicy(user as Pick<User, 'role' | 'plan' | 'subscriptionStatus'>).watchIntervals.length > 0
 }
 

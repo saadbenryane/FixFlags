@@ -14,8 +14,8 @@ export const AUTH = {
     title: 'Your site check is underway',
     subtitle: (hostname?: string | null) =>
       hostname
-        ? `Create a free account to save ${hostname}, get fix instructions, and set a monitoring schedule.`
-        : 'Create a free account to save your website, get fix instructions, and set a monitoring schedule.',
+        ? `Create a free account to save ${hostname} and verify your fixes. Monitoring requires a paid plan.`
+        : 'Create a free account to save your website and verify your fixes. Monitoring requires a paid plan.',
     preparingOptions: 'Preparing sign-in options',
     backHome: 'Back to home',
     exit: 'Leave this Site',
@@ -26,7 +26,7 @@ export const AUTH = {
     regionLabel: 'Site being saved',
     title: (hostname: string) => `Save ${hostname}`,
     loadingTitle: 'Save this Site',
-    body: 'Save your results, get fix instructions, and keep your website checked on a schedule.',
+    body: 'Save your results and verify your fixes. Monitoring requires a paid plan.',
     backCta: 'Back to Site',
     saving: (hostname?: string | null) => hostname ? `Saving ${hostname}` : 'Saving your Site',
     unlocking: 'Preparing your Flags',
@@ -124,7 +124,7 @@ export const AUTH = {
   },
   signUp: {
     title: 'Create your free account',
-    subtitle: 'Check one website and get help fixing it. All supported features, free during open beta with no monthly check quota.',
+    subtitle: 'Check one website and get help fixing it. Free manual checks with no monthly check quota during open beta.',
     preparing: 'Preparing account setup',
     fromPricing: 'Start free on one website during open beta.',
     oauthNote: 'Social sign-in is used only to identify your account.',
@@ -330,7 +330,7 @@ export const ANONYMOUS_CHECK_LIMIT_COPY = {
 export const SCAN_LIMIT_GATE = {
   signup: {
     title: 'Create a free account to continue',
-    body: 'A free account lets you check one website, save the results and turn on monitoring.',
+    body: 'A free account lets you check one website, save results and verify fixes. Paid plans add monitoring.',
     primaryCta: 'Create free account',
     secondaryCta: 'Sign in',
     exit: 'Leave this page',
@@ -368,7 +368,7 @@ export const PLAN_LIMIT_NOTICE = {
   copy: {
     'site-limit': {
       title: 'One website during open beta',
-      body: 'Open beta includes one website. Join the paid-plan waitlist if you need another website. Your existing website keeps full beta access.',
+      body: 'Open beta includes one website. Join the paid-plan waitlist if you need another website. You can still check your saved website manually.',
     },
     'check-limit': {
       title: 'This period\u2019s checks are used up',

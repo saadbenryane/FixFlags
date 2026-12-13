@@ -1,3 +1,4 @@
+import { PUBLIC_OFFER } from './public-offer'
 import type { FaqEntry } from './faq'
 
 export type AcquisitionPage = {
@@ -125,7 +126,7 @@ export const PRODUCT_PAGES = {
     title: 'Your website matters. Keep it working.',
     description: 'Choose a schedule and let FixFlags check your website. See when something needs attention, what changed and what a fresh check confirms.',
     searchTitle: 'Website monitoring and ongoing website care | FixFlags',
-    fieldHint: 'Check a public page first, then save your website to set up monitoring.',
+    fieldHint: PUBLIC_OFFER.manual,
     evidence: availabilityEvidence,
     checks: [
       { title: 'Watch what matters', body: 'Availability probes and scheduled website checks measure different things. A page may respond while a customer action is still blocked. Keep supported journeys in scope with a scheduled Site check.' },
@@ -204,7 +205,7 @@ export const SOLUTION_PAGES = {
     checks: [
       { title: 'Start where customers start', body: 'Use the treatment, class, venue or appointment page with the primary Book button.' },
       { title: 'Follow the handoff', body: 'Find broken destinations and unreachable steps in the scope FixFlags can observe. Third-party widgets and sign-in may limit what can be confirmed.' },
-      { title: 'Watch your entry pages', body: 'Set up monitoring for scheduled checks. Review fresh evidence after changing a provider, link or service page.' },
+      { title: 'Watch your entry pages', body: 'A paid plan adds scheduled checks. Review fresh evidence after changing a provider, link or service page.' },
     ],
     questions: [
       { question: 'Will FixFlags reserve an appointment?', answer: 'Public checks stop before making a reservation. If a provider blocks access, the result reflects what could be reached and what remains unconfirmed.' },
@@ -294,7 +295,7 @@ export const CAMPAIGNS = {
   },
   'website-care': {
     title: "Who's looking after your website?",
-    description: 'See what needs attention today. Set up monitoring for scheduled checks and updates when the evidence changes.',
+    description: 'See what needs attention today. Paid monitoring adds scheduled checks and updates when the evidence changes.',
     destination: PRODUCT_PAGES['website-monitoring'],
     fieldHint: 'Start with your homepage or a page your business relies on.',
   },

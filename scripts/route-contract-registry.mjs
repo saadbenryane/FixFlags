@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import {
@@ -78,42 +79,42 @@ function casesFor(boundary, methods, file) {
   return [...cases]
 }
 
-function collectExecutableEvidence(root, file) {
-  const evidence = []
-  const routeDirectory = path.dirname(path.join(root, file))
-  const siblingTest = path.join(routeDirectory, '__tests__', 'route.test.ts')
-  if (existsSync(siblingTest)) {
-    evidence.push({
-      kind: 'handler-test',
-      file: path.relative(root, siblingTest),
-    })
-  }
-
-  const moduleReference = `@/${file.replace(/\.ts$/, '')}`
+// Index each test once. A sibling filename or a shared URL prefix cannot
+// establish that a specific handler is even referenced, let alone passing.
+function indexTestReferences(root) {
+  const handlers = new Map()
   for (const testFile of walkTests(path.join(root, 'app', 'api'))) {
-    if (testFile === siblingTest) continue
-    if (readFileSync(testFile, 'utf8').includes(moduleReference)) {
-      evidence.push({
-        kind: 'handler-test',
-        file: path.relative(root, testFile),
-      })
-    }
-  }
-
-  const routePath = `/${file}`
-    .replace(/^\/app/, '')
-    .replace(/\/route\.ts$/, '')
-  const stablePrefix = routePath.split('/[')[0]
-  const e2eDirectory = path.join(root, 'e2e')
-  if (existsSync(e2eDirectory)) {
-    for (const testFile of walkTests(e2eDirectory)) {
-      if (readFileSync(testFile, 'utf8').includes(stablePrefix)) {
-        evidence.push({
-          kind: 'journey-e2e',
-          file: path.relative(root, testFile),
-        })
+    const source = ts.createSourceFile(testFile, readFileSync(testFile, 'utf8'), ts.ScriptTarget.Latest)
+    function visit(node) {
+      const specifier = ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly ? node.moduleSpecifier
+        : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : null
+      if (specifier && ts.isStringLiteralLike(specifier)) {
+        const reference = specifier.text.replace(/\.[jt]s$/, '')
+        if (reference.endsWith('/route') && (reference.startsWith('@/') || reference.startsWith('.'))) {
+          const absolute = reference.startsWith('@/') ? path.join(root, reference.slice(2)) : path.resolve(path.dirname(testFile), reference)
+          const file = path.relative(root, absolute) + '.ts'
+          if (!handlers.has(file)) handlers.set(file, new Set())
+          handlers.get(file).add(path.relative(root, testFile))
+        }
       }
+      ts.forEachChild(node, visit)
     }
+    visit(source)
+  }
+  const directory = path.join(root, 'e2e')
+  const journeys = existsSync(directory) ? walkTests(directory).map(testFile =>
+    ({ file: path.relative(root, testFile), source: readFileSync(testFile, 'utf8') })) : []
+  return { handlers, journeys }
+}
+
+function collectExecutableEvidence(index, file) {
+  const evidence = [...(index.handlers.get(file) ?? [])].map(test => ({ kind: 'handler-test', file: test }))
+  const route = file.slice('app'.length, -'/route.ts'.length)
+  const pattern = route.split('/').map(segment => segment.startsWith('[')
+    ? String.raw`(?:\$\{[^}]+\}|[\w.-]+)` : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/')
+  const reference = new RegExp(pattern + "(?=[?#'\"`\\s]|$)")
+  for (const journey of index.journeys) {
+    if (reference.test(journey.source)) evidence.push({ kind: 'journey-e2e', file: journey.file })
   }
 
   // Release verification probes deployed boundaries. Public device issuance uses
@@ -136,6 +137,7 @@ function walkTests(directory, files = []) {
 }
 
 export function collectRouteContracts(root = process.cwd()) {
+  const index = indexTestReferences(root)
   return walk(path.join(root, 'app/api')).sort().map((absolute) => {
     const file = path.relative(root, absolute)
     const source = readFileSync(absolute, 'utf8')
@@ -146,7 +148,7 @@ export function collectRouteContracts(root = process.cwd()) {
       methods: [...new Set(methods)],
       boundary,
       cases: casesFor(boundary, methods, file),
-      evidence: collectExecutableEvidence(root, file),
+      evidence: collectExecutableEvidence(index, file),
       customerContracts: methods.flatMap((method) => {
         const declared = customerContractFor(file, method)
         return declared ? [declared] : []

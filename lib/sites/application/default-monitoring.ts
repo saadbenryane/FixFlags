@@ -34,7 +34,7 @@ export async function ensureDefaultMonitoring(tx: Prisma.TransactionClient, proj
   const uptimeTarget = cadence && !project.uptimeMonitor ? normalizeAuditUrl(project.url) : null
   // Basic uptime remains available for an opted-in Site if its analysis cadence is halted.
   if (uptimeTarget?.ok) {
-    const current = await tx.project.updateMany({ where: { ...uptimeProjectWhere, id: projectId, userId, url: project.url, uptimeMonitor: null },
+    const current = await tx.project.updateMany({ where: { ...uptimeProjectWhere(now), id: projectId, userId, url: project.url, uptimeMonitor: null },
       data: { uptimeSetupRetryAt: null } })
     if (current.count === 1) await createInitialUptimeMonitor(tx, projectId, uptimeTarget.url, now)
   }
@@ -54,7 +54,7 @@ export async function ensureDefaultMonitoring(tx: Prisma.TransactionClient, proj
     const policy = resolveEffectiveEntitlements(project.user, project.user.entitlementGrants, now)
     if (!policy.available || !policy.watchIntervals.includes(cadence)) return false
     const changed = await tx.project.updateMany({
-      where: { ...uptimeProjectWhere, id: projectId, userId, url: project.url,
+      where: { ...uptimeProjectWhere(now), id: projectId, userId, url: project.url,
         watchInterval: project.watchInterval, watchEveryMinutes: project.watchEveryMinutes, watchNextRunAt: null,
         watchLastError: MONITORING_SCHEDULE_UNAVAILABLE, watchLeaseUntil: project.watchLeaseUntil },
       data: { watchNextRunAt: now, watchLeaseUntil: null, watchLastError: null, watchBroadRetryAt: null, watchBroadFailureCount: 0,

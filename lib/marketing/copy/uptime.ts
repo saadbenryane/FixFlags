@@ -5,6 +5,7 @@ export const UPTIME_COPY = {
   checkDetails: 'Check details', probeDetails: 'Details', incidentDuration: (minutes: number) => `${minutes} min`,
   renderedVerification: 'Rendered-page verification', renderedLimitation: 'Existing page verification uses separate browser evidence. Availability probes do not verify or recover these Flags.',
   confirmed: 'Confirmed', scheduled: 'Scheduled',
+  off: 'Off', inactive: 'Automatic availability checks are off.',
   title: 'Uptime', details: 'Uptime details',
   description: 'Recorded availability checks for the monitored page.',
   cadence: 'Every 10 minutes', scope: 'HTTP reachability from one monitoring location.',

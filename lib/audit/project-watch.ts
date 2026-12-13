@@ -1,3 +1,4 @@
+import { monitoringAccountWhere, monitoringAccountSql } from '@/lib/billing/monitoring-query'
 import { assertAdminDomainActor, lockAdminDomainActor } from '@/lib/admin/domain-actor'
 import { AdminActionError } from '@/lib/admin/errors'
 import { SiteRunRefusal } from '@/lib/sites/application/run-refusal'
@@ -119,18 +120,8 @@ export async function processDueProjectWatches(
     try {
       const effective = await loadEffectiveEntitlements(project.userId, undefined, clock)
       if (!effective?.available) return
-      if (!effective.watchIntervals.length) {
-        await writeSchedule(project.id, mutationScope, {
-          watchInterval: null,
-          watchEveryMinutes: null,
-          watchNextRunAt: null,
-          watchLeaseUntil: null,
-          watchBroadRetryAt: null,
-          watchBroadFailureCount: 0,
-          watchLastError: WATCH_MESSAGES.accountUnavailable,
-        })
-        return
-      }
+      // A downgrade suspends dispatch without deleting the owner's schedule.
+      if (!effective.watchIntervals.length) return
       if (!effective.watchIntervals.includes(interval)) {
         await writeSchedule(project.id, mutationScope,
           { watchNextRunAt: null, watchLeaseUntil: null, watchLastError: WATCH_MESSAGES.scheduleUnavailable,
@@ -334,7 +325,7 @@ async function prepareWatchNotification(childAuditId: string, delivery = false) 
     ...completedSource,
     parentId: child.parentId,
     ...(child.parentId ? { parent: { projectId: child.projectId } } : {}),
-    user: { lifecycleStatus: 'ACTIVE', email: child.user.email, emailVerified: child.user.emailVerified },
+    user: { ...monitoringAccountWhere(new Date()), email: child.user.email, emailVerified: child.user.emailVerified },
     project: { ...currentOwner, watchPausedAt: child.project.watchPausedAt ?? null,
       notificationLevel: child.project.notificationLevel, notifyOnRecovery: child.project.notifyOnRecovery },
   }
@@ -512,7 +503,7 @@ export async function notifyWatchRegression(childAuditId: string): Promise<void>
     const recipientAllowed = 'payload' in preparation ? await notificationRecipientAllowed(preparation.payload.to) : true
     // A claim can wait on the audit row while its permission snapshot grows stale.
     // Check the committed authority and lease again before starting delivery.
-    if (!await prisma.audit.findFirst({ where: { ...currentEligibility, ...ownedClaim }, select: { id: true } })) {
+    if (!await prisma.audit.findFirst({ where: { ...currentEligibility, ...ownedClaim, AND: [{ user: monitoringAccountWhere(new Date()) }] }, select: { id: true } })) {
       await prisma.audit.updateMany({ where: ownedClaim, data: {
         watchNotificationStatus: priorStatus,
         watchNotificationAttempts: { decrement: 1 },
@@ -615,7 +606,7 @@ export async function retryPendingWatchNotifications(limit = 20): Promise<number
     ) a
     JOIN projects p ON p.id = a."projectId" AND p."userId" = a."userId"
     JOIN users u ON u.id = a."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND u."emailVerified" = true
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(now)} AND u."emailVerified" = true
       AND (a."recheckTrigger" IS DISTINCT FROM 'WATCH' OR ${currentNativeWatchTargetSql})
       AND ${sameSiteWatchParentSql}
     ORDER BY ROW_NUMBER() OVER (PARTITION BY a."projectId" ORDER BY a."updatedAt", a.id),

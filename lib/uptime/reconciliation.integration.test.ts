@@ -30,7 +30,7 @@ const online: ProbeObservation = { result: 'ONLINE', reason: 'response_received'
   durationMs: 50, finalUrl: 'https://example.com/' }
 
 async function pendingFixture() {
-  const user = await db().user.create({ data: { email: 'owner@reconciliation-uptime-test.example', preferredTools: [] } })
+  const user = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'owner@reconciliation-uptime-test.example', preferredTools: [] } })
   const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com',
     url: online.finalUrl!, watchInterval: 'WEEKLY', watchNextRunAt: now } })
   const pendingAt = new Date(now.getTime() - UPTIME_INTERVAL_MS - 1000)
@@ -66,7 +66,7 @@ describe.skipIf(!databaseUrl)('Uptime reconciliation with concurrent observation
       }
       const before = await db().uptimeMonitor.findUnique({ where: { projectId: project.id } })
       if (scenario === 'transfer before setup') {
-        const replacement = await db().user.create({ data: { email: 'new-owner@reconciliation-uptime-test.example' } })
+        const replacement = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'new-owner@reconciliation-uptime-test.example' } })
         const find = monitoringSetup.selectMonitoringSetupSites
         vi.spyOn(monitoringSetup, 'selectMonitoringSetupSites').mockImplementationOnce(async (...args) => {
           const rows = await find(...args)

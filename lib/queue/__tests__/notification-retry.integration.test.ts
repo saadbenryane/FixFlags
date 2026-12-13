@@ -30,7 +30,7 @@ run('Watch retry backlog through the installed scheduler', () => {
 
   async function cohort(count: number) {
     const now = new Date(), userId = randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@notification.test', emailVerified: true, role: 'admin' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@notification.test', emailVerified: true, role: 'admin', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     users.push(userId)
     const ids = Array.from({ length: count }, () => randomUUID())
     await prisma.project.createMany({ data: ids.map(id => ({ id: 'site-' + id, userId, name: 'Notification fixture',

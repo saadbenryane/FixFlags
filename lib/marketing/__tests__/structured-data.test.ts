@@ -53,7 +53,7 @@ describe('structured data', () => {
       url: `${SITE_URL}/pricing`,
       name: PRICING.faqTitle,
     })
-    const paidQuestion = schema.mainEntity.find((entity) => entity.name === 'Are Pro, Team and Agency available now?')
+    const paidQuestion = schema.mainEntity.find((entity) => entity.name === 'Can I buy monitoring now?')
     expect(paidQuestion?.acceptedAnswer.text).toContain('/waitlist')
   })
 

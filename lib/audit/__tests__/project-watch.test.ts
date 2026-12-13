@@ -291,11 +291,11 @@ describe('Product Watch', () => {
     expect(mocks.projectUpdateMany.mock.calls.some(([call]) => call.data.watchNextRunAt !== undefined)).toBe(false)
   })
 
-  it('pauses hourly monitoring when the account no longer allows it', async () => {
+  it('suspends dispatch without clearing the saved cadence after a downgrade', async () => {
     mocks.projectFindMany.mockResolvedValue([{ ...project, watchInterval: 'HOURLY', user: { ...project.user, plan: 'FREE' } }])
     expect(await processDueProjectWatches()).toEqual({ processed: 0, enqueued: 0, errors: 0 })
     expect(mocks.requestScheduledSiteRun).not.toHaveBeenCalled()
-    expect(mocks.projectUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ watchNextRunAt: null }) }))
+    expect(mocks.projectUpdateMany.mock.calls.some(([call]) => call.data.watchNextRunAt !== undefined)).toBe(false)
   })
 
   it('preserves a schedule edited while its check is queued', async () => {
@@ -318,7 +318,7 @@ describe('Product Watch', () => {
     expect(persisted).toEqual({ everyMinutes: 4320, nextRunAt: new Date('2026-10-14T09:00:00.000Z') })
   })
 
-  it('limits Free Sites to weekly watching', async () => {
+  it('rejects daily monitoring on Free', async () => {
     mocks.projectFindFirst.mockResolvedValue({
       id: 'project-1',
       user: { ...project.user, plan: 'FREE' },
@@ -332,7 +332,7 @@ describe('Product Watch', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: 'Daily watching is available on paid plans. Free Sites watch weekly.',
+      error: 'Monitoring requires a paid plan. You can still check manually.',
       code: 'INTERVAL_NOT_ALLOWED',
     })
     expect(mocks.projectUpdateMany).not.toHaveBeenCalled()
@@ -361,7 +361,7 @@ describe('Product Watch', () => {
     }))
   })
 
-  it('enables weekly watching on Free', async () => {
+  it('rejects weekly monitoring on Free', async () => {
     mocks.projectFindFirst.mockResolvedValue({
       ...project,
       url: 'https://example.com/',
@@ -374,8 +374,8 @@ describe('Product Watch', () => {
       interval: 'weekly',
     })
 
-    expect(result).toEqual({ ok: true })
-    expect(mocks.projectUpdateMany).toHaveBeenCalled()
+    expect(result).toMatchObject({ ok: false, code: 'INTERVAL_NOT_ALLOWED' })
+    expect(mocks.projectUpdateMany).not.toHaveBeenCalled()
   })
 
   it('enables daily Watch on the same terms as weekly Watch', async () => {
@@ -543,7 +543,7 @@ describe('Product Watch', () => {
     await notifyWatchRegression('child-1')
     expect(mocks.auditUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
       status: 'COMPLETED', completedAt: expect.any(Date), improvementProjectedAt: { not: null },
-      user: { lifecycleStatus: 'ACTIVE', email: 'owner@example.com', emailVerified: true },
+      user: { lifecycleStatus: 'ACTIVE', email: 'owner@example.com', emailVerified: true, OR: expect.any(Array) },
       project: { userId: 'user-1', deletedAt: null, watchPausedAt: null, watchTargetRevision: 1,
         user: { lifecycleStatus: 'ACTIVE' }, notificationLevel: 'FLAGS', notifyOnRecovery: true },
     }), data: expect.objectContaining({ watchNotificationStatus: 'SENDING' }) }))

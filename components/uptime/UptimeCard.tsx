@@ -38,8 +38,8 @@ function statusRevision(summary: UptimeSummary | null) {
   return JSON.stringify([summary?.enabled, summary?.targetUrl, summary?.state, summary?.lastCheckedAt, summary?.openIncidentCount])
 }
 
-export function UptimeCard({ siteId, summary, summaryReadAt, verification, historySource, referenceTime }: {
-  siteId: string; summary: UptimeSummary | null; summaryReadAt?: number; verification?: ReactNode;
+export function UptimeCard({ siteId, inactive, summary, summaryReadAt, verification, historySource, referenceTime }: {
+  siteId: string; inactive?: boolean; summary: UptimeSummary | null; summaryReadAt?: number; verification?: ReactNode;
   historySource?: (window: UptimeHistory['window']) => UptimeHistory;
   referenceTime?: number;
 }) {
@@ -103,18 +103,18 @@ export function UptimeCard({ siteId, summary, summaryReadAt, verification, histo
     <article className={styles.card} aria-label={C.title} data-state={state}>
       <InteractiveButton ref={trigger} type="button" className={styles.header} aria-label={C.details} onClick={() => setOpen(true)}>
         <span><Activity size={18} aria-hidden /><strong>{C.title}</strong></span>
-        <span className={styles.state}>{state === 'checking' ? <Loader2 size={13} className="text-brand motion-safe:animate-spin" aria-hidden /> : <i data-state={state} aria-hidden />}{C.states[state]}{current?.lastCheckedAt ? <time className={styles.checkedAt} dateTime={current.lastCheckedAt} title={formatEvidenceTimestamp(current.lastCheckedAt) ?? undefined}>{C.checked} {now === null ? formatEvidenceTimestamp(current.lastCheckedAt) : boardCardFreshnessText(current.lastCheckedAt, now)?.toLowerCase()}</time> : null}<ArrowRight size={16} aria-hidden /></span>
+        <span className={styles.state}>{state === 'checking' ? <Loader2 size={13} className="text-brand motion-safe:animate-spin" aria-hidden /> : <i data-state={state} aria-hidden />}{inactive && state === 'paused' ? C.off : C.states[state]}{current?.lastCheckedAt ? <time className={styles.checkedAt} dateTime={current.lastCheckedAt} title={formatEvidenceTimestamp(current.lastCheckedAt) ?? undefined}>{C.checked} {now === null ? formatEvidenceTimestamp(current.lastCheckedAt) : boardCardFreshnessText(current.lastCheckedAt, now)?.toLowerCase()}</time> : null}<ArrowRight size={16} aria-hidden /></span>
       </InteractiveButton>
-      {summary?.segments ? <PeriodStrip segments={summary.segments} /> : null}
+      {summary?.segments && (!inactive || current?.lastCheckedAt) ? <PeriodStrip segments={summary.segments} /> : null}
       {!current || !current.enabled || !current.lastCheckedAt ? <div className={styles.meta}>
-        {!current ? C.statusUnavailable : !current.enabled ? C.paused : C.firstCheck}
+        {!current ? C.statusUnavailable : !current.enabled ? inactive ? C.inactive : C.paused : C.firstCheck}
       </div> : null}
       {current && current.openIncidentCount > 0 ? <p className={styles.incidentCount}>{C.openIncidents(current.openIncidentCount)}</p> : null}
       {state === 'offline' ? <p className={styles.nextStep}>{C.offlineNext}</p> : null}
     </article>
     <ResponsiveDepth header={<DialogTitle>{C.details}</DialogTitle>} open={open} onOpenChange={setOpen} onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }} className="max-w-3xl">
       <DialogDescription className="sr-only">{C.description}</DialogDescription>
-      <div className={styles.overviewStatus}>{targetUrl ? <a href={targetUrl} target="_blank" rel="noopener noreferrer">{targetUrl}</a> : null}<span data-state={detailState}><i aria-hidden />{C.states[detailState]}</span></div>
+      <div className={styles.overviewStatus}>{targetUrl ? <a href={targetUrl} target="_blank" rel="noopener noreferrer">{targetUrl}</a> : null}<span data-state={detailState}><i aria-hidden />{inactive && detailState === 'paused' ? C.off : C.states[detailState]}</span></div>
       <div className={styles.windows}>{(['24h', '7d', '30d'] as const).map(value => <Button key={value} variant={window === value ? 'secondary' : 'ghost'} size="sm" aria-pressed={window === value} onClick={() => setWindow(value)}>{C.periods[value]}</Button>)}</div>
       {data?.segments ? <PeriodStrip segments={data.segments} /> : null}
       {loading ? <p role="status" className="text-sm text-muted-foreground">{C.loading}</p> : null}

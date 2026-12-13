@@ -1,21 +1,19 @@
 ---
 status: canonical
 authority: product
-reviewed_at: 2026-11-29
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # FixFlags product vision
 
-**Accepted direction, 2026-11-29.** FixFlags is intelligent website optimization and protection.
+**Accepted direction, 2026-12-13.** Fixflags monitors websites and public web apps for owners who rarely check them. Start with live sites that depend on signups, inquiries and sales.
 
-> Get more out of your website.
+> Catch website issues before they cost you customers.
 
-> You run your business. We look after your website.
+Enter a public URL. See an observed failure, its evidence and a useful fix, or see exactly what worked and what remains unknown. A customer can save a result without enabling monitoring. Recurring checks and uptime require paid-plan access and affirmative consent, including during beta. Email carries important changes, confirmed recovery and a concise summary. The dashboard provides detail.
 
-FixFlags helps businesses attract more visitors, turn more visitors into customers and prevent avoidable website problems. Start with businesses paying for traffic, ecommerce and agencies, then apply the same product to other website types. A business's goals determine what to inspect and watch. Account holders can correct important inferences without repeating onboarding.
-
-Visitors can run a bounded public check and act on the evidence before creating an account. Saving that Site opens the detailed evidence and enables scheduled website care. The recurring relationship earns its place through detection, meaningful alerts, actionable opportunities and independently verified improvements.
+The owner publishes the fix. Independently verify the same action and retain qualifying checks within active coverage. A passing page load cannot establish a working signup or sale. Never call an unavailable check healthy.
 
 Technical search readiness describes what could be observed. Actual search visibility requires measured data. Flags are evidence-backed issues, Opportunities are potential improvements, and Incidents are important observed monitoring failures or regressions. Keep incomplete coverage and unknowns visible. The underlying independent monitor continues to support the same Site and execution contracts.
 

@@ -3,6 +3,7 @@ export type BoardSummaryItem = {
   id?: string
   label: string
   value: number | string
+  format?: 'status'
   detail?: string
   accessibleDetail?: string
   interactive?: boolean

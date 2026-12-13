@@ -7,6 +7,22 @@ export const ADMIN_COPY = {
     guidanceUnavailable: 'Guidance unavailable. Inspect the original check and its recorded scope.',
   },
   analytics: {
+    pilotCost: {
+      title: 'One-site pilot estimate',
+      access: (sites: { subscriptions: number; trials: number; grants: number; suspended: number; paused: number }) =>
+        `Eligible websites by access type include ${sites.subscriptions} on active subscriptions, ${sites.trials} on trials and ${sites.grants} on temporary grants. ${sites.suspended} schedules lack paid access. Owners paused ${sites.paused}.`,
+      limits: (run: string, site: string, daily: string) =>
+        `Configured AI spending limits are ${run} per run, ${site} per site per day and ${daily} per day overall. Verify worker settings separately.`,
+      unconfirmed: 'No verified application AI spending cap in this process. Check provider limits and worker configuration before expanding.',
+      projected: (days: number, ceiling: string, probes: number) =>
+        `Over ${days} days, the full-price direct cost ceiling is ${ceiling}. These estimates use the observed mean per execution. They exclude ${probes.toLocaleString('en-US')} scheduled uptime slots, extra attempts and other direct costs.`,
+      weekly: (slots: number, cost: string) => `Weekly setup, up to ${slots} scheduled reviews at the observed mean. Estimated execution cost ${cost}.`,
+      daily: (slots: number, cost: string) => `Daily scenario, ${slots} scheduled reviews at the observed mean. Estimated execution cost ${cost}.`,
+      coverage: (runs: number, unknown: number, tail: string) => `${runs} distinct executions including failures. ${unknown} missing executions or estimates. 95th percentile of priced work is ${tail} per run.`,
+      unknown: 'Incomplete cost evidence. Hold expansion until every execution is accounted for.',
+      'over-budget': 'Execution alone consumes the budget. Reduce work or revise the offer.',
+      'needs-reconciliation': 'Reconcile actual revenue, infrastructure, storage, email, support and fees before assessing margin.',
+    },
     completedAnalysis: 'Completed analyses',
     landingCompletedAnalysis: 'Journeys with a completed analysis',
     failedBeforeCompletion: 'Failed before analysis completion',

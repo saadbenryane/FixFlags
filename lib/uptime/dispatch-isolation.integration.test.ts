@@ -44,7 +44,7 @@ run('independent due Uptime dispatch with the installed runtime', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
-    const user = await prisma.user.create({ data: { email: `uptime-readiness-${randomUUID()}@example.test` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `uptime-readiness-${randomUUID()}@example.test` } })
     const now = new Date(), clock = fixedClock(now)
     let runtime: ReturnType<typeof startUptimeRuntime> | undefined
     const publish = vi.spyOn(queue, 'enqueueUptimeProbe').mockRejectedValueOnce(new Error('Controlled broker publication failure'))
@@ -86,7 +86,7 @@ run('independent due Uptime dispatch with the installed runtime', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
-    const user = await prisma.user.create({ data: { email: 'uptime-dispatch-' + randomUUID() + '@example.test', role: 'admin', auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'uptime-dispatch-' + randomUUID() + '@example.test', role: 'admin', auditsUsed: 3 } })
     let release!: () => void, locked!: () => void
     const released = new Promise<void>(resolve => { release = resolve })
     const acquired = new Promise<void>(resolve => { locked = resolve })

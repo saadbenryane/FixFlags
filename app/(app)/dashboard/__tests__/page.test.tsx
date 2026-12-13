@@ -118,6 +118,15 @@ describe('/dashboard handoff', () => {
     expect(screen.queryByText(WEBSITES_COPY.count(0))).not.toBeInTheDocument()
   })
 
+  it('opens the only website after a default login without consuming other return intents', async () => {
+    mocks.loadSiteSummaries.mockResolvedValue([{ id: 'p_example' }])
+    await expect(DashboardPage({ searchParams: Promise.resolve({ entry: 'login' }) })).rejects.toThrow('REDIRECT:/sites/p_example')
+    for (const params of [{}, { entry: 'login', url: 'https://example.org' }, { entry: 'login', checkout: 'success' }]) {
+      await expect(DashboardPage({ searchParams: Promise.resolve(params) })).resolves.toBeTruthy()
+    }
+    mocks.loadSiteSummaries.mockResolvedValue([{ id: 'one' }, { id: 'two' }])
+    await expect(DashboardPage({ searchParams: Promise.resolve({ entry: 'login' }) })).resolves.toBeTruthy()
+  })
   it('keeps returning customers focused on adding a website', async () => {
     mocks.loadSiteSummaries.mockResolvedValue([{ id: 'fixture-site', name: 'Example', hostname: 'example.com',
       presentation: siteViewFixture().presentation, lastUsefulChangeAt: '2026-11-03T00:00:00Z' }])

@@ -1,3 +1,4 @@
+import { monitoringAccountSelect, monitoringAccountSql } from '@/lib/billing/monitoring-query'
 import { Prisma } from '@prisma/client'
 import { deferMonitoringSetup, MONITORING_SETUP_UNAVAILABLE_RETRY_MS, runMonitoringSetup, selectMonitoringSetupSites } from '@/lib/sites/application/monitoring-setup'
 import { randomUUID } from 'node:crypto'
@@ -20,7 +21,7 @@ const slot = (now: Date) => new Date(uptimeSlotStart(now.getTime()))
 const nextSlot = (now: Date) => new Date(slot(now).getTime() + UPTIME_INTERVAL_MS)
 const incidentHttpStatus = (status: number | null) => status !== null && Number.isInteger(status) && status >= 100 && status <= 599 ? status : null
 const scheduleProjectSelect = { id: true, userId: true, url: true, deletedAt: true, watchInterval: true, watchNextRunAt: true,
-  watchPausedAt: true, user: { select: { id: true, lifecycleStatus: true } } } satisfies Prisma.ProjectSelect
+  watchPausedAt: true, user: { select: monitoringAccountSelect } } satisfies Prisma.ProjectSelect
 
 type UptimeScheduleScope = string | AdminSiteOperationScope
 
@@ -36,11 +37,11 @@ function availableMonitorRow(id: string) {
   return Prisma.sql`SELECT id FROM uptime_monitors WHERE id = ${id} FOR UPDATE SKIP LOCKED`
 }
 
-function eligibleMonitorProject(projectId: string, userId: string, url: string) {
+function eligibleMonitorProject(projectId: string, userId: string, url: string, now: Date) {
   return Prisma.sql`EXISTS (SELECT 1 FROM projects p JOIN users u ON u.id = p."userId"
     WHERE p.id = m."projectId" AND p.id = ${projectId} AND p."userId" = ${userId}
       AND p.url = ${url} AND p."deletedAt" IS NULL
-      AND u."lifecycleStatus" = 'ACTIVE' AND p."watchInterval" IS NOT NULL AND p."watchPausedAt" IS NULL)`
+      AND ${monitoringAccountSql(now)} AND p."watchInterval" IS NOT NULL AND p."watchPausedAt" IS NULL)`
 }
 
 function eligibleProbeSlot(job: UptimeJob, scheduledAt: Date, now: Date) {
@@ -70,7 +71,7 @@ async function syncMonitor(snapshot: UptimeMonitor, project: MonitoringProject, 
 
 function monitorSynchronization(monitor: UptimeMonitor, project: MonitoringProject, now: Date) {
   const target = normalizeAuditUrl(project.url)
-  const enabled = uptimeEligible(project) && target.ok
+  const enabled = uptimeEligible(project, now) && target.ok
   const changed = target.ok && target.url !== monitor.targetUrl
   const leased = monitor.leaseUntil && monitor.leaseUntil > now
   const expiredConfirmation = !leased && monitor.pendingFailureAt && monitor.pendingFailureAt <= uptimeConfirmationCutoff(now)
@@ -125,7 +126,7 @@ export async function dispatchDueUptimeProbes(clock: Clock = systemClock, limit 
   // below also yields if a row becomes busy after this short selection ends.
   const available = await prisma.$queryRaw<Array<{ id: string }>>`SELECT m.id
     FROM uptime_monitors m JOIN projects p ON p.id = m."projectId" JOIN users u ON u.id = p."userId"
-    WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE' AND p."watchInterval" IS NOT NULL AND p."watchPausedAt" IS NULL
+    WHERE p."deletedAt" IS NULL AND ${monitoringAccountSql(selectedAt)} AND p."watchInterval" IS NOT NULL AND p."watchPausedAt" IS NULL
       ${onlyProjectId ? Prisma.sql`AND p.id = ${onlyProjectId}` : Prisma.empty}
       ${authority ? Prisma.sql`AND p."userId" = ${authority.userId}` : Prisma.empty}
       AND (m."confirmationDueAt" <= ${selectedAt} OR (m."confirmationDueAt" IS NULL AND m."nextProbeAt" <= ${selectedAt}))
@@ -135,7 +136,7 @@ export async function dispatchDueUptimeProbes(clock: Clock = systemClock, limit 
   if (!available.length) return result
   const due = await prisma.uptimeMonitor.findMany({
     where: { id: { in: available.map(monitor => monitor.id) }, ...(onlyProjectId?{projectId:onlyProjectId}:{}),
-      project: { ...uptimeProjectWhere, ...(authority ? { userId: authority.userId } : {}) },
+      project: { ...uptimeProjectWhere(selectedAt), ...(authority ? { userId: authority.userId } : {}) },
       OR: [{ confirmationDueAt: { lte: selectedAt } }, { confirmationDueAt: null, nextProbeAt: { lte: selectedAt } }],
       AND: [{ OR: [{ leaseUntil: null }, { leaseUntil: { lt: selectedAt } }] }] },
     include: { project: { select: scheduleProjectSelect } },
@@ -144,14 +145,14 @@ export async function dispatchDueUptimeProbes(clock: Clock = systemClock, limit 
   async function publish(snapshot: (typeof due)[number]) {
     try {
       const monitor = await syncMonitor(snapshot, snapshot.project, clock.now(), authority)
-      if (!monitor || !uptimeEligible(snapshot.project)) return
+      if (!monitor || !uptimeEligible(snapshot.project, clock.now())) return
       if (!monitor.enabled) {
         // A stale disabled snapshot cannot defer work after the Site resumes.
         await withUptimeScheduleWrite(authority, db => db.$executeRaw`UPDATE uptime_monitors m
           SET "nextProbeAt" = ${nextSlot(clock.now())}, "updatedAt" = CURRENT_TIMESTAMP
           WHERE m.id IN (${availableMonitorRow(monitor.id)}) AND m.version = ${monitor.version}
           AND NOT m.enabled AND m."targetUrl" = ${monitor.targetUrl} AND m."nextProbeAt" = ${monitor.nextProbeAt}
-          AND ${eligibleMonitorProject(monitor.projectId, snapshot.project.userId, snapshot.project.url)}`)
+          AND ${eligibleMonitorProject(monitor.projectId, snapshot.project.userId, snapshot.project.url, clock.now())}`)
         return
       }
       // Record an attempt before publishing, so failed or unexecuted jobs cannot monopolize a batch.
@@ -174,7 +175,7 @@ export async function dispatchDueUptimeProbes(clock: Clock = systemClock, limit 
           AND m."confirmationDueAt" IS NOT DISTINCT FROM ${monitor.confirmationDueAt}
           AND m."pendingSlotAt" IS NOT DISTINCT FROM ${monitor.pendingSlotAt}
           AND (m."leaseUntil" IS NULL OR m."leaseUntil" < ${attemptedAt})
-          AND ${eligibleMonitorProject(monitor.projectId, snapshot.project.userId, snapshot.project.url)}`)
+          AND ${eligibleMonitorProject(monitor.projectId, snapshot.project.userId, snapshot.project.url, clock.now())}`)
       if (!attempted || nextUnusedSlot) return
       if (monitor.pendingFailureAt && monitor.pendingSlotAt && monitor.confirmationDueAt) {
         await enqueueUptimeProbe({ monitorId: monitor.id, version: monitor.version, scheduledAt: monitor.pendingSlotAt.toISOString(), attempt: 2 }, monitor.confirmationDueAt)
@@ -215,10 +216,10 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
   const snapshot = await prisma.uptimeMonitor.findUnique({ where: { id: job.monitorId }, include: { project: { select: scheduleProjectSelect } } })
   if (!snapshot || snapshot.version !== job.version) return
   const monitor = await syncMonitor(snapshot, snapshot.project, clock.now())
-  if (!monitor || monitor.version !== job.version || !monitor.enabled || !uptimeEligible(snapshot.project)) return
+  if (!monitor || monitor.version !== job.version || !monitor.enabled || !uptimeEligible(snapshot.project, clock.now())) return
   // Complete authority reads before spending the observation lease.
   const currentProject = await prisma.project.findUnique({ where: { id: monitor.projectId }, select: scheduleProjectSelect })
-  if (!currentProject || !uptimeEligible(currentProject) || normalizeAuditUrl(currentProject.url).ok === false || currentProject.url !== snapshot.project.url) return
+  if (!currentProject || !uptimeEligible(currentProject, clock.now()) || normalizeAuditUrl(currentProject.url).ok === false || currentProject.url !== snapshot.project.url) return
   const claimedAt = clock.now()
   if (!eligibleProbeSlot(job, scheduledAt, claimedAt)) return
   const leaseUntil = new Date(claimedAt.getTime() + 30_000)
@@ -233,13 +234,13 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
     WHERE m.id IN (${availableMonitorRow(monitor.id)})
       AND m.version = ${job.version} AND m."targetUrl" = ${monitor.targetUrl} AND m.enabled
       AND (m."leaseUntil" IS NULL OR m."leaseUntil" < ${claimedAt})
-      AND ${eligibleMonitorProject(currentProject.id, currentProject.user.id, currentProject.url)}
+      AND ${eligibleMonitorProject(currentProject.id, currentProject.user.id, currentProject.url, claimedAt)}
       AND ${dueSlot}`
   if (!claimed) return
   let publication: { confirmAt: Date | null } | undefined
   try {
     const startedAt = clock.now()
-    if (startedAt >= leaseUntil || !eligibleProbeSlot(job, scheduledAt, startedAt) ||
+    if (!uptimeEligible(currentProject, startedAt) || startedAt >= leaseUntil || !eligibleProbeSlot(job, scheduledAt, startedAt) ||
       job.attempt === 2 && monitor.pendingFailureAt && monitor.pendingFailureAt <= uptimeConfirmationCutoff(startedAt)) return
     const observation = await observe(monitor.targetUrl)
     const observedAt = clock.now()
@@ -254,7 +255,7 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
       // A vanished monitor cancels this observation without recreating state.
       if (!current || current.leaseToken !== token || !current.leaseUntil || current.leaseUntil <= clock.now() ||
         current.version !== job.version || current.targetUrl !== monitor.targetUrl || !current.enabled ||
-        current.project.user.id !== currentProject.user.id || !uptimeEligible(current.project) || current.project.url !== currentProject.url) return
+        current.project.user.id !== currentProject.user.id || !uptimeEligible(current.project, clock.now()) || current.project.url !== currentProject.url) return
       const existing = await tx.uptimeProbe.findUnique({ where: { monitorId_version_scheduledAt_attempt: {
         monitorId: monitor.id, version: job.version, scheduledAt, attempt: job.attempt,
       } } })

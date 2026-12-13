@@ -17,7 +17,7 @@ describe('AI outage recheck', () => {
     expect(await scheduleAiOutageRecheck('audit', 'provider_exhausted', now)).toBe(true)
     const retryAt = new Date(now.getTime() + AI_OUTAGE_RECHECK_MS)
     expect(db.project.updateMany).toHaveBeenCalledWith({
-      where: { id: 'site', deletedAt: null, watchPausedAt: null, watchInterval: { not: null }, watchNextRunAt: { gt: retryAt } },
+      where: { id: 'site', user: { lifecycleStatus: 'ACTIVE', OR: expect.any(Array) }, deletedAt: null, watchPausedAt: null, watchInterval: { not: null }, watchNextRunAt: { gt: retryAt } },
       data: { watchNextRunAt: retryAt },
     })
   })

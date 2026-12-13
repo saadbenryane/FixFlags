@@ -1,3 +1,4 @@
+import { PUBLIC_OFFER } from './public-offer'
 import { SITE_BOARD_COPY } from './terminology'
 
 export const SITE_ACTION_COPY = {
@@ -50,7 +51,7 @@ export const SITE_ACTION_COPY = {
   sessionPending: 'Checking your session…',
   signupPrompt: {
     title: 'Save your website',
-    body: 'Create a free account to keep your results, get fix instructions and set up monitoring when you’re ready.',
+    body: PUBLIC_OFFER.manual,
     email: 'Sign up with email', signIn: 'Sign in with email', skip: 'Skip for now',
   },
   configurationUnknown: 'Previous evidence does not verify the current configuration. Run a fresh verification.',

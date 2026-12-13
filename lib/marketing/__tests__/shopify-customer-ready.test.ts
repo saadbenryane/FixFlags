@@ -9,7 +9,7 @@ import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
 describe('supported open-beta offer', () => {
   it('offers one website with paid access waitlisted', () => {
     expect(OPEN_BETA_ACCESS).toBe(true)
-    expect(PRICING.headline).toMatch(/free during open beta/i)
+    expect(PRICING.headline).toMatch(/free checks.*paid monitoring/i)
     expect(PLANS.find(plan => plan.plan === 'FREE')?.cta).toBe('Start free')
     expect(PLANS.filter(plan => plan.plan !== 'FREE').every(plan => plan.href.startsWith('/waitlist'))).toBe(true)
     expect(PRICING_PAGE_FAQ.some(entry => /waitlist/i.test(entry.answer))).toBe(true)

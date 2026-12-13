@@ -29,8 +29,8 @@ describe('auth redirect helpers', () => {
 
   it('returns to the claimed report or the URL-first dashboard', () => {
     assert.equal(postAuthDestination('/report/abc'), '/report/abc')
-    assert.equal(postAuthDestination(null), '/dashboard')
-    assert.equal(postAuthDestination('//evil.example'), '/dashboard')
+    assert.equal(postAuthDestination(null), '/dashboard?entry=login')
+    assert.equal(postAuthDestination('//evil.example'), '/dashboard?entry=login')
   })
 
   it('only keeps known funnel sources', () => {

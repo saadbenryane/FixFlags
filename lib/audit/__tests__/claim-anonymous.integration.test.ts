@@ -196,8 +196,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId, projectId })
     expect(await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchNextRunAt, watchPausedAt, watchInterval, watchLastError })
     const monitor = await prisma.uptimeMonitor.findUnique({ where: { projectId } })
-    if (mode === 'paused') expect(monitor).toBeNull()
-    else expect(monitor).toMatchObject({ enabled: true, targetUrl: url, version: 1, lastCheckedAt: null })
+    expect(monitor).toBeNull()
     expect(await claimAnonymousAudits(userId)).toBe(1)
     expect(await prisma.uptimeMonitor.findUnique({ where: { projectId } })).toEqual(monitor)
   })
@@ -276,6 +275,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
   )
 
   it('uses the newest admitted anonymous address and context when claiming multiple reports for one Site', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await prisma.project.delete({ where: { id: projectId } })
     const newestUrl = 'http://www.example.com:8080/pricing'
     const report = (purpose: string) => ({ purpose, firstValueJourney: 'Find pricing', criticalOutcomes: ['See pricing'], source: 'heuristic' })
@@ -372,6 +372,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
   // This sweeps all due Sites in its database. Run it in the focused disposable
   // scheduler invocation, independently of suites intentionally pausing work.
   it.skipIf(process.env.CLAIM_SCHEDULER_DB_REQUIRED !== 'true')('schedules the newly claimed public page when the same Site has staging coverage', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const page = url + 'pricing'
     await prisma.project.delete({ where: { id: projectId } })
     await prisma.audit.update({ where: { id: auditId }, data: { url: page } })

@@ -4,6 +4,7 @@ import { AfterCheckPasskeyPrompt } from '@/components/auth/AfterCheckPasskeyProm
 
 
 import { AuditFailurePanel } from '@/components/audit/AuditFailurePanel'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import { siteViewerManages } from '@/lib/sites/viewer-actions'
 import { SiteAnalysisDetails } from '@/components/layout/AnalysisDetails'
 import { ProductBoardCard } from '@/components/sites/BoardCard'
@@ -12,6 +13,7 @@ import { DetectedToolsCard } from '@/components/sites/DetectedToolsCard'
 import { SiteTopProblem, detectedBuilder, topProblem } from '@/components/sites/SiteTopProblem'
 import { SiteBuilderQuestion } from '@/components/sites/SiteBuilderQuestion'
 import { liveActivityLine } from '@/lib/sites/live-activity'
+import { SiteMonitoringAction } from './SiteMonitoringAction'
 import { SiteOverviewWorkspace } from '@/components/sites/SiteOverviewWorkspace'
 import { OutcomeSummaryCard } from '@/components/sites/OutcomeSummaryCard'
 import { SiteActivityPanel } from '@/components/sites/SiteActivityPanel'
@@ -126,12 +128,18 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
   // 'none' rather than a failure. Absent evidence is not a delivery problem.
   const alert = watch.alert ?? NO_ALERT_DELIVERY
   const notice = siteCheckNotice({ status: view.audit.status, failureCode: view.audit.failureCode })
-  // Home's own question is what FixFlags is watching. When the answer is nothing
-  // yet, that is said here rather than left for the customer to infer.
   // A Site can be checked on schedule and still never tell the customer anything.
   // The notice is stated rather than implied, because silence here reads as
   // "all clear" when it is the opposite.
   const alertNotice = siteWatchAlertNotice(alert)
+  async function startWeeklyMonitoring() {
+    await submitAction(signal => executeSiteAction(`/api/sites/${siteId}/watch/activate`, {
+      signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interval: 'weekly', initialTarget: view.site.url }),
+    }, 'monitoringActivation'), result => result.firstCheck === 'unavailable'
+      ? MONITORING_COPY.checkFailed : MONITORING_COPY.quickStartPending, refresh)
+  }
+
   async function retryCheck() {
     if (!view.audit.id) return
     await submit(signal => executeSiteAction(`/api/reports/${view.audit.id}/retry`, { signal, method: 'POST' }, 'retry'))
@@ -217,6 +225,9 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
             const target = document.querySelector<HTMLElement>('[data-attention="true"]') ?? document.getElementById('website-checks')
             target?.focus({ preventScroll: true }); target?.scrollIntoView({ behavior: 'instant', block: 'start' })
           }} />}
+          monitoringAction={!checking && !currentReadUnavailable && siteViewerManages(view.actions) && view.actions.monitoring === 'available'
+            ? <SiteMonitoringAction siteId={siteId} watch={watch} site={view.site} busy={busy} onStart={startWeeklyMonitoring} />
+            : null}
           recentFix={recentFix ? <section aria-label={B.recentVerifiedFix} className="flex items-start gap-3 rounded-card bg-muted/30 p-4">
             <CheckCircle2 size={19} className="mt-0.5 shrink-0 text-success" aria-hidden />
             <div className="min-w-0">
@@ -226,7 +237,7 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
               </Link>
             </div>
           </section> : null}
-          trend={hasFlagTrend(monitoringPoints) ? <SiteMonitoringHistory variant="overview" points={monitoringPoints} events={timelineEvents} emptyMessage={B.noHistory} /> : null} uptime={ownsSite ? <div id="category-uptime" tabIndex={-1} className="rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><UptimeCard siteId={siteId} summary={view.uptime ?? null} summaryReadAt={view.readAt}
+          trend={hasFlagTrend(monitoringPoints) ? <SiteMonitoringHistory variant="overview" points={monitoringPoints} events={timelineEvents} emptyMessage={B.noHistory} /> : null} uptime={ownsSite ? <div id="category-uptime" tabIndex={-1} className="rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><UptimeCard siteId={siteId} inactive={watch.state === 'off'} summary={view.uptime ?? null} summaryReadAt={view.readAt}
           verification={confirmedOutcomes.filter(outcome => outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads').map(outcome => <OutcomeSummaryCard key={outcome.id}
             compact layout="row" name={SITE_ACTION_COPY.outcome.availability} expectation={outcome.expectation ?? outcome.summary} coverage={outcomeCoverageLabel(outcome.environment, outcome.bindings)} href={siteDetailContextHref(`/sites/${siteId}/outcomes/${encodeURIComponent(outcome.id)}`, { siteId, viewMode, selectedCard }) as Route}
             answer={outcome.summary !== UNASSESSED_OUTCOME_SUMMARY ? outcome.summary : undefined} freshness={outcomeCardFreshness(outcome)}

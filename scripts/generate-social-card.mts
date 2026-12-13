@@ -25,7 +25,11 @@ function textPaths(text: string, x: number, y: number, size: number, color: stri
 }
 
 const logo = (await readFile('public/brand/logo-lockup-light.svg')).toString('base64')
-const headlineSize = 62
+function fitLine(text: string, maximum: number, width: number, font = body) {
+  const advance = font.layout(text).positions.reduce((sum: number, position: { xAdvance: number }) => sum + position.xAdvance, 0)
+  return Math.min(maximum, width * font.unitsPerEm / advance)
+}
+const headlineSize = Math.min(...C.headline.map(line => fitLine(line, 62, 646, display)))
 const closingLine = C.headline[1].replace(/\.$/, '')
 const closingWidth = display.layout(closingLine).positions.reduce((sum: number, position: { xAdvance: number }) => sum + position.xAdvance, 0) * headlineSize / display.unitsPerEm
 const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -33,7 +37,7 @@ const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="63
   ${textPaths(C.headline[0], 60, 266, headlineSize, P.foreground, display)}
   ${textPaths(closingLine, 60, 338, headlineSize, P.foreground, display)}
   ${textPaths('.', 60 + closingWidth, 338, headlineSize, P.primary, display)}
-  ${textPaths(C.description, 64, 401, 20, P.mutedForeground)}
+  ${textPaths(C.description, 64, 401, fitLine(C.description, 20, 620), P.mutedForeground)}
   <circle cx="68" cy="468" r="4" fill="${P.primary}"/>
   ${textPaths(C.label, 84, 474, 17, P.foreground)}
   ${textPaths(BRAND.domain, 64, 566, 17, P.mutedForeground)}

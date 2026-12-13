@@ -15,6 +15,27 @@ const response = (url: string, status = 200): OpenCheckObservation => ({ url, st
 const execution = { auditId: 'fresh', taskId: 'discovery', collectedAt: '2026-11-03T04:00:00Z' }
 
 describe('bounded public-link discovery', () => {
+  it('rechecks a repaired signup link within the same budget and detects its return without certifying a missing button', () => {
+    const pricing = root + 'pricing', signup = root + 'signup', extra = root + 'about'
+    function inspect(id: string, links: string[], status: number, retained = true) {
+      const plan = planDiscoveryObservations({ origin: root, ceiling: 1, urls: links,
+        sources: [{ url: pricing, navigation: inventory(links) }],
+        retainedContexts: retained ? new Set([publicLinkContext(pricing, signup)]) : undefined })
+      const selected = plan.members.flatMap(m => m.kind === 'destination' ? [m.url] : [])
+      expect(selected).toHaveLength(1)
+      return discoveryObservations(plan.members, selected.map(url => response(url, status)), { ...execution, auditId: id })[0]!
+    }
+    const original = inspect('failed', [signup], 404, false).flags[0]!
+    expect(original.checkId).toBe('broken-internal-links')
+    const proof = (receipt: ReturnType<typeof inspect>['receipt']) => scopedAssertionForTarget({
+      receipt, checkId: original.checkId, flag: original,
+    })
+    expect(proof(inspect('repaired', [extra, signup], 200).receipt)?.assertion.passed).toBe(true)
+    expect(proof(inspect('removed', [extra], 200).receipt)).toBeUndefined()
+    const recurrence = inspect('returned', [extra, signup], 404)
+    expect(recurrence.flags[0]?.evidenceTargets).toEqual(original.evidenceTargets)
+    expect(proof(recurrence.receipt)?.assertion.passed).toBe(false)
+  })
   it('attributes every selected fresh destination even when its source link is beyond the inventory prefix', () => {
     const added = Array.from({ length: 130 }, (_, index) => root + 'other/' + index), important = root + 'pricing'
     const plan = planDiscoveryObservations({ origin: root, ceiling: 2, urls: [important, ...added],

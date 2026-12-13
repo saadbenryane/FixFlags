@@ -62,6 +62,7 @@ export const NOTIFICATIONS_COPY = {
     missing: 'No completed website review yet.',
     old: 'No newer completed review since the last summary.',
     failed: 'Open the website to run a fresh check.',
+    scheduled: (at: string) => `Next scheduled check ${at}.`,
     checked: (at: string) => `Last website review ${at}.`,
     availability: { unavailable: 'The watched page was unavailable in the latest uptime check.',
       unresolved: 'An earlier outage remains open. We haven’t confirmed recovery.' },

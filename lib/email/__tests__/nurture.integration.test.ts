@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
+import { retryPendingNurtureEmails } from '../maintenance'
+import { setProjectWatch } from '@/lib/sites/application/monitoring-settings'
 import { sendNurtureEmail } from '../send'
 import { productTipsUnsubscribeUrl, unsubscribeProductTips } from '../unsubscribe'
 import { saveNotificationPreferences } from '@/lib/notifications/store'
@@ -25,6 +27,47 @@ run('getting-started email consent and durable claims', () => {
     provider.send.mockReset().mockResolvedValue({ data: { id: randomUUID() }, error: null })
     return { id, email }
   }
+  async function startWeekly() {
+    const { id } = await fixture()
+    await prisma.user.update({ where: { id }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
+    const site = await prisma.project.create({ data: { userId: id, name: 'Example', canonicalHost: 'example.com', url: 'https://example.com/' } })
+    const input = { projectId: site.id, userId: id, interval: 'weekly' as const }
+    expect(await setProjectWatch(input, { recordOwnerActivation: true })).toMatchObject({ ok: true })
+    return input
+  }
+  it('records one weekly setup email across repeat saves and competing workers without opting into product tips', async () => {
+    const input = await startWeekly()
+    await setProjectWatch(input, { recordOwnerActivation: true })
+    expect(provider.send).not.toHaveBeenCalled()
+    await Promise.all([retryPendingNurtureEmails(), retryPendingNurtureEmails()])
+    expect(provider.send).toHaveBeenCalledOnce()
+    expect(provider.send.mock.calls[0][0].text).toContain('Weekly monitoring is on')
+    expect(await prisma.emailLog.findMany({ where: { userId: input.userId } })).toMatchObject([{ status: 'SENT', attempts: 1 }])
+  })
+  it.each(['pause', 'cancel', 'email', 'target', 'mute', 'remove'] as const)('refuses a queued weekly receipt after %s', async change => {
+    const { userId, projectId } = await startWeekly()
+    if (change === 'email' || change === 'cancel') {
+      await prisma.user.update({ where: { id: userId }, data: change === 'email'
+        ? { email: randomUUID() + '@notification.test' } : { subscriptionStatus: 'CANCELED' } })
+    } else {
+      await prisma.project.update({ where: { id: projectId }, data: change === 'pause' ? { watchPausedAt: new Date() }
+        : change === 'target' ? { watchTargetRevision: { increment: 1 } } : change === 'mute' ? { notificationLevel: 'OFF' }
+        : { deletedAt: new Date() } })
+    }
+    await retryPendingNurtureEmails()
+    expect(provider.send).not.toHaveBeenCalled()
+    expect(await prisma.emailLog.findFirstOrThrow({ where: { userId } })).toMatchObject({ status: 'FAILED', errorMsg: 'delivery_changed' })
+  })
+  it('preserves the weekly receipt key and body on retry', async () => {
+    const { userId } = await startWeekly()
+    provider.send.mockResolvedValueOnce({ data: null, error: { message: 'Try later' } })
+    await retryPendingNurtureEmails()
+    await prisma.emailLog.updateMany({ where: { userId }, data: { nextAttemptAt: new Date(0) } })
+    await retryPendingNurtureEmails()
+    expect(provider.send).toHaveBeenCalledTimes(2)
+    expect(provider.send.mock.calls[1][0]).toEqual(provider.send.mock.calls[0][0])
+    expect(provider.send.mock.calls[1][1].idempotencyKey).toBe(provider.send.mock.calls[0][1].idempotencyKey)
+  })
   it('requires a separate opt-in for product tips and keeps account welcome independent', async () => {
     const { id } = await fixture()
     expect(await sendNurtureEmail(id, 'monitoring')).toMatchObject({ sent: false, reason: 'product_tips_disabled' })

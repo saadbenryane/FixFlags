@@ -1,3 +1,4 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { prisma } from '@/lib/db'
 import type { TriageFailureReason } from '@/lib/audit/pipeline/triage-failure'
 
@@ -23,7 +24,7 @@ export async function scheduleAiOutageRecheck(auditId: string, reason: TriageFai
   if (previous?.failureCode && AI_OUTAGE_CODES.includes(previous.failureCode)) return false
   const retryAt = new Date(now.getTime() + AI_OUTAGE_RECHECK_MS)
   const moved = await prisma.project.updateMany({
-    where: { id: audit.projectId, deletedAt: null, watchPausedAt: null, watchInterval: { not: null }, watchNextRunAt: { gt: retryAt } },
+    where: { id: audit.projectId, user: monitoringAccountWhere(now), deletedAt: null, watchPausedAt: null, watchInterval: { not: null }, watchNextRunAt: { gt: retryAt } },
     data: { watchNextRunAt: retryAt },
   })
   return moved.count === 1

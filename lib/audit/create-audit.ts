@@ -406,6 +406,11 @@ export async function createAndEnqueueAudit(
       const cleanup = Boolean(options.operator && executionSpec.scope === 'ACCOUNT_CHECKS' && executionSpec.accountChecks?.mode === 'cleanup')
       const policy = await loadEffectiveEntitlements(userId,tx)
       if(!policy || !policy.available && !cleanup) throw new ParentAuditError('This account cannot start new work.',403)
+      if (!policy.watchIntervals.length && (isWatchReview || options.runRequestAdmission?.source === 'WATCH' ||
+          options.runRequestAdmission?.source === 'INTEGRATION' || options.runRequestAdmission?.source === 'DEPLOYMENT')) {
+        if (options.scheduledClaim) throw staleScheduledClaim()
+        throw new ParentAuditError('Automatic monitoring requires a paid plan.', 403)
+      }
       if (options.scheduledClaim && !options.runRequestAdmission) throw staleScheduledClaim()
       if (options.runRequestAdmission) {
         // An existing Site command retains its selected identity. Only new-URL

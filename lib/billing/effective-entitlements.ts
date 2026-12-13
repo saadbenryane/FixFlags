@@ -1,3 +1,4 @@
+import { monitoringAccess } from './monitoring-access'
 import { isAdminUser } from '@/lib/auth/permissions'
 import type { EntitlementGrant, Prisma, User } from '@prisma/client'
 import { prisma } from '@/lib/db'
@@ -71,9 +72,7 @@ export function resolveEffectiveEntitlements(
     admin || beta || user.deepReviewsLimit === -1
       ? null
       : Math.max(user.deepReviewsLimit, deepReviewLimitForPlan(plan))
-  const monitoringEntitled = admin || (paid && user.plan !== 'FREE') ||
-    active.some(grant => grant.plan && grant.plan !== 'FREE')
-  const allowed = new Set<string>(monitoringEntitled ? intervals : ['weekly'])
+  const allowed = monitoringAccess(user, active, now) ? [...intervals] : []
   for (const grant of active) {
     if (maxSites !== null && grant.siteAllowance !== null)
       maxSites = Math.max(maxSites, grant.siteAllowance)
@@ -81,8 +80,6 @@ export function resolveEffectiveEntitlements(
       scanLimit = Math.max(scanLimit, grant.scanAllowance)
     if (deepReviewLimit !== null && grant.deepReviewAllowance !== null)
       deepReviewLimit = Math.max(deepReviewLimit, grant.deepReviewAllowance)
-    for (const interval of grant.allowedWatchIntervals)
-      if (intervals.includes(interval as (typeof intervals)[number])) allowed.add(interval)
   }
   let overrideApplied = false
   if (maxSites !== null && maxSites < SITE_LIMIT_OVERRIDE_CAP &&
@@ -101,7 +98,7 @@ export function resolveEffectiveEntitlements(
     maxSites,
     scanLimit,
     deepReviewLimit,
-    watchIntervals: intervals.filter((interval) => allowed.has(interval)),
+    watchIntervals: allowed,
     sources: [
       ...(admin ? ['ADMIN'] : []),
       ...(beta ? ['OPEN_BETA'] : []),

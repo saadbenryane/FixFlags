@@ -25,14 +25,14 @@ describe('MarketingHeaderAuth', () => {
   it('shows Sign in and the persistent website-check action when logged out', () => {
     render(<MarketingHeaderAuth />)
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
-    expect(screen.getByRole('link', { name: 'Check for free' })).toHaveAttribute('href', '/new')
-    expect(screen.getByRole('link', { name: 'Check for free' })).toHaveClass('bg-brand-control', 'text-brand-foreground')
+    expect(screen.getByRole('link', { name: 'Check my website free' })).toHaveAttribute('href', '/new')
+    expect(screen.getByRole('link', { name: 'Check my website free' })).toHaveClass('bg-brand-control', 'text-brand-foreground')
   })
 
   it('keeps the mobile-sheet website-check action full width', () => {
     render(<MarketingHeaderAuth mode="mobileSheet" />)
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
-    expect(screen.getByRole('link', { name: 'Check for free' })).toHaveAttribute('href', '/new')
+    expect(screen.getByRole('link', { name: 'Check my website free' })).toHaveAttribute('href', '/new')
   })
 
   it('shows only the account menu in the desktop actions when signed in', async () => {
@@ -40,6 +40,6 @@ describe('MarketingHeaderAuth', () => {
     render(<MarketingHeaderAuth />)
     expect(await screen.findByRole('button', { name: 'Account menu' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Websites' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Check for free' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Check my website free' })).not.toBeInTheDocument()
   })
 })

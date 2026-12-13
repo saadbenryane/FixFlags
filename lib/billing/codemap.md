@@ -14,8 +14,8 @@ Subscription management, credit tracking, audit limits, Stripe integration, cost
 | `notify.ts` | Usage threshold notifications |
 
 ## Architecture
-- **Public packaging:** `PLANNED_PAID_PRICING` in `beta-policy.ts` is the one source. Paid plans are priced per account plus a monthly fee for each additional website: Pro $49 a month (1 website), Team $149 (5, internal plan TEAM, formerly Studio), Agency $399 (25, no internal plan yet). Paid plans are waitlist-only; open beta is free on one website. Internal 3/30/90 review pools remain enforcement details and are not customer packaging; legacy deep-review counters remain persistence-only.
-- **Capabilities:** Every plan has the same web product. Plans differ by monthly usage only.
+- **Public packaging** includes Free manual checks on one website and a monitoring waitlist. Keep earlier planned pricing distinct from the internal pilot model.
+- **Recurring access** uses `monitoring-access.ts` and equivalent predicates in `monitoring-query.ts`. Require paid-plan access and enabled monitoring for scheduled work, uptime and related notifications.
 - **Credits:** AI prescription gated by `includeAi` + available credits
 - **Stripe:** Hosted Checkout + Customer Portal + webhooks (`app/api/stripe/webhook/route.ts`)
 - **Cost tracking** preserves per-provider token and cache usage. Progressive task settlement records occupied browser capacity. The cost projection prices it with the configured rate when every collection attempt has a complete measurement.

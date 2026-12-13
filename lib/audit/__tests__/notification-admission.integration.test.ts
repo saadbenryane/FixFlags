@@ -36,7 +36,7 @@ run('Watch notification admission through the database ledger', () => {
     } finally { await prisma.$disconnect() }
   })
   async function fixture() {
-    const owner = await prisma.user.create({ data: { email: `${randomUUID()}@notification.test`, emailVerified: true, role: 'admin' } })
+    const owner = await prisma.user.create({ data: { email: `${randomUUID()}@notification.test`, emailVerified: true, role: 'admin', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     users.push(owner.id)
     const project = await prisma.project.create({ data: { userId: owner.id, name: 'Notification fixture',
       canonicalHost: 'example.com', url: 'https://example.com/', watchInterval: 'WEEKLY' } })
@@ -58,6 +58,14 @@ run('Watch notification admission through the database ledger', () => {
       ownerId: target.ownerId, targetType: 'AUDIT', expectedRevision: target.revision, idempotencyKey: randomUUID(), requestHash: 'fixture',
       intentExpiresAt: session.expiresAt, status, ...(status === 'RUNNING' ? { executionToken: randomUUID(), leaseUntil: session.expiresAt } : {}) } })
   }
+
+  it('blocks pending monitoring alerts after paid access ends', async () => {
+    const { owner, audit } = await fixture()
+    await prisma.user.update({ where: { id: owner.id }, data: { subscriptionStatus: 'CANCELED' } })
+    await notifyWatchRegression(audit.id)
+    await retryPendingWatchNotifications()
+    expect(provider.send).not.toHaveBeenCalled()
+  })
 
   it('uses the approved retry immediately with the original provider body after backoff was saved', async () => {
     const { owner, audit } = await fixture()

@@ -25,6 +25,18 @@ describe('owned Site monitoring activation API', () => {
     expect(r.status).toBe(200)
     expect(m.activate).toHaveBeenCalledWith({ siteId: 'owned-1', userId: 'owner', interval: 'weekly' })
   })
+  it('carries the displayed target through activation and propagates a stale schedule refusal', async () => {
+    const initialTarget = 'https://example.com/pricing'
+    m.activate.mockResolvedValueOnce({ ok: false, stage: 'schedule', message: 'Schedule changed.' })
+    const response = await POST(req({ interval: 'weekly', initialTarget }), context)
+    expect(m.activate).toHaveBeenCalledWith({ interval: 'weekly', initialTarget, siteId: 'owned-1', userId: 'owner' })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ ok: false, stage: 'schedule' })
+  })
+  it('rejects an invalid initial target without creating a schedule', async () => {
+    expect((await POST(req({ interval: 'weekly', initialTarget: 'not a URL' }), context)).status).toBe(400)
+    expect(m.activate).not.toHaveBeenCalled()
+  })
   it('passes a custom schedule through activation with the server owner', async () => {
     const r = await POST(req({ interval: 'custom', everyMinutes: 4320, userId: 'attacker' }), context)
     expect(r.status).toBe(200)

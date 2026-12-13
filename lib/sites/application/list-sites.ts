@@ -1,3 +1,4 @@
+import { monitoringAccess } from '@/lib/billing/monitoring-access'
 import { fromStoredWatchInterval } from '@/lib/audit/watch-interval'
 import { loadSiteSummaryReferences } from './summary-references'
 import { prisma } from '@/lib/db'
@@ -266,6 +267,7 @@ async function loadAccountSiteSummaryFacts(userId: string, now = new Date(), sit
       uptime: health.uptime,
     })
     const watchState = watchBoardState({
+      eligible: project.user?.lifecycleStatus === 'ACTIVE' && monitoringAccess(project.user, project.user.entitlementGrants, now),
       interval: watchInterval ?? null,
       nextRunAt: project.watchNextRunAt,
       pausedAt: project.watchPausedAt,

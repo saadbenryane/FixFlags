@@ -256,6 +256,7 @@ function boardView(overrides: Partial<SiteHomeView> = {}): SiteHomeView {
     outcomes: [],
     watch: {
       state: 'off',
+      eligible: true,
       interval: null,
       nextRunAt: null,
       lastRunAt: null,
@@ -453,6 +454,51 @@ describe('SiteBoard chrome', () => {
     expect(within(actions).queryByRole('button', { name: SITE_BOARD_COPY.checkAgain })).not.toBeInTheDocument()
   })
 
+  it('keeps manual checks available and offers paid monitoring separately to free owners', () => {
+    const view = boardView()
+    view.watch.eligible = false
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
+    expect(screen.queryByRole('button', { name: 'Turn on weekly monitoring' })).not.toBeInTheDocument()
+    const result = screen.getByRole('group', { name: 'Website status summary' })
+    const offer = screen.getByRole('link', { name: 'Join the monitoring waitlist' })
+    expect(result.compareDocumentPosition(offer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(screen.getByRole('link', { name: 'Join the monitoring waitlist' })).toHaveAttribute('href', '/waitlist/pro')
+    expect(screen.getByRole('button', { name: SITE_BOARD_COPY.checkAgain })).toBeEnabled()
+  })
+  it('takes the owner of a suspended schedule to the pause control instead of another waitlist', () => {
+    const view = boardView()
+    view.watch.eligible = false
+    view.site.watchInterval = 'weekly'
+    view.watch.interval = 'weekly'
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
+    expect(screen.getByRole('link', { name: 'Manage saved schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
+    expect(screen.queryByRole('link', { name: 'Join the monitoring waitlist' })).toBeNull()
+  })
+  it.each([
+    ['could_not_verify', 'Couldn’t verify'], ['stale', 'Out of date'], ['failed', 'Check incomplete'],
+  ] as const)('uses the actual result instead of a zero count for %s', (state, label) => {
+    const view = boardView()
+    view.presentation.result = { state, label }
+    render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
+    const result = screen.getByRole('group', { name: 'Website status summary' })
+    expect(result).toHaveTextContent(label)
+    expect(within(result).queryByText('0')).toBeNull()
+  })
+  it('starts weekly monitoring only by explicit owner action, with the displayed target', async () => {
+    const initial = boardView()
+    const fetch = vi.fn(async (_url: string, options?: RequestInit) => Response.json(options?.method === 'POST'
+      ? { ok: true, interval: 'weekly', nextRunAt: '2026-12-20T00:00:00Z', firstCheck: 'requested', reused: false, outcomeId: 'page' } : initial))
+    vi.stubGlobal('fetch', fetch)
+    const rendered = render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={initial} /></MeProvider>)
+    try {
+      expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+      expect(screen.getByRole('link', { name: 'Review email alerts' })).toHaveAttribute('href', '/sites/p_example/settings#notifications')
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on weekly monitoring' }))
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sites/p_example/watch/activate', expect.objectContaining({
+        method: 'POST', body: JSON.stringify({ interval: 'weekly', initialTarget: initial.site.url }),
+      })))
+    } finally { rendered.unmount(); vi.unstubAllGlobals() }
+  })
   it('keeps header monitoring collapsed and restores focus after Escape', () => {
     renderBoard(signedInUser)
     const monitoring = screen.getByRole('button', { name: 'Monitoring: Not monitored' })
@@ -711,10 +757,9 @@ describe('SiteBoard chrome', () => {
     expect(screen.queryByText('No completed verification yet')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Checking again…' })).not.toBeInTheDocument()
     expect(screen.queryByText('0 pages')).not.toBeInTheDocument()
-    expect(screen.queryByText('0 pages')).not.toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(screen.getByRole('button', { name: 'Open Pages' })).toHaveAccessibleDescription(/Checking pages/)
-    expect(within(screen.getByRole('group', { name: 'Website status summary' })).queryByText('Pages')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Website status summary' })).not.toBeInTheDocument()
   })
 
   it('identifies a retained result as previous evidence while its next verification runs', async () => {
@@ -1045,6 +1090,7 @@ describe('SiteBoard chrome', () => {
   it('keeps a zero-Flag summary static while recorded Pages stay actionable', () => {
     const initial = boardView({ cards: [card({ id: 'security', name: 'Security', state: 'healthy', openFlagCount: 0 })],
       checkedPages: [{ url: 'https://example.com/', title: 'Home', status: 'COMPLETED', checkedAt: '2026-10-12T12:00:00Z' }] })
+    initial.presentation.result = { state: 'clear', label: 'Clear' }
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={initial} /></MeProvider>)
     const summary = within(screen.getByRole('group', { name: 'Website status summary' }))
     expect(summary.getByText('0')).toBeVisible()

@@ -338,6 +338,7 @@ export async function executeSiteCommand(command: SiteCommand) {
         projectId: site.projectId,
         userId: command.userId,
         ...('action' in command ? { action: command.action } : { interval: command.interval,
+          ...(command.initialTarget !== undefined ? { initialTarget: command.initialTarget } : {}),
           ...(command.everyMinutes !== undefined ? { everyMinutes: command.everyMinutes } : {}) }),
       })
     }

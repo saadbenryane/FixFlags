@@ -1,28 +1,19 @@
 ---
 status: supporting
 authority: product
-reviewed_at: 2026-11-23
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # FixFlags business model
 
-The accepted direction is one Site product. [Business and plan strategy](../knowledge/strategy.md) owns the rationale, [the product masterplan](product-masterplan.md) owns the launch gate, and [beta policy](../lib/billing/beta-policy.ts) owns public waitlist pricing. [Plan code](../lib/billing/plans.ts) owns existing plan behavior. The [commercial validation plan](product/commercial-plan.md) proposes a separate pilot pricing hypothesis.
+The accepted direction is one Site product. [Business and plan strategy](../knowledge/strategy.md) owns the rationale, [the product masterplan](product-masterplan.md) owns the launch gate, and [monitoring access](../lib/billing/monitoring-access.ts) determines eligibility for recurring work. [Plan code](../lib/billing/plans.ts) owns existing plan behavior. The [commercial validation plan](product/commercial-plan.md) proposes a separate pilot pricing hypothesis.
 
 ## Public packaging
 
-Open beta currently includes all supported features, custom scheduling, and unrestricted commercial usage on one website. The paid offers below are planned and remain on the waitlist.
+Free beta includes one saved website, manual checks and verification. Paid monitoring adds scheduled checks, HTTP uptime and change emails. New enrollment is waitlist-only. Existing paid subscriptions, paid-plan trials and time-limited paid-plan grants require explicit monitoring opt-in. Count grants and trials separately from paying customers.
 
-| Plan | Price | Website relationship |
-| --- | --- | --- |
-| Free | $0 | Uptime monitoring and full supported access on one website during open beta |
-| Pro | Planned $49/month | One website |
-| Team | Planned $149/month | Five websites |
-| Agency | Planned $399/month | 25 websites |
-
-Public pricing lists planned add-ons of $19 per extra website per month and $29 per 1,000 checks. Paid cadence, quotas, add-on enforcement and deployment coverage require launch acceptance. A website check is a bounded run across its configured coverage. Uptime runs on a separate schedule.
-
-Paid checkout is closed. Pro, Team and Agency calls to action join the waitlist. Agency stores TEAM with its own source. Any paid Agency release needs dedicated entitlement and checkout identity. The per-Site cost baseline and complete test-mode checkout evidence are commercial gates.
+The proposed $19 one-site subscription is an internal experiment. Require a reconciled cost baseline and test-mode checkout and reversal evidence before selling. Earlier tier and add-on figures remain compatibility data. Preserve waitlist source and plan intent.
 
 Internal plan identifiers remain `FREE`, `BUILDER`, and `TEAM`. Internal 3/30/90 review pools and legacy deep-review fields are compatibility and enforcement details, not customer packaging. Existing subscribers and price-bound allowances must be migrated explicitly, never silently repriced or downgraded.
 

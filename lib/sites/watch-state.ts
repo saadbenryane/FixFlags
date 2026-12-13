@@ -24,6 +24,7 @@ export function watchErrorMessage(error: string | null): string | null {
 }
 
 export function watchBoardState(input: {
+  eligible?: boolean
   interval: WatchInterval | null
   nextRunAt: Date | string | null
   pausedAt: Date | string | null
@@ -34,6 +35,7 @@ export function watchBoardState(input: {
   const { interval, nextRunAt, pausedAt, consecutiveFailures, now } = input
   if (!interval) return 'off'
   if (pausedAt) return 'paused'
+  if (input.eligible === false) return 'off'
   const error = input.lastError ?? ''
   if (allowanceMessages.has(error)) return 'quota'
   if (!nextRunAt || consecutiveFailures > 0 || error) return 'delayed'

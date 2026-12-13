@@ -21,6 +21,18 @@ describe('monitoring activation', () => {
     expect(m.command).toHaveBeenCalledWith({ type: 'CONFIRM_PAGE_AVAILABILITY', siteId: 'site-1', userId: 'owner' })
     expect(m.run).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', userId: 'owner', outcomeId: 'page-1', idempotencyKey: 'monitoring-start:page-1' }))
   })
+  it('guards first activation at the schedule write and refuses a stale tab', async () => {
+    const initialTarget = 'https://example.com/'
+    m.load.mockReset().mockResolvedValueOnce({ ...off, url: initialTarget }).mockResolvedValue({ ...on, url: initialTarget })
+    expect(await activateSiteMonitoring({ ...input, initialTarget })).toMatchObject({ ok: true })
+    expect(m.command).toHaveBeenCalledWith(expect.objectContaining({ type: 'SET_WATCH', initialTarget }))
+    m.command.mockClear()
+    for (const state of [on, { ...off, watchPausedAt: new Date() }, { ...off, url: 'https://changed.example/' }]) {
+      m.load.mockResolvedValueOnce({ url: initialTarget, ...state })
+      expect(await activateSiteMonitoring({ ...input, initialTarget })).toMatchObject({ ok: false })
+    }
+    expect(m.command).not.toHaveBeenCalled()
+  })
   it('rejects another tenant before changing anything', async () => {
     m.load.mockReset().mockResolvedValue({ ...off, userId: 'someone-else' })
     expect(await activateSiteMonitoring(input)).toMatchObject({ ok: false })

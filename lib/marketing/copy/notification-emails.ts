@@ -2,6 +2,15 @@ import { BRAND } from './brand'
 import { AGENT_HANDOFF_COPY } from './agent-handoff'
 
 export const NOTIFICATION_EMAIL_COPY = {
+  regression: 'Problem returned or worsened',
+  activation: {
+    subject: (host: string) => `Monitoring started for ${host}`,
+    title: 'Weekly monitoring is on',
+    body: 'We’ll check whether this page responds every 10 minutes. We’ll also review your website once a week.',
+    scope: 'Opening the page does not confirm that a signup, payment or other action works.',
+    preferences: 'Choose which problems and recoveries to hear about, or pause both checks in Settings.',
+    action: 'Review monitoring settings',
+  },
   preferences: 'Manage email preferences',
   attention: 'Needs attention',
   recovery: 'What improved',

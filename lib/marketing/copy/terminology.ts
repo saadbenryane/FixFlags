@@ -19,7 +19,7 @@ export const REVIEW_ENTRY = {
   cta: ANALYZE_CTA,
   compactCta: ANALYZE_CTA,
   href: '/new',
-  description: 'Enter your website for a free check. Save it to get fix instructions you can copy and paste, plus scheduled checks.',
+  description: 'Enter your website for a free check. Save your results and verify fixes for free. Paid plans add scheduled checks.',
   urlPlaceholder: 'yourwebsite.com',
   trySampleCta: 'See how it works',
 } as const
@@ -295,7 +295,7 @@ export const WEBSITES_COPY = {
   firstSteps: [
     { title: 'Find problems', body: 'See what needs attention on your public pages.' },
     { title: 'Copy the fix instructions', body: 'Paste them where you built your website, or send them to someone who can help.' },
-    { title: 'Keep monitoring', body: 'Get scheduled checks and email alerts about new problems.' },
+    { title: 'Verify your fix', body: 'Publish the change, then recheck the problem to see if it’s fixed.' },
   ],
   emptyTitle: 'No websites yet',
   emptyBody: 'Start with your website URL.',
@@ -355,8 +355,6 @@ export const PRICING_COPY = {
   freeProductReviewsPerMonth: 3,
   proProductReviewsPerMonth: 30,
   studioProductReviewsPerMonth: 90,
-  freeFrequency: 'any supported schedule during open beta',
-  paidFrequency: 'every day',
 } as const
 
 /** Regex patterns that must not appear in customer-facing copy surfaces. */

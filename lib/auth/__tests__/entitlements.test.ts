@@ -183,26 +183,13 @@ describe('canScanRepositories', () => {
 })
 
 describe('canAccessProductWatch', () => {
-  it('returns true for BUILDER plan', () => {
-    expect(canAccessProductWatch(makeUser({ plan: 'BUILDER' }))).toBe(true)
-  })
-
-  it('returns true for TEAM plan', () => {
-    expect(canAccessProductWatch(makeUser({ plan: 'TEAM' }))).toBe(true)
-  })
-
-  it('returns true for FREE plan weekly care', () => {
-    expect(canAccessProductWatch(makeUser({ plan: 'FREE' }))).toBe(true)
-  })
-
-  it('returns true for admin', () => {
-    expect(canAccessProductWatch(makeUser({ role: 'admin', plan: 'FREE' }))).toBe(true)
-  })
-
-  it('falls back to Free weekly Watch after a paid plan is revoked', () => {
-    expect(
-      canAccessProductWatch(makeUser({ plan: 'TEAM', subscriptionStatus: 'UNPAID' }))
-    ).toBe(true)
+  it('requires an active or trialing paid account even during beta', () => {
+    expect(canAccessProductWatch(makeUser({ plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }))).toBe(true)
+    expect(canAccessProductWatch(makeUser({ plan: 'TEAM', subscriptionStatus: 'TRIALING' }))).toBe(true)
+    expect(canAccessProductWatch(makeUser({ plan: 'FREE' }))).toBe(false)
+    expect(canAccessProductWatch(makeUser({ role: 'admin', plan: 'FREE' }))).toBe(false)
+    expect(canAccessProductWatch(makeUser({ plan: 'TEAM', subscriptionStatus: 'UNPAID' }))).toBe(false)
+    expect(canAccessProductWatch(makeUser({ plan: 'TEAM', subscriptionStatus: 'NONE' }))).toBe(false)
   })
 })
 
@@ -233,7 +220,7 @@ describe('getEntitlements', () => {
       canExportSummary: true,
       canAccessPaidFeatures: false,
       canMonitor: true,
-      canWatchProduct: true,
+      canWatchProduct: false,
       canUseMcp: true,
       canAccessBasicMcp: true,
       canScanRepositories: false,
@@ -241,7 +228,7 @@ describe('getEntitlements', () => {
   })
 
   it('returns correct entitlements for BUILDER user', () => {
-    const entitlements = getEntitlements(makeUser({ plan: 'BUILDER' }))
+    const entitlements = getEntitlements(makeUser({ plan: 'BUILDER', subscriptionStatus: 'ACTIVE' }))
     expect(entitlements).toEqual({
       canExportSummary: true,
       canAccessPaidFeatures: true,
@@ -254,7 +241,7 @@ describe('getEntitlements', () => {
   })
 
   it('returns correct entitlements for TEAM user', () => {
-    const entitlements = getEntitlements(makeUser({ plan: 'TEAM' }))
+    const entitlements = getEntitlements(makeUser({ plan: 'TEAM', subscriptionStatus: 'ACTIVE' }))
     expect(entitlements).toEqual({
       canExportSummary: true,
       canAccessPaidFeatures: true,
@@ -272,7 +259,7 @@ describe('getEntitlements', () => {
       canExportSummary: true,
       canAccessPaidFeatures: true,
       canMonitor: true,
-      canWatchProduct: true,
+      canWatchProduct: false,
       canUseMcp: true,
       canAccessBasicMcp: true,
       canScanRepositories: true,
@@ -287,7 +274,7 @@ describe('getEntitlements', () => {
       canExportSummary: true,
       canAccessPaidFeatures: false,
       canMonitor: true,
-      canWatchProduct: true,
+      canWatchProduct: false,
       canUseMcp: true,
       canAccessBasicMcp: true,
       canScanRepositories: false,

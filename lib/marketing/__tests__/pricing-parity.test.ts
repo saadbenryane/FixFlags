@@ -46,7 +46,7 @@ function words(value: unknown): string {
 }
 
 describe('one pricing model across every surface', () => {
-  it('owns planned prices in beta-policy and renders them on /pricing', () => {
+  it('retains legacy planned prices separately from the public rollout', () => {
     expect(PLANNED_PAID_PRICING).toEqual({
       BUILDER: { price: '$49', period: '/month', websites: 1 },
       TEAM: { price: '$149', period: '/month', websites: 5 },
@@ -66,14 +66,11 @@ describe('one pricing model across every surface', () => {
     expect(websites.cells.map(cell => 'value' in cell ? cell.value : '')).toEqual(['1', '1', '5', '25'])
   })
 
-  it('states every tier, the extra-website fee and the check add-on on each pricing surface', () => {
+  it('withholds unvalidated amounts across public entry points', () => {
     for (const [name, text] of Object.entries(PRICING_SURFACES)) {
-      for (const tier of PAID_TIERS) {
-        expect(text, `${name} names ${tier.name}`).toContain(`${tier.name} ${tier.source.price} a month with ${tier.source.websites} website`)
-      }
-      expect(text, `${name} states extra websites`).toContain('Extra websites are $19 a month each')
-      expect(text, `${name} states extra checks`).toContain('Extra checks and rechecks are $29 per 1,000')
-      expect(text, `${name} drops the old model`).not.toMatch(OLD_MODEL)
+      expect(text, name).toContain(PUBLIC_OFFER.paid)
+      expect(text, name).not.toMatch(/\$[1-9]|extra checks and rechecks/i)
+      expect(text, name).not.toMatch(OLD_MODEL)
     }
   })
 
@@ -102,12 +99,12 @@ describe('one pricing model across every surface', () => {
 
   it('shows in-app plans and billing labels from the same tiers', () => {
     expect(PLANS.map(plan => plan.plan)).toEqual(['FREE', 'BUILDER', 'TEAM'])
-    expect(PLANS[1]).toMatchObject({ name: 'Pro', price: '$49', period: '/month', products: '1 website', href: '/waitlist/pro' })
-    expect(PLANS[2]).toMatchObject({ name: 'Team', price: '$149', period: '/month', products: '5 websites', href: '/waitlist/team' })
+    expect(PLANS[1]).toMatchObject({ name: 'Pro', price: 'Waitlist', period: '', products: '1 website', href: '/waitlist/pro' })
+    expect(PLANS[2]).toMatchObject({ name: 'Team', price: 'Waitlist', period: '', products: '5 websites', href: '/waitlist/team' })
     expect(PLAN_DEFINITIONS.BUILDER).toMatchObject({ label: 'Pro', price: '$49', period: '/month' })
     expect(PLAN_DEFINITIONS.TEAM).toMatchObject({ label: 'Team', price: '$149', period: '/month' })
     expect(planLabel('TEAM')).toBe('Team')
-    expect(WAITLIST_PAGE.plans.agency.detail).toContain('$399 a month with 25 websites included')
+    expect(WAITLIST_PAGE.plans.agency.detail).toBe(PRICING_TIERS[3].summary)
     expect(PRICING.pickerStudioCta).toBe('Join Team waitlist')
     expect(words({ PLANS, PRICING, WAITLIST_PAGE, BILLING_ACTION_COPY, AUTH, PRICING_TIERS, PRICING_PAGE_FAQ, PLAN_DEFINITIONS })).not.toMatch(OLD_MODEL)
   })
@@ -129,23 +126,24 @@ describe('one pricing model across every surface', () => {
 })
 
 describe('open beta on one website', () => {
-  it('makes temporary full access and one website consistent across entry surfaces', () => {
+  it('makes manual checks on one website consistent across entry surfaces', () => {
     for (const surface of [JSON.stringify(PLANS[0]), AUTH.signUp.subtitle, SEO.pricing.description, TERMS_SECTIONS.accountsAndBilling.body]) {
       expect(surface).toMatch(/beta/i)
       expect(surface).toMatch(/one website|1 website/i)
       expect(surface).toMatch(/no monthly check quota|without a monthly check quota/i)
     }
-    expect(PRICING.subhead).toMatch(/free check.+one website.+open beta/i)
-    expect(PRICING_PAGE_FAQ.find(faq => faq.question === 'What happens when beta ends?')?.answer).toMatch(/useful Free plan/)
+    expect(PRICING.subhead).toMatch(/one website.*free.*automatic checks/i)
+    expect(PRICING_PAGE_FAQ.find(faq => faq.question === 'What happens when beta ends?')?.answer).toMatch(/manual checks free/)
   })
 
-  it('matches the Free plan table to beta behavior: weekly opt-in and deploy checks', () => {
+  it('matches the Free plan table to beta behavior: manual checks only', () => {
     const free = PRICING_TIERS[0]
-    expect(free.features.map(feature => feature.label)).toEqual(expect.arrayContaining(['Optional weekly monitoring', 'A check after every deploy']))
+    expect(free.features.map(feature => feature.label)).toEqual(expect.arrayContaining(['Manual website checks', 'Fix instructions and rechecks']))
     const row = (feature: string) => PRICING_PLAN_TABLE.rows.find(entry => entry.feature === feature)!.cells[0]
-    expect(row('Scheduled checks')).toEqual({ kind: 'text', value: 'Weekly, opt-in' })
-    expect(row('Check after every deploy')).toEqual({ kind: 'yes' })
-    expect(PRICING_PAGE_FAQ.find(entry => entry.question.includes('every deploy'))!.answer).toMatch(/included on Free during open beta/)
+    expect(row('Scheduled checks')).toEqual({ kind: 'no' })
+    expect(row('Check after every deploy')).toEqual({ kind: 'no' })
+    expect(row('Uptime monitoring')).toEqual({ kind: 'no' })
+    expect(PRICING_PAGE_FAQ.find(entry => entry.question.includes('every deploy'))!.answer).toMatch(/require a paid plan/)
   })
 
   it('does not imply unlimited websites or immediate paid access', () => {

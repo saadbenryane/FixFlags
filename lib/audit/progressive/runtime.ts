@@ -1,3 +1,5 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
+import { markOutcomeRunsCouldNotVerify } from '@/lib/sites/application/run-reconciliation'
 import { prisma } from '@/lib/db'
 import { createOwnedWorker } from '@/lib/queue/bullmq-ownership'
 import { logger } from '@/lib/logger'
@@ -30,21 +32,37 @@ async function admitProgressiveGraph(auditId: string) {
   if (!spec || spec.engine !== 'progressive-v1' || ['COMPLETED', 'FAILED'].includes(audit.status)) return
   const owner = await claimExecution(auditId, { resume: true })
   if (!owner) return
-  await withExecutionOwnership(owner, async () => {
-    await executionTransaction(async tx => {
+  return withExecutionOwnership(owner, async () => {
+    const denied = await executionTransaction(async tx => {
+      // The queue can outlive a grant. Check only the original automatic request,
+      // never a manual check which a later scheduler tick happens to share.
+      const now = new Date()
+      const retired = await tx.audit.updateMany({
+        where: { id: auditId, startedAt: null, status: { notIn: ['COMPLETED', 'FAILED'] },
+          OR: [{ recheckTrigger: 'WATCH' }, { runRequests: { some: { source: { in: ['WATCH', 'INTEGRATION', 'DEPLOYMENT'] } } } }],
+          NOT: { user: monitoringAccountWhere(now) } },
+        data: { status: 'FAILED', failureCode: 'MONITORING_ACCESS_ENDED', failureStage: 'admission',
+          errorMsg: 'Monitoring access ended before this check started.', completedAt: now, dispatchState: 'FAILED', dispatchLeaseUntil: null },
+      })
+      if (retired.count) return true
       const started = await tx.audit.updateMany({ where: { id: auditId, startedAt: null, status: { notIn: ['COMPLETED', 'FAILED'] } },
         data: { startedAt: new Date(), status: 'CAPTURING', progress: 0 } })
       if (started.count) {
         await recordProgress(tx, auditId, { kind: 'analysis', state: 'started' })
       }
+      return false
     })
+    if (denied) {
+      await markOutcomeRunsCouldNotVerify(auditId, 'MONITORING_ACCESS_ENDED', 'Monitoring access ended before this check started.')
+      return false
+    }
     if (!await prisma.auditExecutionTask.findFirst({ where: { auditId }, select: { id: true } })) {
       const plans = initialTaskPlan(spec)
       for (const plan of plans) if (!handlers.has(plan.kind)) throw new Error('Missing task evaluator: ' + plan.kind)
       await persistTaskPlan(auditId, plans)
     }
+    return true
   })
-  return true
 }
 
 /** The Audit job admits a graph, then offers ready work to its resource queues. */

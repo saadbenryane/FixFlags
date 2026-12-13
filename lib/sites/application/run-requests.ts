@@ -1,3 +1,4 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { createAndEnqueueAudit,RunAdmissionReplay } from '@/lib/audit/create-audit'
 import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
@@ -67,6 +68,10 @@ export async function requestSiteRun(input: RunInput, options: { reuseOnly?: tru
 }> {
   if (!(input.operator && input.scope === 'ACCOUNT_CHECKS' && input.accountMode === 'cleanup')) await requireActiveAccount(input.userId)
   if (input.operator) await assertAdminDomainActor(input.operator, input.userId, input.projectId)
+  if ((input.source === 'DEPLOYMENT' || input.source === 'INTEGRATION') && !await prisma.project.findFirst({
+    where: { id: input.projectId, userId: input.userId, deletedAt: null, user: monitoringAccountWhere(new Date()) },
+    select: { id: true },
+  })) throw new SiteRunRefusal('Automatic monitoring requires a paid plan.', 403)
   const selection = validateRunSelection(input)
   const { scope, environment } = selection
   const requestedKey = input.idempotencyKey?.trim() || `${input.source.toLowerCase()}:${randomUUID()}`

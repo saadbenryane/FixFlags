@@ -1,3 +1,4 @@
+import { monitoredShopProject } from '@/lib/integrity/path-authority'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
       if (gid) {
         const debounceBefore = new Date(Date.now() - 15 * 60 * 1000)
         const paths = await prisma.revenuePath.findMany({
-          where: { productGid: gid, shop: { shopDomain: shop, uninstalledAt: null } },
+          where: { productGid: gid, shop: { shopDomain: shop, uninstalledAt: null, project: monitoredShopProject(new Date()) } },
           select: { id: true, lastVerifiedAt: true },
         })
         for (const path of paths) {

@@ -1,3 +1,5 @@
+import { monitoringAccessSummary } from '@/lib/analytics/monitoring-access'
+import { providerBudgetConfiguration } from '@/lib/billing/provider-budget'
 import { requireAdminPage } from '@/lib/auth/require-admin-page'
 import Link from 'next/link'
 import { prisma } from '@/lib/db'
@@ -16,6 +18,7 @@ import {
 } from '@/lib/analytics/improvement-value-metrics'
 import { SITE_LIFECYCLE_EVENTS } from '@/lib/analytics/site-events'
 import { loadSiteFirstValueFunnel } from '@/lib/analytics/site-first-value-funnel'
+import { projectedMonitoringCost } from '@/lib/analytics/monitoring-offer'
 import { loadWatchLaunchReadiness } from '@/lib/analytics/watch-launch-readiness'
 import { loadWeeklyScoreboard, type ScoreboardStage } from '@/lib/analytics/weekly-scoreboard'
 import { loadCheckCostSummary, type CheckCostGap, type CostDistribution } from '@/lib/analytics/check-cost'
@@ -138,7 +141,7 @@ export default async function AdminAnalyticsPage() {
     auditsMonth,
     anonUnlinkedLeads,
     improvementValueRows,
-    watchedProducts,
+    schedules,
     activeProductCount,
     watchLaunchReadiness,
   ] = await Promise.all([
@@ -147,9 +150,9 @@ export default async function AdminAnalyticsPage() {
     prisma.user.count({ where: { createdAt: { gte: monthAgo } } }),
     prisma.user.count({ where: { audits: { some: {} } } }),
     prisma.user.count({ where: { audits: { some: { status: 'COMPLETED' } } } }),
-    prisma.user.count({ where: { plan: { not: 'FREE' } } }),
-    prisma.user.count({ where: { plan: { not: 'FREE' }, createdAt: { gte: weekAgo } } }),
-    prisma.user.count({ where: { plan: { not: 'FREE' }, createdAt: { gte: monthAgo } } }),
+    prisma.user.count({ where: { lifecycleStatus: 'ACTIVE', subscriptionStatus: 'ACTIVE', plan: { not: 'FREE' } } }),
+    prisma.user.count({ where: { lifecycleStatus: 'ACTIVE', subscriptionStatus: 'ACTIVE', plan: { not: 'FREE' }, createdAt: { gte: weekAgo } } }),
+    prisma.user.count({ where: { lifecycleStatus: 'ACTIVE', subscriptionStatus: 'ACTIVE', plan: { not: 'FREE' }, createdAt: { gte: monthAgo } } }),
     prisma.audit.count({ where: { createdAt: { gte: todayStart } } }),
     prisma.audit.count({ where: { createdAt: { gte: weekAgo } } }),
     prisma.audit.count({ where: { createdAt: { gte: monthAgo } } }),
@@ -197,7 +200,7 @@ export default async function AdminAnalyticsPage() {
         },
       },
     }),
-    prisma.project.count({ where: { watchInterval: { not: null } } }),
+    monitoringAccessSummary(new Date()),
     prisma.project.count({
       where: {
         audits: { some: { status: 'COMPLETED', completedAt: { gte: monthAgo } } },
@@ -219,7 +222,7 @@ export default async function AdminAnalyticsPage() {
     pageWatchActivation,
   ] = await Promise.all([
     prisma.user.findMany({
-      where: { plan: { not: 'FREE' }, subscriptionStatus: { in: ['ACTIVE', 'TRIALING'] } },
+      where: { plan: { not: 'FREE' }, subscriptionStatus: 'ACTIVE', lifecycleStatus: 'ACTIVE' },
       select: { plan: true },
     }),
     prisma.subscriptionLifecycleEvent.findMany({
@@ -267,6 +270,8 @@ export default async function AdminAnalyticsPage() {
     0,
   )
   const paidUserCount = activePaidUsers.length
+  const budget = providerBudgetConfiguration()
+  const pilot = projectedMonitoringCost(watchLaunchReadiness.metrics)
   const preview = firstValueFunnel.publicPreview
   const hasCompleteLifecycleWindow =
     firstSubscriptionEvent !== null && firstSubscriptionEvent.occurredAt <= monthAgo
@@ -447,6 +452,26 @@ export default async function AdminAnalyticsPage() {
         </div>
         <Card>
           <CardHeader>
+            <CardTitle className="text-sm">{ADMIN_COPY.analytics.pilotCost.title}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>{ADMIN_COPY.analytics.pilotCost.access(schedules)}</p>
+            <p>{budget.configured && budget.mode === 'application' && 'runUsd' in budget
+              ? ADMIN_COPY.analytics.pilotCost.limits(usd(budget.runUsd ?? null), usd(budget.siteDailyUsd ?? null), usd(budget.dailyUsd ?? null))
+              : ADMIN_COPY.analytics.pilotCost.unconfirmed}</p>
+            <p>{ADMIN_COPY.analytics.pilotCost.projected(pilot.days, usd(pilot.ceiling), pilot.uptimeSlots)}</p>
+            {[pilot.weekly, pilot.daily].map(scenario => (
+              <p key={scenario.interval}>
+                {ADMIN_COPY.analytics.pilotCost[scenario.interval](scenario.slots, usd(scenario.cost))}{' '}
+                {scenario.status === 'over-budget' ? ADMIN_COPY.analytics.pilotCost['over-budget'] : null}
+              </p>
+            ))}
+            {pilot.weekly.status !== 'over-budget' ? <p>{ADMIN_COPY.analytics.pilotCost[pilot.weekly.status]}</p> : null}
+            <p className="text-muted-foreground">{ADMIN_COPY.analytics.pilotCost.coverage(pilot.runs, pilot.unknown, usd(pilot.p95))}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
             <CardTitle className="text-sm">{ADMIN_COPY.analytics.watchCoverageTitle}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -614,7 +639,7 @@ export default async function AdminAnalyticsPage() {
             label="Sites with a second cycle"
             value={improvementValue.productsWithSecondCycle.toLocaleString()}
             detail={
-              <span className="text-xs text-muted-foreground">{watchedProducts} under Watch</span>
+              <span className="text-xs text-muted-foreground">{schedules.eligible} eligible schedules</span>
             }
             variant="subtle"
           />
@@ -890,16 +915,16 @@ export default async function AdminAnalyticsPage() {
       </section>
 
       <section className="space-y-4">
-        <SectionTitle>Revenue (current)</SectionTitle>
+        <SectionTitle>Subscription estimates</SectionTitle>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <MetricCard label="MRR" value={`$${mrr.toLocaleString()}`} variant="subtle" />
+          <MetricCard label="Estimated MRR at list price" value={`$${mrr.toLocaleString()}`} variant="subtle" />
           <MetricCard
-            label="Active paying customers"
+            label="Active subscriptions"
             value={paidUserCount.toLocaleString()}
             variant="subtle"
           />
           <MetricCard
-            label="New + expansion MRR (30d)"
+            label="Estimated new + expansion MRR (30d)"
             value={`$${(newMrr + expansionMrr).toLocaleString()}`}
             detail={
               <span className="text-xs text-muted-foreground">

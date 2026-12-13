@@ -89,7 +89,7 @@ import type { BoardSummaryItem } from '@/lib/sites/board-types'
 export function BoardSummaryStrip({ items, label = 'Website status summary', onSelect }: { items: readonly BoardSummaryItem[]; label?: string; onSelect?: (item: BoardSummaryItem) => void }) {
   return <div role="group" aria-label={label} className={styles.summaryGroup}>
     <dl className={styles.summaryStrip}>
-      {items.map(item => <div key={item.id ?? item.label} className={`${styles.summaryItem} ${styles[`summary-${item.state}`]} ${item.id === 'monitoring' ? styles.summaryMonitoring : item.id === 'pages' ? styles.summaryPages : ''}`}>
+      {items.map(item => <div key={item.id ?? item.label} data-format={item.format} className={`${styles.summaryItem} ${styles[`summary-${item.state}`]} ${item.id === 'monitoring' ? styles.summaryMonitoring : item.id === 'pages' ? styles.summaryPages : ''}`}>
         <dt>{item.label}</dt>
         <dd>{item.value}{onSelect && item.interactive !== false && <InteractiveButton type="button" className={styles.summaryAction} aria-label={`${item.value} ${item.label}${item.detail ? `. ${item.accessibleDetail ?? item.detail}` : ''}`} onClick={() => onSelect(item)} />}</dd>
         {item.detail ? <dd className={styles.summaryDetail}>{item.detail}</dd> : null}

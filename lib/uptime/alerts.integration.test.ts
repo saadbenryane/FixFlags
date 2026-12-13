@@ -27,7 +27,7 @@ import { POST as receiveDelivery } from '@/app/api/webhooks/resend/delivery/rout
 const now = new Date('2026-10-12T12:00:00Z')
 const db = () => fixture.db!
 async function receiptFixture(kind = 'DOWN', label = 'alerts', targetUrl = 'https://example.com/') {
-  const user = await db().user.create({ data: { email: label + '@uptime-test.example', emailVerified: true, role: 'admin', preferredTools: [] } })
+  const user = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: label + '@uptime-test.example', emailVerified: true, role: 'admin', preferredTools: [] } })
   const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com', url: targetUrl, watchInterval: 'WEEKLY', watchNextRunAt: new Date(now.getTime() + 86400_000) } })
   const monitor = await db().uptimeMonitor.create({ data: { projectId: project.id, targetUrl: project.url, nextProbeAt: now } })
   const incident = await db().uptimeIncident.create({ data: { monitorId: monitor.id, version: 1, targetUrl: project.url, startedAt: now, confirmedAt: now,
@@ -102,7 +102,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
       if (moved) {
         await updateOwnedSiteIdentity({ projectId: project.id, userId: user.id }, { url: 'http://example.com:8080' })
         expect(await db().uptimeNotification.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'SKIPPED' })
-        const newOwner = await db().user.create({ data: { email: 'new-owner@uptime-test.example', emailVerified: true } })
+        const newOwner = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'new-owner@uptime-test.example', emailVerified: true } })
         await db().project.update({ where: { id: project.id }, data: { userId: newOwner.id } })
       }
       const occurredAt = new Date(now.getTime() + 1000)
@@ -194,7 +194,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
       if (scenario === 'revoked') await db().session.delete({ where: { id: session.id } })
       if (scenario === 'unverified') await db().user.update({ where: { id: user.id }, data: { emailVerified: false } })
       if (scenario === 'transferred') {
-        const next = await db().user.create({ data: { email: 'new-owner@uptime-test.example', emailVerified: true } })
+        const next = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'new-owner@uptime-test.example', emailVerified: true } })
         await db().project.update({ where: { id: monitor.projectId }, data: { userId: next.id } })
       }
       const before = await db().uptimeNotification.update({ where: { id: receipt.id }, data: {
@@ -657,7 +657,7 @@ describe.skipIf(!process.env.UPTIME_TEST_DATABASE_URL)('Uptime notification rece
         if (change === 'version') await db().uptimeMonitor.update({ where: { id: second.monitor.id }, data: { version: 2 } })
         if (change === 'ceiling') await db().uptimeNotification.update({ where: { id: second.receipt.id }, data: { maxAttempts: 0 } })
         if (change === 'owner') {
-          const owner = await db().user.create({ data: { email: 'new-owner@uptime-test.example', role: 'admin' } })
+          const owner = await db().user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'new-owner@uptime-test.example', role: 'admin' } })
           await db().project.update({ where: { id: second.project.id }, data: { userId: owner.id } })
         }
         if (change === 'recovery') await db().project.update({ where: { id: second.project.id }, data: { notifyOnRecovery: false } })

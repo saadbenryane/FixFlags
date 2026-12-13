@@ -34,7 +34,7 @@ run('summary delivery using real database claims', () => {
   async function fixture() {
     const now = new Date(), id = randomUUID()
     users.push(id)
-    await prisma.user.create({ data: { id, email: `${id}@notification.test`, emailVerified: true } })
+    await prisma.user.create({ data: { id, email: `${id}@notification.test`, emailVerified: true, plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const site = await prisma.project.create({ data: { userId: id, name: 'Example', url: 'https://example.com/',
       canonicalHost: 'example.com', watchInterval: 'DAILY' } })
     await prisma.notificationPreference.create({ data: { userId: id, cadence: 'DAILY', nextSendAt: new Date(now.getTime() - 60_000) } })

@@ -8,7 +8,7 @@ import { emailChangeBlock, emailNotificationHeading } from './notification-parts
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { MAX_NOTIFICATION_ATTACHMENTS, MAX_NOTIFICATION_ATTACHMENT_BYTES } from '@/lib/sites/repair-budgets'
 
-type Finding = { id?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
+type Finding = { id?: string; status?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
   pageUrl?: string | null; evidence?: string; whyItMatters?: string; fix?: string;
   verificationRule?: string | null; affectedPaths?: string[]; supportingObservations?: unknown;
   supportingEvidenceUnreadable?: boolean; repairPrompt?: string; repairPromptHash?: string }
@@ -99,7 +99,7 @@ export function siteNotificationEmail(input: NotificationInput) {
     // stays scannable while each prepared task remains complete in its file.
     const attached = Boolean(task && multipleUpdates) || Buffer.byteLength(escapeEmailHtml(prompt)) > 5000
     const filename = `fixflags-fix-${index + 1}.txt`
-    const finding = emailChangeBlock({ now: { text: customerFindingLabel({ ...flag, problem }), href: href(flag.id),
+    const finding = emailChangeBlock({ now: { label: flag.status === 'REGRESSED' ? C.regression : undefined, text: customerFindingLabel({ ...flag, problem }), href: href(flag.id),
       detail: attached && multipleUpdates ? C.repair.attachmentLabel(filename) : undefined } })
     if (attached) {
       attachments.push(textAttachment(filename, prompt))

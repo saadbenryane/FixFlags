@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MONITORING_SCHEDULE_UNAVAILABLE } from '@/lib/sites/application/default-monitoring'
 import { prisma } from '@/lib/db'
 import * as scheduledRuns from '@/lib/sites/application/scheduled-runs'
 import { calcWatchNextRun, toStoredWatchInterval } from '@/lib/audit/watch-interval'
@@ -18,7 +19,7 @@ run('bounded monitoring admission through the installed scheduler', () => {
     if (!['localhost', '127.0.0.1'].includes(target.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(target.pathname))
       throw new Error('Use the disposable execution verifier')
     userId = 'monitoring-batch-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', role: 'admin' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', role: 'admin', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
   })
   afterEach(async () => {
     vi.useRealTimers(); vi.restoreAllMocks()
@@ -33,9 +34,9 @@ run('bounded monitoring admission through the installed scheduler', () => {
       url: 'https://1.1.1.1/', canonicalHost: '1.1.1.1',
       watchInterval: 'WEEKLY', watchNextRunAt: now } })
     const initial = await prisma.project.create({ data: { userId, name: 'Initial Watch',
-      url: 'https://8.8.8.8/', canonicalHost: '8.8.8.8', createdAt: new Date(1) } })
+      url: 'https://8.8.8.8/', canonicalHost: '8.8.8.8', createdAt: new Date(1), watchInterval: 'WEEKLY', watchLastError: MONITORING_SCHEDULE_UNAVAILABLE } })
     const independent = await prisma.project.create({ data: { userId, name: 'Independent Watch',
-      url: 'https://9.9.9.9/', canonicalHost: '9.9.9.9', createdAt: new Date(2) } })
+      url: 'https://9.9.9.9/', canonicalHost: '9.9.9.9', createdAt: new Date(2), watchInterval: 'WEEKLY', watchLastError: MONITORING_SCHEDULE_UNAVAILABLE } })
     let release!: () => void, locked!: () => void
     const released = new Promise<void>(resolve => { release = resolve })
     const owner = new Promise<void>(resolve => { locked = resolve })
@@ -60,7 +61,7 @@ run('bounded monitoring admission through the installed scheduler', () => {
         expect(await requests()).toEqual([existing, independent].map(site => ({ projectId: site.id, auditId: expect.any(String), status: 'QUEUED' })))
         expect(await prisma.project.count({ where: { id: { in: [existing.id, independent.id] }, watchNextRunAt: { gt: new Date() }, watchLeaseUntil: null } })).toBe(2)
       })
-      expect(await prisma.project.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
+      expect(await prisma.project.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ watchInterval: 'WEEKLY', watchNextRunAt: null })
 
       release(); await held
       await vi.advanceTimersByTimeAsync(30_000)

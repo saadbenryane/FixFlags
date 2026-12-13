@@ -18,7 +18,7 @@ import { LazySiteChat } from './LazySiteChat'
 import { SiteMonitoringMenu } from './SiteMonitoringMenu'
 import { SiteResourceBoundary } from './SiteResourceBoundary'
 import { watchNextCheck } from '@/lib/sites/monitoring-schedule'
-import { MONITORING_SCHEDULE_COPY } from '@/lib/marketing/copy/monitoring'
+import { MONITORING_COPY, MONITORING_SCHEDULE_COPY } from '@/lib/marketing/copy/monitoring'
 import { watchFirstCheckPending } from '@/lib/sites/watch-state'
 import { siteContinuationHref, siteViewerManages, type SiteViewerActions } from '@/lib/sites/viewer-actions'
 import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
@@ -135,7 +135,7 @@ function SiteShellContent({
               ...check, href: siteDetailContextHref(`/sites/${encodeURIComponent(siteId)}/outcomes/${encodeURIComponent(check.id)}`,
                 { siteId, viewMode: activeRoute === 'settings' ? 'home' : activeRoute, selectedCard: null }) as Route,
             })) : undefined}
-            manageLabel={!ownsSite ? SITE_ACTION_COPY.access.monitoring : watch.interval ? undefined : SITE_BOARD_COPY.watchSetup}
+            manageLabel={!ownsSite ? SITE_ACTION_COPY.access.monitoring : watch.eligible === false ? MONITORING_COPY.paidMenu : watch.interval ? undefined : SITE_BOARD_COPY.watchSetup}
             manageHref={managesSite ? `/sites/${siteId}/settings#watch` as Route : ownsSite ? undefined : siteContinuationHref(actions.monitoring as 'sign_in' | 'claim', `/sites/${siteId}/settings#watch`) as Route} /> : null}{headerAction}
           </>} />
         {statusMessage ? <p role="status" className="text-sm">{statusMessage}</p> : null}

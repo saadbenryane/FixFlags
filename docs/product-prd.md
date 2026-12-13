@@ -1,11 +1,15 @@
 ---
 status: canonical
 authority: product
-reviewed_at: 2026-10-09
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # FixFlags independent-monitor requirements
+
+## December 13 launch requirements
+
+Prioritize one URL, one useful private result, explicit claim, paid-plan monitoring opt-in, confirmed incident email, owner-directed repair, comparable verification and repeat detection. Support incomplete observations and a healthy control throughout. Measure delivery cost including unsuccessful work. Keep privileged journeys separate from public link checks. Use the [relaunch acceptance cases](product/relaunch-review.md) alongside the evidence standards below.
 
 **Status: TARGET, accepted 2026-09-21.** Purpose: [vision](../knowledge/vision.md). Architecture: [product-architecture](product-architecture.md). Delivery: [masterplan](product-masterplan.md) and [roadmap](../ROADMAP.md). Current behavior: [PRODUCT.md](../PRODUCT.md).
 

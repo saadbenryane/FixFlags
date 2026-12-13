@@ -174,7 +174,7 @@ export function SiteNotificationSettingsPanel({ level, recovery, busy = false, o
       <div className={styles.field}><label htmlFor={id}>{S.emailMe}</label><InteractiveSelect id={id} value={level} disabled={busy} onChange={event => onChange(event.target.value as NotificationLevel, recovery)}>
         <option value="FLAGS">{S.levels.FLAGS}</option><option value="CRITICAL_ONLY">{S.levels.CRITICAL_ONLY}</option><option value="OFF">{S.levels.OFF}</option>
       </InteractiveSelect></div>
-      <label className={styles.toggle}><Checkbox checked={recovery} disabled={busy || level === 'OFF'} onCheckedChange={checked => onChange(level, checked === true)} /><span>{S.recovery}</span></label>
+      <label className={styles.toggle}><input type="checkbox" className="size-4 accent-primary" checked={recovery} disabled={busy || level === 'OFF'} onChange={event => onChange(level, event.currentTarget.checked)} /><span>{S.recovery}</span></label>
       <p className={styles.saveHint}>{level === 'OFF' ? S.recoveryDisabled : S.automaticSave}</p>
     </>}
     <details className={styles.details}><summary>{S.notificationDetails}<ChevronDown size={14} aria-hidden /></summary><p>{S.notificationPolicy}</p></details>

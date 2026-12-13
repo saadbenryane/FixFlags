@@ -1,3 +1,4 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import type { Prisma, RevenuePath, ShopifyShop } from '@prisma/client'
 import { prisma } from '@/lib/db'
 
@@ -32,5 +33,15 @@ export async function integrityPathWrite<T>(scope: IntegrityPathAuthority,
         AND "storefrontUrl" = ${scope.storefrontUrl} FOR UPDATE
     `
     return path ? write(tx, path, shop) : null
+  })
+}
+
+export function monitoredShopProject(now: Date) {
+  return { deletedAt: null, watchInterval: { not: null }, watchPausedAt: null, user: monitoringAccountWhere(now) } satisfies Prisma.ProjectWhereInput
+}
+
+export async function canMonitorShop(db: Prisma.TransactionClient, projectId: string | null) {
+  return !!projectId && !!await db.project.findFirst({
+    where: { id: projectId, ...monitoredShopProject(new Date()) }, select: { id: true },
   })
 }

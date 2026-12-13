@@ -1,8 +1,31 @@
+import { monitoringAccessSummary } from '../monitoring-access'
+import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { prisma } from '@/lib/db'
 import { loadWatchLaunchReadiness } from '../watch-launch-readiness'
 
 describe.skipIf(process.env.DEFAULT_MONITORING_DB_REQUIRED !== 'true')('Watch launch readiness database cohort', () => {
+  it('distinguishes subscription, trial, grant, unpaid and paused sites without counting a grant twice', async () => {
+    const database = new URL(process.env.DATABASE_URL!)
+    expect(['localhost', '127.0.0.1']).toContain(database.hostname)
+    expect(database.pathname).toMatch(/^\/fixflags_execution_test_[a-f0-9]+$/)
+    const now = new Date(), owners: string[] = []
+    const before = await monitoringAccessSummary(now)
+    try {
+      for (const phase of ['ACTIVE', 'TRIALING', 'NONE', 'PAST_DUE', 'CANCELED'] as const) {
+        const id = randomUUID()
+        owners.push(id)
+        await prisma.user.create({ data: { id, email: id + '@example.test', plan: phase === 'NONE' ? 'FREE' : 'BUILDER', subscriptionStatus: phase } })
+        await prisma.project.create({ data: { userId: id, url: 'https://example.com/', name: 'Fixture', canonicalHost: 'example.com',
+          watchInterval: 'WEEKLY', watchPausedAt: phase === 'CANCELED' ? now : null } })
+        if (phase === 'NONE' || phase === 'ACTIVE') await prisma.entitlementGrant.create({ data: { userId: id,
+          plan: 'BUILDER', operationId: randomUUID(), grantedBy: 'fixture', expiresAt: new Date(now.getTime() + 60_000) } })
+      }
+      expect(await monitoringAccessSummary(now)).toEqual({ eligible: before.eligible + 3, subscriptions: before.subscriptions + 1,
+        trials: before.trials + 1, grants: before.grants + 1, suspended: before.suspended + 1, paused: before.paused + 1 })
+    } finally { await prisma.user.deleteMany({ where: { id: { in: owners } } }) }
+  })
+
   it('uses production customer requests for both the observation window and linked assessments', async () => {
     const database = new URL(process.env.DATABASE_URL ?? '')
     expect(['localhost', '127.0.0.1']).toContain(database.hostname)

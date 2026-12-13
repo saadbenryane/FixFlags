@@ -20,8 +20,8 @@ import { prisma } from '@/lib/db'
 
 const context = { params: Promise.resolve({ siteId: 'site-1' }) }
 
-const DAILY_ON_FREE =
-  'Daily watching is available on Pro and Studio. Free Sites watch weekly.'
+const PAID_MONITORING_REQUIRED =
+  'Monitoring requires a paid plan. You can still check manually.'
 
 function request(interval: 'weekly' | 'daily' | null) {
   return new NextRequest('http://localhost/api/sites/site-1/watch', {
@@ -106,22 +106,22 @@ describe('POST /api/sites/[siteId]/watch', () => {
     expect(await response.json()).toEqual({ ok: true, interval: null })
   })
 
-  it('refuses an unavailable cadence without selecting another cadence for the owner', async () => {
+  it.each(['weekly', 'daily'] as const)('refuses %s without substituting a different schedule for a free owner', async interval => {
     mocks.executeSiteCommand.mockResolvedValueOnce({
       ok: false,
-      error: DAILY_ON_FREE,
+      error: PAID_MONITORING_REQUIRED,
       code: 'INTERVAL_NOT_ALLOWED',
     })
 
-    const response = await POST(request('daily'), context)
+    const response = await POST(request(interval), context)
 
     expect(response.status).toBe(403)
     expect(await response.json()).toMatchObject({
       code: 'INTERVAL_NOT_ALLOWED',
-      message: DAILY_ON_FREE,
+      message: PAID_MONITORING_REQUIRED,
     })
     const intervals = mocks.executeSiteCommand.mock.calls.map((call) => call[0].interval)
-    expect(intervals).toEqual(['daily'])
+    expect(intervals).toEqual([interval])
     expect(mocks.monitoringOptions).not.toHaveBeenCalled()
   })
 

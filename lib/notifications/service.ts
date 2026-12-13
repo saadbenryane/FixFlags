@@ -1,3 +1,4 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
@@ -65,7 +66,7 @@ export async function deliverWebsiteSummaries(now = new Date(), limit = 20) {
       }
       payload = prepareNotificationReplay(payload, currentTime(), receipt.createdAt)
       const permission = { user: { lifecycleStatus: 'ACTIVE' as const, emailVerified: true, email: payload.to,
-        AND: payload.sites.map(site => ({ projects: { some: { ...monitored, ...site } } })) },
+        AND: payload.sites.map(site => ({ projects: { some: { ...monitored, ...site, user: monitoringAccountWhere(currentTime()) } } })) },
       preference: { revision: receipt.revision, cadence: { not: 'OFF' as const } } }
       const leaseUntil = new Date(currentTime().getTime() + 60_000)
       const claimed = await prisma.notificationDigest.updateMany({ where: { ...available, ...permission,
@@ -78,7 +79,7 @@ export async function deliverWebsiteSummaries(now = new Date(), limit = 20) {
       try {
         // Authorization can change while the claim waits or its result returns.
         const recipientAllowed = await notificationRecipientAllowed(payload.to)
-        if (!recipientAllowed || !await prisma.notificationDigest.findFirst({ where: { ...owned, ...permission }, select: { id: true } })) {
+        if (!recipientAllowed || !await prisma.notificationDigest.findFirst({ where: { ...owned, ...permission, user: { ...permission.user, ...monitoringAccountWhere(currentTime()), AND: permission.user.AND } }, select: { id: true } })) {
           await prisma.notificationDigest.updateMany({ where: owned, data: {
             status: 'SKIPPED', attempts: { decrement: 1 }, leaseUntil: null,
             payload: (receipt.payload as Prisma.InputJsonValue | null) ?? Prisma.DbNull,

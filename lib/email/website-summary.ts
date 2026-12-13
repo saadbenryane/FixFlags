@@ -6,6 +6,7 @@ import { emailButtonStyle, emailLayout, escapeEmailHtml as escape, formatEmailDa
 
 export type SummarySite = {
   id: string; url: string; problems: number; checkedAt: Date | null;
+  nextRunAt?: Date | null;
   incomplete: boolean; failed: boolean; unchanged: boolean;
   availability: 'unavailable' | 'unresolved' | null;
   recoveries?: { count: number; since: Date };
@@ -40,6 +41,7 @@ export function websiteSummaryEmail(input: {
     site.failed ? C.summary.failed : null,
     site.stale ? C.summary.stale : null,
     site.checkedAt ? C.summary.checked(formatEmailDate(site.checkedAt, input.timeZone)) : null,
+    site.nextRunAt && site.nextRunAt > input.asOf ? C.summary.scheduled(formatEmailDate(site.nextRunAt, input.timeZone)) : null,
     site.unchanged && site.checkedAt ? C.summary.old : null,
     site.recoveries ? C.summary.recoveries(site.recoveries.count, formatEmailDate(site.recoveries.since, input.timeZone)) : null,
   ].filter(Boolean).join(' ')

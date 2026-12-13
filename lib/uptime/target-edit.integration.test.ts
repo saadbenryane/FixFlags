@@ -25,7 +25,7 @@ run('owner edits to an automatically monitored target', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
-    const user = await prisma.user.create({ data: { email: `target-edit-${randomUUID()}@example.test`, role: 'admin', auditsUsed: 2 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `target-edit-${randomUUID()}@example.test`, role: 'admin', auditsUsed: 2 } })
     session.mockResolvedValue({ user: { id: user.id } })
     const site = await prisma.project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com',
       url: 'https://example.com', watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() + 86400_000) } })

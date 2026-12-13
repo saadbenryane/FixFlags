@@ -1,7 +1,8 @@
+import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { prisma } from '@/lib/db'
 import type { NotificationPreference, Prisma } from '@prisma/client'
 import { nextSummaryAt, readNotificationPreferences, summaryCadence } from './preferences'
-import { monitored, dailyMonitoring } from './contracts'
+import { monitored as watchIntent, dailyMonitoring as dailyIntent } from './contracts'
 import { logger } from '@/lib/logger'
 
 // Operational writes already own updatedAt. Untouched due accounts precede
@@ -23,6 +24,9 @@ async function retainFailedSchedule(preference: Pick<NotificationPreference, 'us
 /** Existing and newly created accounts acquire the same default. No historical
  * backlog is mailed: the first summary waits for the next local delivery slot. */
 export async function scheduleSummaries(now: Date, limit: number) {
+  const user = monitoringAccountWhere(now)
+  const monitored = { ...watchIntent, user }
+  const dailyMonitoring = { ...dailyIntent, user }
   const unavailable = new Set<string>()
   const owners = await prisma.user.findMany({ where: { lifecycleStatus: 'ACTIVE', emailVerified: true,
     notificationPreference: null, projects: { some: monitored } }, select: { id: true }, orderBy: { id: 'asc' }, take: limit })

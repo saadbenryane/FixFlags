@@ -29,7 +29,7 @@ run('native public HTTP probe under execution contention', () => {
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
     const identity = randomUUID(), targetUrl = 'http://connection-dns.example.com/'
-    const user = await prisma.user.create({ data: { email: `connection-dns-${identity}@uptime-test.example` } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `connection-dns-${identity}@uptime-test.example` } })
     const connection = createQueueRedis(), queue = new Queue('uptime-probes', { connection })
     // Shorten only the response window. Resolution, sockets, failure
     // classification and the installed queue consumer remain real.
@@ -88,7 +88,7 @@ run('native public HTTP probe under execution contention', () => {
     const worker = startUptimeWorker(job => executeUptimeProbe(job))
     try {
       const identity = randomUUID()
-      const user = await prisma.user.create({ data: { email: `removed-${identity}@uptime-test.example` } })
+      const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `removed-${identity}@uptime-test.example` } })
       userId = user.id
       const project = await prisma.project.create({ data: { userId, name: 'Removed probe fixture', url: 'https://removed.example.com/',
         canonicalHost: 'removed.example.com', watchInterval: 'WEEKLY', watchNextRunAt: new Date() } })
@@ -114,7 +114,7 @@ run('native public HTTP probe under execution contention', () => {
       if (userId) await prisma.user.deleteMany({ where: { id: userId } })
     }
   })
-  it('keeps separately included uptime active when analysis grants expire, are revoked or leave a halted analysis schedule', async () => {
+  it('rechecks paid access before dispatch and publication while preserving historical uptime', async () => {
     const database = new URL(process.env.DATABASE_URL ?? '')
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_uptime_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable uptime execution verifier')
@@ -160,18 +160,20 @@ run('native public HTTP probe under execution contention', () => {
         }
         const before = requests
         await scheduleUptimeProbes(systemClock, 1, project.id)
-        await vi.waitFor(async () => {
+        const expected = phase === 'active' || phase === 'halted-analysis'
+        if (!previous) await vi.waitFor(async () => {
           expect(requests).toBe(before + 1)
           expect(await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: project.id } })).toMatchObject({ leaseToken: null })
         }, { timeout: 10_000, interval: 25 })
         const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: project.id } })
-        expect(await prisma.uptimeProbe.count({ where: { monitorId: monitor.id } })).toBe(previous ? 2 : 1)
+        expect(await prisma.uptimeProbe.count({ where: { monitorId: monitor.id } })).toBe(previous || expected ? 1 : 0)
         if (previous) {
+          expect(requests).toBe(before)
           expect(monitor.id).toBe(previous.monitorId)
           expect(await prisma.uptimeProbe.findUniqueOrThrow({ where: { id: previous.probeId } }))
             .toMatchObject({ result: 'ONLINE', statusCode: 200, monitorId: monitor.id })
         }
-        expect(await loadUptimeSummary(uptimeReadSite(project))).toMatchObject({ enabled: true, state: 'online' })
+        expect(await loadUptimeSummary(uptimeReadSite(project))).toMatchObject(expected ? { enabled: true, state: 'online' } : { enabled: false })
         expect(await prisma.uptimeIncident.count({ where: { monitorId: monitor.id } })).toBe(0)
         expect(await prisma.audit.count({ where: { userId: user.id } })).toBe(0)
         expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ plan: 'FREE', subscriptionStatus: 'NONE', auditsUsed: 3 })
@@ -204,7 +206,7 @@ run('native public HTTP probe under execution contention', () => {
     const releases: Array<() => void> = []
     try {
       const identity = randomUUID(), now = new Date()
-      const user = await prisma.user.create({ data: { email: `capacity-${identity}@uptime-test.example`, role: 'admin', auditsUsed: 3 } })
+      const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: `capacity-${identity}@uptime-test.example`, role: 'admin', auditsUsed: 3 } })
       userId = user.id
       const project = await prisma.project.create({ data: { userId: user.id, name: 'Capacity fixture', canonicalHost: 'capacity.example.com',
         url: 'https://capacity.example.com/', watchInterval: 'WEEKLY', watchNextRunAt: now } })

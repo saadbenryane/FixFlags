@@ -8,7 +8,7 @@ const FEATURE_FLAG_INFRA = /feature[- ]flags? infra|openfeature/i
 describe('pre-publish brand discovery copy', () => {
   it('keeps FixFlags first on the official homepage snippet', () => {
     assert.match(SEO.home.title, /^FixFlags/)
-    assert.match(SEO.home.title, /Get more out of your website\./)
+    assert.match(SEO.home.title, /Catch website issues before they cost you customers\./)
     assert.match(SEO.home.description, /Check your website for free/)
     assert.match(SEO.home.description, /scheduled checks/)
     assert.doesNotMatch(SEO.home.description, FEATURE_FLAG_INFRA)
@@ -27,11 +27,10 @@ describe('pre-publish brand discovery copy', () => {
     assert.match(SEO.pricing.description, /open beta/i)
     assert.match(SEO.pricing.description, /one website/i)
     assert.match(SEO.pricing.description, /no monthly check quota/i)
-    assert.match(SEO.waitlist.description, /\$49/)
-    assert.match(SEO.waitlist.description, /\$149/)
-    assert.match(SEO.waitlist.description, /\$399/)
+    assert.match(SEO.waitlist.description, /paid monitoring/i)
+    assert.doesNotMatch(SEO.waitlist.description, /\$[1-9]/)
     assert.doesNotMatch(SEO.waitlist.description, /\$99|Studio|per website/)
-    assert.match(SEO.pricing.description, /turn on weekly monitoring/i)
+    assert.match(SEO.pricing.description, /uptime monitoring.*require a paid plan/i)
     assert.doesNotMatch(SEO.pricing.title, /^Pricing$/)
     assert.doesNotMatch(SEO.pricing.description, /24\/7/i)
     assert.doesNotMatch(SEO.pricing.description, /free on shopify/i)

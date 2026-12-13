@@ -1,60 +1,56 @@
 import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
-import { PRICING_ADD_ONS, PRICING_TIERS, websitesLabel } from './pricing-page'
+import { PRICING_TIERS, websitesLabel } from './pricing-page'
 import { PUBLIC_OFFER } from './public-offer'
 
 const tier = (id: (typeof PRICING_TIERS)[number]['id']) => PRICING_TIERS.find(entry => entry.id === id)!
-const extraWebsites = PRICING_ADD_ONS.items[0]
-const extraWebsitesLine = `${extraWebsites.name} ${extraWebsites.price} ${extraWebsites.unit}`
-
-/** In-app plan cards (Billing, plan picker). Paid prices and websites come from PRICING_TIERS. */
 function paidPlan(id: 'pro' | 'team', plan: 'BUILDER' | 'TEAM', persona: string) {
   const source = tier(id)
   return {
-    name: source.name, plan, price: source.price, period: source.period, persona,
+    name: source.name, plan, price: 'Waitlist', period: '', persona,
     audits: `${websitesLabel(source.websites)} included`, products: websitesLabel(source.websites),
-    features: [...source.features.slice(0, 3).map(feature => feature.label), extraWebsitesLine],
-    cta: source.cta.label, href: source.cta.href, highlight: false, priceLabel: source.priceLabel,
+    features: source.features.slice(0, 3).map(feature => feature.label),
+    cta: source.cta.label, href: source.cta.href, highlight: false, priceLabel: 'Paid monitoring',
   }
 }
 
 export const PLANS = [
   {
     name: 'Free', plan: 'FREE' as const, price: '$0', period: '',
-    persona: 'Explore the full product on one website',
+    persona: 'Check one website on demand',
     audits: 'No monthly check quota during beta', products: '1 website',
-    features: ['1 website', 'All supported features', 'Optional weekly monitoring', 'No monthly check quota during beta'],
+    features: ['1 website', 'Manual website checks', 'Fix instructions and rechecks', 'No monthly check quota during beta'],
     cta: 'Start free', href: '/sign-up', highlight: true, priceLabel: 'During open beta',
   },
-  paidPlan('pro', 'BUILDER', 'One website, checked daily'),
+  paidPlan('pro', 'BUILDER', 'Automatic checks for one website'),
   // Internal plan TEAM (formerly Studio) displays as Team.
   paidPlan('team', 'TEAM', 'A few websites that change often'),
 ] as const
 
 export const PRICING = {
   // The homepage owns the promise; pricing leads with the offer.
-  plansTitle: 'Plans', label: 'Open beta', headline: 'Free during open beta.',
+  plansTitle: 'Plans', label: 'Open beta', headline: 'Free checks. Paid monitoring.',
   paidOptionsTitle: 'Planned options for ongoing care',
   plannedPricingTitle: 'Compare all planned options and add-ons',
   plannedPricingBody: 'Join the waitlist for one important website or for the client sites you manage. Paid access opens separately.',
-  headlineLead: 'Free during', headlineAccent: 'open beta.',
-  subhead: 'Start with a free check. Save one website during open beta to take care of it over time.',
+  headlineLead: 'Free checks.', headlineAccent: 'Paid monitoring.',
+  subhead: 'Check one website and verify fixes for free. Join the waitlist for automatic checks and downtime alerts.',
   signupNote: 'No credit card. No automatic charge.',
-  trustBadge: 'Full access on one website',
+  trustBadge: 'Manual checks on one website',
   assurances: ['No credit card.', 'No automatic charge.', 'We’ll tell you before the beta offer changes.'] as const,
   sharedTitle: 'Included in every check',
   sharedFeatures: ['Website checks', 'Problems explained clearly', 'Copy-and-paste fix instructions', 'Checks to confirm fixes', 'Your check history'] as const,
   sharedNote: 'See what needs attention, how to fix it, and whether the fix worked.',
   compareTitle: 'Compare plans', compareLabel: 'Available now and coming soon',
-  compareBody: 'Start free on one website. Paid plans for more websites are coming soon.',
-  compareNote: 'During open beta, check one website with no monthly check quota and turn on weekly monitoring when you need it. Pro, Team and Agency show planned pricing.',
+  compareBody: 'Start free on one website. Paid monitoring is coming soon.',
+  compareNote: 'Check one website manually for free. Monitoring and uptime alerts require a paid plan.',
   coverageLink: 'See what gets checked', connectionsLink: 'See optional connections', faqTitle: 'Pricing questions', faqLines: ['Pricing questions.', 'Straight answers.'] as const,
   upgradeSteps: 'Join the waitlist. No subscription or charge.', upgradeStepsLoggedIn: 'Join the waitlist. No subscription or charge.', checkoutRedirecting: 'Opening waitlist…',
-  allPlansInclude: 'All supported features are included during open beta.',
+  allPlansInclude: 'Free includes manual checks and fixes.',
   pickerEyebrow: 'Open beta', pickerTitle: 'Start free on one website',
-  pickerSubtitle: 'Explore all supported features without a monthly check quota during beta. Paid plans are coming soon.',
-  pickerBody: 'Start free. Join the waitlist if you need another website.',
+  pickerSubtitle: 'Check your website manually for free. Join the waitlist for paid monitoring.',
+  pickerBody: 'Start free. Join the waitlist for monitoring or more websites.',
   pickerBodyWithReport: 'Create a free account and your first check starts right away.',
-  pickerCreditNote: 'One website. All features. No monthly check quota during open beta.',
+  pickerCreditNote: 'One website. Manual checks and fixes. No monthly check quota during open beta.',
   pickerReportNote: 'Choosing Free returns you to your Site.', pickerFootnote: 'Need more detail?', pickerCompareLink: 'See pricing.',
   // Keys named Studio follow internal plan TEAM, which displays as Team.
   pickerCurrentPlan: 'Current plan', pickerFreeCta: 'Start free', pickerProCta: 'Join Pro waitlist', pickerStudioCta: 'Join Team waitlist', pickerRecommended: 'Available now', pickerBusy: 'Working…',
@@ -64,7 +60,7 @@ function waitlistPlan(id: 'pro' | 'team' | 'agency') {
   const source = tier(id)
   return {
     label: source.name,
-    detail: `Planned: ${source.price} a month with ${websitesLabel(source.websites)} included. ${extraWebsitesLine}.`,
+    detail: source.summary,
     submit: source.cta.label,
   }
 }
@@ -72,7 +68,7 @@ function waitlistPlan(id: 'pro' | 'team' | 'agency') {
 export const WAITLIST_PAGE = {
   eyebrow: 'Paid plan waitlist',
   headline: 'Get an update when paid plans open.',
-  subhead: 'Choose a planned option and leave your email. Joining the waitlist is free. Paid access requires a separate purchase.',
+  subhead: 'We’ll send pricing and coverage details before you subscribe. Joining is free and leaves monitoring off.',
   /** One entry per waitlist address: /waitlist/pro, /waitlist/team, /waitlist/agency. */
   plans: {
     pro: waitlistPlan('pro'),
@@ -101,10 +97,10 @@ export const BILLING_ACTION_COPY = {
     failed: 'Could not open the waitlist. Try again.',
     success: 'You’re on the list. We’ll email you when paid access is available.',
     description:
-      'Open beta includes all supported features on one website. Paid plans are coming soon.',
+      'Manual checks and fixes are free on one website. Monitoring requires a paid plan.',
     gatedProCta: 'Join waitlist',
     gatedStudioCta: 'Join waitlist',
-    gatedHint: 'Join the waitlist if you need another website. Joining does not add a website or charge you.',
+    gatedHint: 'Join the waitlist for monitoring or more websites. Joining does not add a website or charge you.',
   },
   waitlist: {
     submitPro: tier('pro').cta.label,
@@ -126,14 +122,14 @@ export const BILLING_ACTION_COPY = {
 export const BILLING_PAGE_COPY = {
   title: 'Billing',
   description: 'Manage your plan and subscription',
-  betaOffer: 'Full access during open beta. No monthly check quota on one website.',
-  betaCadence: 'Any supported schedule during beta',
+  betaOffer: 'Manual checks and fixes during open beta. No monthly check quota on one website.',
+  betaCadence: 'Paid plan required',
   cadenceLabel: 'Monitoring',
 websitesLabel: 'Websites',
 statusLabel: 'Billing status',
   pastDueTitle: OPEN_BETA_ACCESS ? 'Payment past due' : 'Payment past due: features paused',
   pastDueBody:
-    OPEN_BETA_ACCESS ? 'Your subscription payment is past due. You can update your card in the billing portal. Open beta access remains available.' : "Update your card to restore paid monitoring. We'll retry automatically. Monitoring resumes when payment succeeds.",
+    OPEN_BETA_ACCESS ? 'Your subscription payment is past due. You can update your card in the billing portal. Monitoring stops without paid access. You can still check your website manually.' : "Update your card to restore paid monitoring. We'll retry automatically. Monitoring resumes when payment succeeds.",
   planName: (name: string) => `${name} plan`,
   pastDuePlanName: (name: string) => `${name} (${OPEN_BETA_ACCESS ? 'payment past due' : 'payment past due: features paused'})`,
   paidFeaturesPaused: OPEN_BETA_ACCESS ? ' (open beta access available)' : ' (paid features paused)',
@@ -143,10 +139,10 @@ statusLabel: 'Billing status',
   activatingHint: 'This usually takes a few seconds after checkout.',
   periodEnds: (date: string) => `Current period ends ${date}`,
   paymentIssueTitle: 'Payment issue',
-  canceledBody: OPEN_BETA_ACCESS ? 'Your subscription has been canceled. Open beta access remains available.' : 'Your subscription has been canceled. Features may be downgraded.',
+  canceledBody: OPEN_BETA_ACCESS ? 'Your subscription has been canceled. Monitoring stops without paid access. You can still check your website manually.' : 'Your subscription has been canceled. Features may be downgraded.',
   unpaidBody: 'Your subscription is unpaid. Check your payment method.',
   plansTitle: 'Plans',
-  plansDescription: 'Explore all supported features on one website during open beta. Join the waitlist if you need another website.',
+  plansDescription: 'Check one website manually during open beta. Join the waitlist for monitoring or more websites.',
   currentPlanBadge: 'Current',
   historyTitle: 'Billing history',
   historyDescription: 'Subscription invoices and receipts for this account.',

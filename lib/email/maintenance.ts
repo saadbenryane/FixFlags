@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { deferEmailAcceptanceProjection, EMAIL_DELIVERY_RETENTION_MS, projectEmailAcceptance, reconcileEmailEvents } from './delivery-events'
-import { sendNurtureEmail } from './send'
+import { WEEKLY_RECEIPT } from './weekly-receipt'
+import { deliverWeeklyReceipt, sendNurtureEmail } from './send'
 import { NURTURE_EMAILS, type NurtureEmailType } from './templates'
 import { logger } from '@/lib/logger'
 import { readUnprojectedEmailAcceptances } from './acceptance-sources'
@@ -77,13 +78,15 @@ export async function retryPendingNurtureEmails(now = new Date(), limit = 20) {
     user: { lifecycleStatus: 'ACTIVE', emailVerified: true },
     AND: [{ OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
       { OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
-      { OR: [{ emailType: 'welcome' }, { user: { notificationPreference: { productTips: true } } }] }],
+      { OR: [{ emailType: 'welcome' }, { emailType: { startsWith: WEEKLY_RECEIPT } }, { user: { notificationPreference: { productTips: true } } }] }],
   }, orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }], take: limit })
   for (const log of logs) {
-    if (!Object.hasOwn(NURTURE_EMAILS, log.emailType)) continue
+    const weekly = log.emailType.startsWith(WEEKLY_RECEIPT)
+    if (!weekly && !Object.hasOwn(NURTURE_EMAILS, log.emailType)) continue
     try {
-      const result = await sendNurtureEmail(log.userId, log.emailType as NurtureEmailType)
-      if (['recipient_suppressed', 'reserved_recipient_domain', 'recipient_changed'].includes(result.reason ?? ''))
+      const result = weekly ? await deliverWeeklyReceipt(log) : await sendNurtureEmail(log.userId, log.emailType as NurtureEmailType)
+      if ((weekly && (result.reason === 'delivery_changed' || result.reason === 'receipt_expired')) ||
+        ['recipient_suppressed', 'reserved_recipient_domain', 'recipient_changed'].includes(result.reason ?? ''))
         await prisma.emailLog.updateMany({ where: { id: log.id, attempts: log.attempts, status: log.status },
           data: { status: 'FAILED', attempts: 5, errorMsg: result.reason, leaseUntil: null } })
     } catch { logger.error('Getting-started email retry deferred', { sourceId: log.id }) }

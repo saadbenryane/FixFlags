@@ -57,7 +57,7 @@ run('scheduled completion after cadence advancement', () => {
       throw new Error('Use the disposable execution verifier')
     otherOwners = []
     userId = 'scheduled-completion-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', emailVerified: true } })
+    await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: userId, email: userId + '@example.test', emailVerified: true } })
     const site = await prisma.project.create({ data: { userId, name: 'Scheduled completion', url: 'https://example.com/',
       canonicalHost: 'example.com', watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() - 60_000),
       accountChecksEnabled: false, notificationLevel: 'OFF' } })
@@ -415,7 +415,7 @@ run('scheduled completion after cadence advancement', () => {
     const sites = [projectId]
     for (const host of ['second', 'following']) {
       const owner = 'fair-completion-' + randomUUID(); otherOwners.push(owner)
-      await prisma.user.create({ data: { id: owner, email: owner + '@example.test', emailVerified: true } })
+      await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test', emailVerified: true } })
       sites.push((await prisma.project.create({ data: { userId: owner, name: host, canonicalHost: 'example.com',
         url: 'https://example.com/', watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() - 60_000),
         accountChecksEnabled: false, notificationLevel: 'OFF' } })).id)
@@ -666,7 +666,7 @@ run('scheduled completion after cadence advancement', () => {
     if (change === 'owner transfer') {
       owner = 'completion-replacement-' + randomUUID()
       otherOwners.push(owner)
-      await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+      await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test' } })
       const select = watchStorage.selectScheduledCompletionCandidates
       vi.spyOn(watchStorage, 'selectScheduledCompletionCandidates').mockImplementationOnce(async (...args) => {
         await prisma.$transaction([
@@ -705,7 +705,7 @@ run('scheduled completion after cadence advancement', () => {
     async function createDueSite(name: string) {
       const owner = 'completion-lock-' + randomUUID()
       otherOwners.push(owner)
-      await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+      await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test' } })
       return prisma.project.create({ data: { userId: owner, name, url: 'https://example.com/', canonicalHost: 'example.com',
         watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() - 60_000), notificationLevel: 'OFF' } })
     }
@@ -762,7 +762,7 @@ run('scheduled completion after cadence advancement', () => {
     await prisma.runRequest.update({ where: { id: request.id }, data: { status: 'FAILED', completedAt, leaseUntil: null } })
     const owner = 'independent-watch-' + randomUUID()
     otherOwners.push(owner)
-    await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+    await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test' } })
     const independent = await prisma.project.create({ data: { userId: owner, name: 'Independent due Site',
       url: 'https://example.com/', canonicalHost: 'example.com', watchInterval: 'WEEKLY',
       watchNextRunAt: new Date(completedAt.getTime() - 60_000), notificationLevel: 'OFF' } })
@@ -820,7 +820,7 @@ run('scheduled completion after cadence advancement', () => {
       async function addDueSite(name: string) {
         const owner = 'predecessor-' + randomUUID()
         otherOwners.push(owner)
-        await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+        await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test' } })
         return prisma.project.create({ data: { userId: owner, name, url: 'https://example.com/', canonicalHost: 'example.com',
           watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() - 60_000), notificationLevel: 'OFF' } })
       }

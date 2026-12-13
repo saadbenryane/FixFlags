@@ -1,11 +1,15 @@
 ---
 status: supporting
 authority: product
-reviewed_at: 2026-10-31
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # FixFlags roadmap
+
+## December relaunch
+
+Use the [completion plan](docs/product/completion-plan.md), [relaunch sequence](docs/product/relaunch-review.md) and [live work ledger](docs/product/relaunch-progress.md). Keep paid entry closed until applicable commercial gates and delivery evidence pass. Treat the older delivery notes below as background for the shared capabilities.
 
 ## Current delivery: website public validation
 

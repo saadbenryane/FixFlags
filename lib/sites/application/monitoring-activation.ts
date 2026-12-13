@@ -12,10 +12,14 @@ export async function monitoringOptions(userId: string) {
 }
 
 /** Coordinate existing commands. A saved schedule is never a verification result. */
-export async function activateSiteMonitoring(input: { siteId: string; userId: string; interval: WatchInterval; everyMinutes?: number }) {
+export async function activateSiteMonitoring(input: { siteId: string; userId: string; interval: WatchInterval; everyMinutes?: number; initialTarget?: string }) {
   if (!watchScheduleSchema.safeParse({ interval: input.interval, everyMinutes: input.everyMinutes }).success) return { ok: false as const, stage: 'schedule' as const, message: C.cadenceUnavailable }
   const site = await loadSiteRecord(input.siteId)
   if (!site?.projectId || site.userId !== input.userId) return { ok: false as const, stage: 'coverage' as const, message: C.coverageFailed }
+  if (input.initialTarget !== undefined && (input.interval !== 'weekly' || input.initialTarget !== site.url ||
+    site.watchInterval !== null || site.watchPausedAt != null)) {
+    return { ok: false as const, stage: 'schedule' as const, message: C.quickStartChanged }
+  }
   const allowed = await monitoringOptions(input.userId)
   if (!allowed.includes(input.interval)) return { ok: false as const, stage: 'schedule' as const, message: C.cadenceUnavailable }
   // Keep existing confirmation, name and bindings intact on repeat activation.
@@ -31,11 +35,12 @@ export async function activateSiteMonitoring(input: { siteId: string; userId: st
   }
   // Repeated activation must not move the next check or clear a live worker lease.
   if (site.watchInterval !== input.interval || (input.interval === 'custom' && site.watchEveryMinutes !== input.everyMinutes) || !site.watchNextRunAt) {
-    const scheduled = await executeSiteCommand({ type: 'SET_WATCH', siteId: site.siteId, userId: input.userId, interval: input.interval, ...(input.everyMinutes !== undefined ? { everyMinutes: input.everyMinutes } : {}) })
+    const scheduled = await executeSiteCommand({ type: 'SET_WATCH', siteId: site.siteId, userId: input.userId, interval: input.interval, ...(input.initialTarget !== undefined ? { initialTarget: input.initialTarget } : {}), ...(input.everyMinutes !== undefined ? { everyMinutes: input.everyMinutes } : {}) })
     if (!scheduled.ok) return { ok: false as const, stage: 'schedule' as const, message: 'code' in scheduled && scheduled.code === 'WATCH_UNAVAILABLE' ? C.serviceUnavailable : C.scheduleFailed }
   }
   const persisted = await loadSiteRecord(site.siteId)
   if (persisted?.projectId !== site.projectId || persisted.userId !== input.userId ||
+    (input.initialTarget !== undefined && (persisted.url !== input.initialTarget || persisted.watchInterval !== input.interval)) ||
     !persisted.watchInterval || !persisted.watchNextRunAt || persisted.watchPausedAt)
     return { ok: false as const, stage: 'schedule' as const, message: C.scheduleFailed }
   const schedule = { interval: persisted.watchInterval, ...(persisted.watchInterval === 'custom' ? { everyMinutes: persisted.watchEveryMinutes } : {}), nextRunAt: persisted.watchNextRunAt.toISOString(), outcomeId: outcome.id }

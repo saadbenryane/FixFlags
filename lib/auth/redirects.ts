@@ -34,5 +34,5 @@ export function buildPostLoginQuery(next: string | null, plan: string | null, fr
 }
 
 export function postAuthDestination(next: string | null): Route {
-  return sanitizeNextPath(next) ?? '/dashboard'
+  return sanitizeNextPath(next) ?? '/dashboard?entry=login'
 }

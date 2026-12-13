@@ -1,3 +1,6 @@
+import { monitoringAccountSelect } from '@/lib/billing/monitoring-query'
+import { monitoringAccess } from '@/lib/billing/monitoring-access'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 import { prisma } from '@/lib/db'
 import { fromStoredWatchInterval } from '@/lib/audit/watch-interval'
@@ -26,6 +29,7 @@ export async function loadProductWatch(
     where: { id: projectId, userId },
     select: {
       id: true,
+      user: { select: monitoringAccountSelect },
       url: true,
       watchInterval: true,
       watchEveryMinutes: true,
@@ -37,17 +41,18 @@ export async function loadProductWatch(
     },
   })
   if (!project) return null
+  const eligible = project.user?.lifecycleStatus === 'ACTIVE' && monitoringAccess(project.user, project.user.entitlementGrants, new Date())
 
   return {
     projectId: project.id,
     url: project.url,
     watchInterval: fromStoredWatchInterval(project.watchInterval),
     watchEveryMinutes: project.watchEveryMinutes,
-    watchNextRunAt: project.watchNextRunAt,
+    watchNextRunAt: eligible ? project.watchNextRunAt : null,
     watchLastRunAt: project.watchLastRunAt,
     watchLastAttemptAt: project.watchLastAttemptAt,
     watchConsecutiveFailures: project.watchConsecutiveFailures,
     watchLastError: watchErrorMessage(project.watchLastError),
-    readiness: productWatchReadiness(),
+    readiness: eligible ? productWatchReadiness() : { available: false, error: MONITORING_COPY.paidBody },
   }
 }

@@ -9,7 +9,7 @@ export const BRAND = {
     PRODUCT_STORY.summary,
   trademarkNotice:
     'Third-party trademarks and logos belong to their respective owners. Their use does not imply affiliation with or endorsement of FixFlags.',
-  category: 'Intelligent website optimization and protection.',
+  category: PRODUCT_STORY.category,
   oneLiner: PRODUCT_STORY.description,
   supportEmail: 'hello@fixflags.com',
   mcpServerKey: 'fixflags',

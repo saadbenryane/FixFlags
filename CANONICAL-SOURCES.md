@@ -1,13 +1,13 @@
 ---
 status: canonical
 authority: operations
-reviewed_at: 2026-10-11
+reviewed_at: 2026-12-13
 supersedes: []
 ---
 
 # Canonical sources
 
-This is the sole authority map for product and engineering documentation. The November 29 [website optimization and protection vision](knowledge/vision.md) governs customer positioning. Independent observation and verification remain product foundations.
+This is the sole authority map for product and engineering documentation. The December 13 [website monitoring vision](knowledge/vision.md) governs customer positioning. Independent observation and verification remain product foundations.
 
 Document status and metadata rules are defined in [docs/document-status-policy.md](docs/document-status-policy.md). A file's presence in the repository does not make it current.
 
@@ -45,6 +45,8 @@ Document status and metadata rules are defined in [docs/document-status-policy.m
 | Agent operations | [AGENTS.md](AGENTS.md), [.agents/README.md](.agents/README.md) | Stable entrypoint and coordination contract |
 
 ## Compatibility and supporting sources
+
+- [Relaunch work packages](docs/product/relaunch-review.md) and [implementation evidence](docs/product/relaunch-progress.md) track the December sequence. Pilot economics do not establish commercial access.
 
 - [November 23 commercial recommendation](docs/product/product-strategy.md) links the dated [implementation audit](docs/product/repository-audit.md), living [customer evidence](docs/product/customer-evidence.md), and [commercial validation plan](docs/product/commercial-plan.md). These guide offer validation. The accepted product, release gates and rendered copy retain their existing authorities.
 - [knowledge/report-contract.md](knowledge/report-contract.md) governs existing report routes only. It does not define the target experience.

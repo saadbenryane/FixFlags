@@ -1,3 +1,4 @@
+import { monitoringAccountSql, monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { SITE_ERRORS } from '@/lib/marketing/copy/errors'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Prisma, type SiteConnection, type SiteConnectionProvider } from '@prisma/client'
@@ -519,7 +520,7 @@ export async function refreshDueGoogleContexts(now = new Date(), limit = 20, dep
   if (!googleConnectionConfigured()) return
   if (dependencies.signal?.aborted) return
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000)
-  const monitoredProject = { ...activeConnectionProject, watchInterval: { not: null }, watchNextRunAt: { not: null } }
+  const monitoredProject = { ...activeConnectionProject, user: monitoringAccountWhere(now), watchPausedAt: null, watchInterval: { not: null }, watchNextRunAt: { not: null } }
   // Compare grant authority before LIMIT so transferred connections cannot
   // occupy the upkeep batch while the current owner's connections wait.
   const due = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -527,7 +528,7 @@ export async function refreshDueGoogleContexts(now = new Date(), limit = 20, dep
     JOIN projects p ON p.id = c."projectId" AND p."userId" = c."authorizedByUserId"
     JOIN users u ON u.id = c."authorizedByUserId"
     WHERE p."deletedAt" IS NULL AND u."lifecycleStatus" = 'ACTIVE'
-      AND p."watchInterval" IS NOT NULL AND p."watchNextRunAt" IS NOT NULL
+      AND ${monitoringAccountSql(now)} AND p."watchPausedAt" IS NULL AND p."watchInterval" IS NOT NULL AND p."watchNextRunAt" IS NOT NULL
       AND c.status IN ('CONNECTED', 'UNAVAILABLE')
       AND (c."lastSyncedAt" IS NULL OR c."lastSyncedAt" <= ${cutoff})
       AND (c."lastSyncAttemptAt" IS NULL OR c."lastSyncAttemptAt" <= ${cutoff})

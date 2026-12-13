@@ -13,7 +13,7 @@ beforeEach(() => { vi.clearAllMocks(); mocks.user = { id: 'owner', plan: 'TEAM' 
 it.each(['/\\another.example', '/%5canother.example', '/%2f%2fanother.example', '//another.example', 'https://another.example', '/\nanother.example'])
 ('keeps an unsafe return destination out of onboarding: %j', next => {
   render(<PlanPickerHost source="post_signin" next={next} />)
-  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/dashboard?entry=login')
 })
 
 it('preserves a complete Site return destination after a paid plan or a prior dismissal', () => {
@@ -29,9 +29,9 @@ it('preserves a complete Site return destination after a paid plan or a prior di
 it('passes only a safe destination to the picker and uses it when the customer closes', () => {
   mocks.user = { id: 'owner', plan: 'FREE' }
   render(<PlanPickerHost source="post_signup" next="/%2f%2fanother.example" />)
-  expect(screen.getByTestId('plan-picker')).toHaveAttribute('data-fallback', '/dashboard')
+  expect(screen.getByTestId('plan-picker')).toHaveAttribute('data-fallback', '/dashboard?entry=login')
   fireEvent.click(screen.getByRole('button', { name: 'Skip plans' }))
-  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/dashboard?entry=login')
 })
 
 it('does not propagate an unsafe destination into a new sign-in journey', () => {

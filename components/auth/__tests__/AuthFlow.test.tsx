@@ -259,7 +259,7 @@ describe('AuthFlow report dialog (waitlist-style, email form visible)', () => {
 
     expect(
       screen.getByText(
-        'Create a free account to save southernia.com, get fix instructions, and set a monitoring schedule.'
+        'Create a free account to save southernia.com and verify your fixes. Monitoring requires a paid plan.'
       )
     ).toBeInTheDocument()
 

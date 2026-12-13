@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import PricingRoute from '@/app/(marketing)/pricing/page'
 import { PricingPage } from '@/components/pricing/PricingPage'
 import { MeProvider } from '@/hooks/useMe'
 import { PRICING } from '@/lib/marketing/copy/plans'
-import { PRICING_ADD_ONS, PRICING_PAGE_FAQ, PRICING_PLAN_TABLE, PRICING_STORY } from '@/lib/marketing/copy/pricing-page'
+import { PRICING_PAGE_FAQ, PRICING_STORY } from '@/lib/marketing/copy/pricing-page'
 
 vi.mock('next/image', () => ({
   default: ({ alt, src }: { alt?: string; src: string }) => (
@@ -44,62 +44,20 @@ describe('/pricing', () => {
     expect(route).toMatch(/PricingPage/)
   })
 
-  it('leads with Free, then offers Pro and Agency before the full comparison', () => {
+  it('offers manual checks and one paid monitoring waitlist without advertising unvalidated prices', () => {
     renderPricing()
-    const plannedPricing = screen.getByText(PRICING.plannedPricingTitle, { selector: 'summary' })
-    expect(plannedPricing.closest('details')).not.toHaveAttribute('open')
-    expect(screen.getByRole('article', { name: 'Pro' })).toBeVisible()
-    expect(screen.getByRole('article', { name: 'Agency' })).toBeVisible()
-    fireEvent.click(plannedPricing)
-    expect(screen.getByRole('heading', { level: 1, name: PRICING.headline })).toBeInTheDocument()
-    expect(screen.getByText(PRICING.headlineAccent)).toBeVisible()
-    const articles = screen.getAllByRole('article')
-    expect(articles.map(card => within(card).getByRole('heading', { level: 3 }).textContent)).toEqual(['Free', 'Pro', 'Agency', 'Team'])
+    expect(screen.getByRole('heading', { level: 1, name: PRICING.headline })).toBeVisible()
+    expect(screen.getAllByRole('article')).toHaveLength(2)
     const free = within(screen.getByRole('article', { name: 'Free' }))
     const pro = within(screen.getByRole('article', { name: 'Pro' }))
-    const team = within(screen.getByRole('article', { name: 'Team' }))
-    const agency = within(screen.getByRole('article', { name: 'Agency' }))
     expect(free.getByText('$0')).toBeVisible()
-    expect(free.queryByText('Coming soon')).not.toBeInTheDocument()
-    expect(free.getByRole('link', { name: 'Check for free' })).toHaveAttribute('href', '#pricing-website-check')
-    expect(pro.getByText('$49')).toBeVisible()
-    expect(pro.getByText('Daily checks')).toBeVisible()
+    expect(free.getByRole('link', { name: 'Check my website free' })).toHaveAttribute('href', '#pricing-website-check')
+    expect(free.getByText('Manual website checks')).toBeVisible()
+    expect(free.queryByText(/uptime|scheduled|deploy/i)).not.toBeInTheDocument()
+    expect(pro.getByText('Coming soon')).toBeVisible()
+    expect(pro.getByText('Uptime checks every 10 minutes')).toBeVisible()
     expect(pro.getByRole('link', { name: 'Join Pro waitlist' })).toHaveAttribute('href', '/waitlist/pro')
-    expect(team.getByText('$149')).toBeVisible()
-    expect(team.getByText('5 websites')).toBeVisible()
-    expect(team.getByRole('link', { name: 'Join Team waitlist' })).toHaveAttribute('href', '/waitlist/team')
-    expect(agency.getByText('$399')).toBeVisible()
-    expect(agency.getByText('25 websites')).toBeVisible()
-    expect(agency.getByText('Planned')).toBeVisible()
-    expect(agency.getByRole('link', { name: 'Join Agency waitlist' })).toHaveAttribute('href', '/waitlist/agency')
-    expect(free.getByText('Optional weekly monitoring')).toBeVisible()
-    expect(free.getByText('A check after every deploy')).toBeVisible()
-    for (const card of [pro, team, agency]) {
-      expect(card.getByText('Coming soon')).toBeVisible()
-      expect(card.getByText('Planned pricing')).toBeVisible()
-    }
-    expect(screen.queryByText('Studio')).not.toBeInTheDocument()
-    expect(screen.queryByText('$99')).not.toBeInTheDocument()
-    expect(document.body.innerHTML).not.toContain('/request-demo')
-  })
-
-  it('lists the add-ons and a plan table with honest statuses', () => {
-    renderPricing()
-    fireEvent.click(screen.getByText(PRICING.plannedPricingTitle, { selector: 'summary' }))
-    const addOns = within(screen.getByRole('region', { name: PRICING_ADD_ONS.title }))
-    expect(addOns.getByText('$19')).toBeVisible()
-    expect(addOns.getByText('a month each')).toBeVisible()
-    expect(addOns.getByText('$29')).toBeVisible()
-    expect(addOns.getByText('per 1,000')).toBeVisible()
-    const planTable = screen.getByRole('table', { name: PRICING_PLAN_TABLE.caption })
-    expect(within(planTable).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Feature', 'Free$0', 'Pro$49/month', 'Team$149/month', 'Agency$399/month'])
-    const reports = within(within(planTable).getByRole('rowheader', { name: 'Client reports' }).closest('tr')!)
-    expect(reports.getByText('Planned')).toBeVisible()
-    expect(reports.getAllByText('Not included')).toHaveLength(3)
-    const freeCell = (feature: string) => within(within(planTable).getByRole('rowheader', { name: feature }).closest('tr')!).getAllByRole('cell')[0]
-    expect(freeCell('Scheduled checks')).toHaveTextContent('Weekly, opt-in')
-    expect(within(freeCell('Check after every deploy')).getByText('Included')).toBeInTheDocument()
-    expect(screen.getByText(PRICING_PLAN_TABLE.note)).toBeVisible()
+    expect(document.body.textContent).not.toMatch(/\$[1-9]|add-ons|Agency|Team/)
   })
 
   it('tells the Check. Flag. Fix. Verify. story across the eight areas', () => {
@@ -119,14 +77,14 @@ describe('/pricing', () => {
 
   it('offers a website check directly on pricing', () => {
     renderPricing()
-    expect(screen.getByRole('textbox', { name: 'Website URL' })).toHaveAttribute('placeholder', 'Enter your website')
-    expect(screen.getByRole('button', { name: 'Check for free' })).toHaveAttribute('type', 'submit')
+    expect(screen.getByRole('textbox', { name: 'Website URL' })).toHaveAttribute('placeholder', 'Enter your website URL')
+    expect(screen.getByRole('button', { name: 'Check my website free' })).toHaveAttribute('type', 'submit')
   })
 
   it('answers pricing questions with the new plans', () => {
     renderPricing()
     expect(screen.getByRole('button', { name: 'What do I get during open beta?' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByRole('button', { name: 'Are Pro, Team and Agency available now?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Can I buy monitoring now?' })).toBeInTheDocument()
     expect(JSON.stringify(PRICING_PAGE_FAQ)).not.toMatch(/Studio|\$99|per website per month/)
     expect(JSON.stringify(PRICING_PAGE_FAQ)).not.toMatch(/\u2014/)
   })
@@ -140,6 +98,6 @@ describe('/pricing', () => {
     const jsonLd = container.querySelector('script[type="application/ld+json"]')
     expect(jsonLd?.textContent).toContain('FAQPage')
     expect(jsonLd?.textContent).toContain('/pricing')
-    expect(jsonLd?.textContent).toContain('Are Pro, Team and Agency available now?')
+    expect(jsonLd?.textContent).toContain('Can I buy monitoring now?')
   })
 })

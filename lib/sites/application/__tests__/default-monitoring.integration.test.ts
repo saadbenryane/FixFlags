@@ -1,6 +1,6 @@
 import { fixedClock, systemClock } from '@/lib/time/clock'
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as transactions from '@/lib/billing/product-transaction'
 import { prisma } from '@/lib/db'
 import { ensureProductProject } from '@/lib/audit/ensure-product-project'
@@ -28,12 +28,29 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
       throw new Error('This test requires a disposable local test database')
     await prisma.user.create({ data: { id: userId, email: userId + '@example.com', preferredTools: [] } })
   })
+  beforeEach(async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'FREE', subscriptionStatus: 'NONE' } })
+  })
   afterAll(async () => {
     await prisma.user.delete({ where: { id: userId } })
     await prisma.$disconnect()
   })
 
+  it('keeps manual checks available without admitting automatic work for free accounts', async () => {
+    const owner = userId + '-manual'
+    await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+    try {
+      const site = await ensureProductProject(owner, 'https://manual.example.com/')
+      expect(await monitoringOptions(owner)).toEqual([])
+      expect(await setProjectWatch({ projectId: site.id, userId: owner, interval: 'weekly' })).toMatchObject({ ok: false, code: 'INTERVAL_NOT_ALLOWED' })
+      expect(await activateSiteMonitoring({ siteId: site.id, userId: owner, interval: 'weekly' })).toMatchObject({ ok: false, stage: 'schedule' })
+      expect(await prisma.uptimeMonitor.count({ where: { projectId: site.id } })).toBe(0)
+      expect(await prisma.runRequest.count({ where: { projectId: site.id } })).toBe(0)
+    } finally { await prisma.user.delete({ where: { id: owner } }) }
+  })
+
   it('admits one Site and one executable availability Outcome under concurrent URL admissions', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const admissions = await Promise.all([
       ensureProductProject(userId, 'http://example.com:8080/pricing'),
       ensureProductProject(userId, 'http://example.com:8080/contact'),
@@ -59,6 +76,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
   })
 
   it('updates the check address with both monitoring targets and keeps the earlier record in its own generation', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const scope = 'https://settings-address.example.com'
     const site = await prisma.project.create({ data: { userId, name: 'Settings fixture', url: scope, canonicalHost: 'settings-address.example.com' } })
     try {
@@ -201,7 +219,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
     try {
       const site = await ensureProductProject(owner, 'https://schedule-options.example.com/')
       const grant = await prisma.entitlementGrant.create({ data: { userId: owner, operationId: 'options-' + randomUUID(),
-        grantedBy: 'local-fixture-operator', allowedWatchIntervals: ['hourly'], expiresAt: new Date(checkedAt.getTime() + 3_600_000) } })
+        grantedBy: 'local-fixture-operator', plan: 'BUILDER', expiresAt: new Date(checkedAt.getTime() + 3_600_000) } })
       for (const phase of ['active', 'expired', 'revoked', 'inactive'] as const) {
         await prisma.entitlementGrant.update({ where: { id: grant.id }, data: {
           expiresAt: new Date(checkedAt.getTime() + (phase === 'expired' ? -60_000 : 3_600_000)),
@@ -210,7 +228,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
         await prisma.user.update({ where: { id: owner }, data: { lifecycleStatus: phase === 'inactive' ? 'DELETING' : 'ACTIVE' } })
         await prisma.project.update({ where: { id: site.id }, data: { watchInterval: 'WEEKLY', watchNextRunAt: checkedAt } })
         const before = await prisma.project.findUniqueOrThrow({ where: { id: site.id } })
-        expect(await monitoringOptions(owner), phase).toEqual(phase === 'inactive' ? [] : phase === 'active' ? ['weekly', 'hourly'] : ['weekly'])
+        expect(await monitoringOptions(owner), phase).toEqual(phase === 'active' ? ['weekly', 'daily', 'hourly', 'custom'] : [])
         const saved = await setProjectWatch({ projectId: site.id, userId: owner, interval: 'hourly' }, { clock: fixedClock(checkedAt) })
         expect(saved.ok, phase).toBe(phase === 'active')
         if (phase === 'active') expect(await prisma.project.findUniqueOrThrow({ where: { id: site.id } })).toMatchObject({ watchInterval: 'HOURLY', watchNextRunAt: checkedAt })
@@ -223,7 +241,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
   it('admits a fresh first check after a retained-cadence pause and reuses only that new pending check', async () => {
     const owner = userId + '-resume'
     const requested = vi.spyOn(runRequests, 'requestOutcomeRun')
-    await prisma.user.create({ data: { id: owner, email: owner + '@example.test' } })
+    await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', id: owner, email: owner + '@example.test' } })
     try {
       const site = await ensureProductProject(owner, 'https://resume-activation.example.com/')
       const outcome = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: site.id, slug: 'page-loads' } })
@@ -256,6 +274,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
   })
 
   it('advances a bounded setup batch past a persistent failure without treating it as an explicit pause', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const sites = await Promise.all(['failed-setup', 'following-setup'].map((host, index) => prisma.project.create({ data: {
       userId, name: host, url: 'https://' + host + '.example.com/', canonicalHost: host + '.example.com',
       createdAt: new Date('2000-01-0' + (index + 1) + 'T00:00:00Z'),
@@ -286,6 +305,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
     }
   })
   it('skips a locked Site before applying the setup limit and initializes it after release', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const sites = await Promise.all(['locked-setup', 'independent-setup'].map((host, index) => prisma.project.create({ data: {
       userId, name: host, url: 'https://' + host + '.example.com/', canonicalHost: host + '.example.com',
       createdAt: new Date(100 + index), watchInterval: 'WEEKLY', watchLastError: MONITORING_SCHEDULE_UNAVAILABLE,
@@ -323,6 +343,7 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
     }
   })
   it('excludes inactive accounts before applying the backfill batch limit', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const inactiveUser = 'inactive-monitoring-' + randomUUID(), policyNow = new Date()
     await prisma.user.create({ data: { id: inactiveUser, email: inactiveUser + '@example.test', lifecycleStatus: 'SUSPENDED' } })
     try {
@@ -337,11 +358,13 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
       expect(await prisma.siteOutcome.count({ where: { projectId: paused.id } })).toBe(0)
     } finally { await prisma.user.delete({ where: { id: inactiveUser } }) }
   })
-  it('moves past a still-disallowed cadence while preserving paused, leased and unrelated halted clocks', async () => {
-    const beta = vi.spyOn(betaPolicy, 'hasOpenBetaAccess').mockReturnValue(false)
+  it('skips a free account before the setup limit while preserving paused, leased and unrelated halted clocks', async () => {
+    const free = userId + '-free'
+    await prisma.user.create({ data: { id: free, email: free + '@example.test' } })
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const states = ['disallowed', 'allowed', 'paused', 'leased', 'unrelated'] as const
     const sites = await Promise.all(states.map((state, index) => prisma.project.create({ data: {
-      userId, name: state, url: 'https://' + state + '.example.test/', canonicalHost: state + '.example.test',
+      userId: state === 'disallowed' ? free : userId, name: state, url: 'https://' + state + '.example.test/', canonicalHost: state + '.example.test',
       createdAt: new Date(1000 + index), watchInterval: state === 'disallowed' ? 'DAILY' : 'WEEKLY',
       watchLastAttemptAt: now, watchLastRunAt: now, watchNextRunAt: null,
       watchLastError: state === 'unrelated' ? 'Unknown operational failure' : MONITORING_SCHEDULE_UNAVAILABLE,
@@ -351,13 +374,13 @@ run('opt-in monitoring with migrated PostgreSQL', () => {
     try {
       await initializeDefaultMonitoring(1, fixedClock(now))
       expect(await prisma.project.findUniqueOrThrow({ where: { id: sites[0].id } }))
-        .toMatchObject({ watchNextRunAt: null, monitoringSetupRetryAt: new Date(now.getTime() + 60_000) })
+        .toMatchObject({ watchNextRunAt: null, monitoringSetupRetryAt: null })
       await initializeDefaultMonitoring(1, fixedClock(now))
       expect(await prisma.project.findUniqueOrThrow({ where: { id: sites[1].id } }))
         .toMatchObject({ watchNextRunAt: now, watchLastError: null, watchLastAttemptAt: now, watchLastRunAt: now })
       for (const site of sites.slice(2)) expect(await prisma.project.findUniqueOrThrow({ where: { id: site.id } })).toEqual(site)
     } finally {
-      beta.mockRestore()
+      await prisma.user.delete({ where: { id: free } })
       await prisma.project.deleteMany({ where: { id: { in: sites.map(site => site.id) } } })
     }
   })

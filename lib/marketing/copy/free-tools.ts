@@ -1,9 +1,10 @@
+import { PUBLIC_OFFER } from './public-offer'
 /** Free tools index. Each tool checks one thing on one page; the full check covers the Site. */
 export const FREE_TOOLS_PAGE = {
   label: 'Free tools',
   websiteChecker: {
     title: 'Free website checker.',
-    body: 'Enter a public page you own or have permission to check. FixFlags will show what it can confirm before you sign up. Save your website to check more pages, get fix instructions and set up monitoring.',
+    body: `Enter a public page you own or have permission to check. See your first results before you sign up. ${PUBLIC_OFFER.manual}`,
     scope: 'What FixFlags checks',
     privacy: 'How we protect your results',
   },

@@ -19,7 +19,7 @@ run('Uptime private read authority', () => {
 
   it('aggregates a dense month without changing slot evidence or raw pagination', async () => {
     const now = new Date('2026-11-08T09:17:00Z'), lastSlot = uptimeSlotStart(now.getTime())
-    const owner = await prisma.user.create({ data: { email: randomUUID() + '@uptime-read.example' } })
+    const owner = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: randomUUID() + '@uptime-read.example' } })
     try {
       const project = await prisma.project.create({ data: { userId: owner.id, name: 'Uptime history fixture',
         canonicalHost: 'example.com', url: 'https://example.com/', watchInterval: 'WEEKLY' } })
@@ -74,7 +74,7 @@ run('Uptime private read authority', () => {
   it.each(['history', 'summary', 'status', 'cursor', 'return', 'recovery'] as const)(
     'keeps %s on current evidence when the target or observation changes during collection', async reader => {
       const now = new Date(), target = 'http://example.com:8080/'
-      const owner = await prisma.user.create({ data: { email: randomUUID() + '@uptime-retarget.example' } })
+      const owner = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: randomUUID() + '@uptime-retarget.example' } })
       try {
         const project = await prisma.project.create({ data: { userId: owner.id, name: 'Uptime retarget fixture',
           canonicalHost: 'example.com', url: 'https://example.com/', watchInterval: 'WEEKLY', watchNextRunAt: now } })
@@ -142,9 +142,9 @@ run('Uptime private read authority', () => {
   it.each((['history', 'summary', 'events', 'status'] as const).flatMap(reader => (['transfer', 'remove', 'suspend'] as const)
     .map(change => ({ reader, change }))))('withholds $reader after $change during its source snapshot read and retains historical evidence', async ({ reader, change }) => {
     const identity = randomUUID(), now = new Date(), userIds: string[] = []
-    const oldOwner = await prisma.user.create({ data: { email: 'old-' + identity + '@uptime-read.example' } })
+    const oldOwner = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'old-' + identity + '@uptime-read.example' } })
     userIds.push(oldOwner.id)
-    const newOwner = await prisma.user.create({ data: { email: 'new-' + identity + '@uptime-read.example' } })
+    const newOwner = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'new-' + identity + '@uptime-read.example' } })
     userIds.push(newOwner.id)
     try {
       const project = await prisma.project.create({ data: { userId: oldOwner.id, name: 'Private uptime fixture',

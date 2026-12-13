@@ -12,7 +12,6 @@ import { UPTIME_COPY } from '@/lib/marketing/copy/uptime'
 import { uptimeHistorySchema } from './contracts'
 import { probeUptime } from './probe'
 import { PublicResponseBodyError } from '@/lib/audit/http-evidence'
-import * as betaPolicy from '@/lib/billing/beta-policy'
 
 const fixture = vi.hoisted(() => ({ db: null as PrismaClient | null, enqueue: vi.fn() }))
 /** One fifth of a probe interval, so scenarios written as five-minute slots follow the cadence. */
@@ -54,7 +53,7 @@ async function mcpCall(viewer: User, name: string, args: Record<string, unknown>
   } finally { await client.close(); await server.close() }
 }
 async function monitorFixture() {
-  const user = await db().user.create({ data: { email: 'owner@uptime-test.example', role: 'admin', preferredTools: [], auditsUsed: 3 } })
+  const user = await db().user.create({ data: { email: 'owner@uptime-test.example', plan: 'BUILDER', subscriptionStatus: 'ACTIVE', role: 'admin', preferredTools: [], auditsUsed: 3 } })
   const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com', url: 'https://example.com/',
     watchInterval: 'WEEKLY', watchNextRunAt: new Date(originTime.getTime() + 86400_000) } })
   const monitor = await db().uptimeMonitor.create({ data: { projectId: project.id, targetUrl: project.url, nextProbeAt: originTime } })
@@ -154,27 +153,27 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     expect((await loadSiteSummaries(user.id))[0].presentation.monitoring.state).toBe('quota_blocked')
   })
 
-  it('starts default uptime even when restoring the saved analysis cadence is deferred', async () => {
+  it('does not restore uptime for a free owner with a legacy schedule', async () => {
     const user = await db().user.create({ data: { email: 'free@uptime-test.example', preferredTools: [] } })
     const project = await db().project.create({ data: { userId: user.id, name: 'Example', canonicalHost: 'example.com',
       url: 'https://example.com/', watchInterval: 'DAILY', watchLastError: MONITORING_SCHEDULE_UNAVAILABLE } })
     const clock = fixedClock(originTime)
-    const beta = vi.spyOn(betaPolicy, 'hasOpenBetaAccess').mockReturnValue(false)
-    try { await initializeDefaultMonitoring(1, clock) }
-    finally { beta.mockRestore() }
-    expect(await db().project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject({
-      watchInterval: 'DAILY', watchNextRunAt: null, monitoringSetupRetryAt: new Date(originTime.getTime() + 60_000),
-    })
-
+    await initializeDefaultMonitoring(1, clock)
     await scheduleUptimeProbes(clock, 1, project.id)
-    const monitor = await db().uptimeMonitor.findUniqueOrThrow({ where: { projectId: project.id } })
-    const job = { monitorId: monitor.id, version: monitor.version, scheduledAt: originTime.toISOString(), attempt: 1 as const }
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith(job, originTime)
-    await executeUptimeProbe(job, async () => online, clock)
-    expect(await loadUptimeSummary(uptimeReadSite(project), originTime)).toMatchObject({ enabled: true, state: 'online' })
-    expect(await db().project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject({
-      watchNextRunAt: null, monitoringSetupRetryAt: new Date(originTime.getTime() + 60_000),
-    })
+    expect(await db().uptimeMonitor.findUnique({ where: { projectId: project.id } })).toBeNull()
+    expect(fixture.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('blocks dispatch and already queued jobs after cancellation, even for an admin', async () => {
+    const { user, project, job } = await monitorFixture()
+    const clock = fixedClock(originTime)
+    await db().user.update({ where: { id: user.id }, data: { subscriptionStatus: 'CANCELED' } })
+    const observe = vi.fn(async () => online)
+    await scheduleUptimeProbes(clock, 1, project.id)
+    await executeUptimeProbe(job, observe, clock)
+    expect(fixture.enqueue).not.toHaveBeenCalled()
+    expect(observe).not.toHaveBeenCalled()
+    expect(await loadUptimeSummary(uptimeReadSite(project), originTime)).toMatchObject({ enabled: false })
   })
 
   it('keeps incident history when monitoring is paused and resumed during an observation', async () => {
@@ -401,8 +400,8 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
   })
 
   it.each(['uptime', 'watch'] as const)('initializes independent %s setup while a selected transaction is still open', async kind => {
-    const firstOwner = await db().user.create({ data: { email: `${kind}-first@uptime-test.example`, role: 'admin' } })
-    const secondOwner = kind === 'uptime' ? firstOwner : await db().user.create({ data: { email: `${kind}-second@uptime-test.example`, role: 'admin' } })
+    const firstOwner = await db().user.create({ data: { email: `${kind}-first@uptime-test.example`, plan: 'BUILDER', subscriptionStatus: 'ACTIVE', role: 'admin' } })
+    const secondOwner = kind === 'uptime' ? firstOwner : await db().user.create({ data: { email: `${kind}-second@uptime-test.example`, plan: 'BUILDER', subscriptionStatus: 'ACTIVE', role: 'admin' } })
     const [slow, ready] = await Promise.all([firstOwner, secondOwner].map((owner, index) => {
       const host = `${kind}-setup-${index}.example.com`
       return db().project.create({ data: { userId: owner.id, name: host, canonicalHost: host, url: `https://${host}/`,

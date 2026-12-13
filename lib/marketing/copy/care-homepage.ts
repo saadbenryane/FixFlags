@@ -15,13 +15,24 @@ const CART_EXAMPLE = {
 export const CARE_HOME = {
   signIn: 'Sign in',
   hero: {
+    category: PRODUCT_STORY.category,
     headline: PRODUCT_STORY.headline,
+    monitoring: 'Paid monitoring adds scheduled website checks, 10-minute uptime checks and email alerts.',
+    example: {
+      label: 'Example monitoring alert',
+      status: 'Website online',
+      issue: 'Signup link broken',
+      evidence: 'Get started on the pricing page opens /signup, which returns a 404.',
+      action: 'See how to fix it',
+      fix: 'Restore /signup or update the button to open the right registration page. Publish your change, then recheck the link.',
+      scope: 'A working link confirms the page opens. Completing signup requires a separate test.',
+    },
     body: PRODUCT_STORY.lede,
     setup: PRODUCT_STORY.setup,
     cta: PRODUCT_STORY.action,
     sampleAction: 'Try the interactive sample',
     sampleHref: '/how-it-works#sample',
-    placeholder: 'Enter your website',
+    placeholder: 'Enter your website URL',
   },
   outcomes: [
     { title: 'Get found.', body: 'See what could make your pages easier to discover on Google and through AI-powered search.', example: 'A services page is hidden from search', href: '/product/search-readiness' },
@@ -40,8 +51,8 @@ export const CARE_HOME = {
       { question: 'Will FixFlags change my website?', answer: 'You decide what to change and when to publish it. Public checks stop before sensitive actions such as payments or reservations. Active tests require a supported, authorized setup.' },
       { question: 'Do I need to install anything or write code?', answer: 'Enter a public URL to start. FixFlags explains what it finds in plain language. You can share the evidence and instructions with whoever looks after your website.' },
       { question: 'Can FixFlags help people find my business?', answer: 'It can show technical issues that may make your pages harder to find, such as an indexing exclusion. Search rankings and appearances in AI answers depend on factors outside the check.' },
-      { question: 'Is this a one-time check?', answer: 'The first check shows what we observed at that moment. Save your website to keep the results, then turn on monitoring for scheduled checks and email alerts.' },
-      { question: 'What does it cost?', answer: 'Your first check is free. Open beta includes ongoing care on one saved website. Paid plans are on a waitlist.' },
+      { question: 'Is this a one-time check?', answer: 'The first check shows what we observed at that moment. Save your website to keep the results. Scheduled checks and email alerts require a paid plan.' },
+      { question: 'What does it cost?', answer: 'Your first check is free. Manual checks and fixes are free on one website during beta. Join the waitlist for paid monitoring.' },
       { question: 'Who can see my check?', answer: 'New checks are private to the browser that started them until saved to an account. Read how FixFlags handles evidence and your data.' },
     ],
     help: 'More answers in the Help Center',
@@ -105,14 +116,14 @@ export const CARE_HOME = {
       ] as const,
     },
     detailTitle: 'What gets checked?',
-    detailBody: 'Save your website, then choose a monitoring schedule in Settings. There you can see what gets checked and choose which email alerts to receive.',
+    detailBody: 'With a paid plan, choose a monitoring schedule in Settings. There you can see what gets checked and choose which email alerts to receive.',
     sampleLabel: 'Example email · Sample data',
     sender: 'FixFlags',
     host: 'www.examplesites.com',
     flag: 'Pricing page is not loading',
     action: 'Explore the sample Flag',
   },
-  close: { titleLines: ['See what your website', 'could be doing better.'] as const, title: 'See what your website could be doing better.', body: 'Get a free check today. Turn on monitoring to keep your website checked over time.', pricing: 'See what’s included in open beta' },
+  close: { titleLines: ['See what your website', 'could be doing better.'] as const, title: 'See what your website could be doing better.', body: 'Check your website for free. Join the waitlist for paid monitoring.', pricing: 'See what’s included in open beta' },
 } as const
 
 /** Illustrative analysis snapshot, not a customer assessment or live schedule. */

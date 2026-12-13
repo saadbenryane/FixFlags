@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { collectRouteContracts, validateRouteContracts } from './route-contract-registry.mjs'
 
 test('every API route is represented by a valid generated contract', () => {
@@ -86,4 +89,28 @@ test('customer-loop success contracts require real fixture-backed evidence', () 
       `${file}: boundary smoke is not success evidence`,
     )
   }
+})
+
+test('indexes relative and alias handler imports without counting sibling names or unrelated journeys', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'fixflags-routes-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const saved = 'app/api/sites/[siteId]/watch'
+  const active = saved + '/activate'
+  function put(file, source) {
+    const target = path.join(root, file)
+    mkdirSync(path.dirname(target), { recursive: true })
+    writeFileSync(target, source)
+  }
+  for (const route of [saved, active]) put(route + '/route.ts', 'export function POST() {}')
+  put(saved + '/__tests__/activation.test.ts', "import { POST } from '../activate/route'")
+  put(saved + '/__tests__/route.test.ts', "// import { POST } from '../route'")
+  put('app/api/__tests__/alias.test.ts', "await import('@/app/api/sites/[siteId]/watch/activate/route')")
+  put('e2e/overview.spec.ts', "const route = '/api/sites/one/pages'")
+  put('e2e/start.spec.ts', 'const route = `/api/sites/${id}/watch/activate?mode=one`')
+  const routes = collectRouteContracts(root)
+  const references = name => routes.find(x => x.file === name + '/route.ts').evidence
+    .filter(e => e.kind !== 'boundary-e2e').map(e => e.file).sort()
+  assert.deepEqual(references(saved), [])
+  assert.deepEqual(references(active), ['app/api/__tests__/alias.test.ts',
+    saved + '/__tests__/activation.test.ts', 'e2e/start.spec.ts'])
 })

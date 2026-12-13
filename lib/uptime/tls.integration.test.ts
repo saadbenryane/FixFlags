@@ -64,7 +64,7 @@ run('certificate failures through real TLS and the installed uptime worker', () 
       // SNI and hostname validation stay enabled against the recorded host.
       return nativeFetch(transport + url.pathname + url.search, { ...options, dispatcher: trustAvailable ? trusted : untrusted } as RequestInit)
     })
-    const user = await prisma.user.create({ data: { email: 'tls-' + identity + '@uptime-test.example', auditsUsed: 3 } })
+    const user = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: 'tls-' + identity + '@uptime-test.example', auditsUsed: 3 } })
     userId = user.id
     const project = await prisma.project.create({ data: { userId, name: 'TLS uptime fixture', canonicalHost: 'example.com', url: target,
       watchInterval: 'WEEKLY', watchNextRunAt: instant } })
