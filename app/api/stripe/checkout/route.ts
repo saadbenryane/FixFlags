@@ -8,22 +8,13 @@ import { headers } from 'next/headers'
 import { apiError, handleRouteError } from '@/lib/api/errors'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { getAppUrl } from '@/lib/get-app-url'
-import { Plan } from '@prisma/client'
+import { ACCOUNT_OFFER_VERSION, PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 import { hasRevokedSubscriptionStatus } from '@/lib/auth/entitlements'
 import { isPaidOpenServer } from '@/lib/billing/paid-open'
 import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
-import {
-  tierCheckoutDiscounts,
-  type TierCheckoutPlan,
-} from '@/lib/billing/discount-tiers'
+import { tierCheckoutDiscounts } from '@/lib/billing/discount-tiers'
 
-const PAID_PLANS = Object.values(PLAN_DEFINITIONS)
-  .filter((def) => def.plan !== 'FREE' && def.stripePriceId)
-  .map((def) => def.plan)
-
-const schema = z.object({
-  plan: z.enum(PAID_PLANS as [string, ...string[]]),
-})
+const schema = z.object({ plan: z.enum(['BUILDER', 'TEAM']) })
 
 export async function POST(req: NextRequest) {
   try {
@@ -43,7 +34,7 @@ export async function POST(req: NextRequest) {
     const parsed = schema.safeParse(body)
     if (!parsed.success) return apiError('Select a valid plan', 400, { code: 'INVALID_PLAN' })
 
-    const plan = parsed.data.plan as Plan
+    const { plan } = parsed.data
     const priceId = PLAN_DEFINITIONS[plan]?.stripePriceId
     if (!priceId) {
       return apiError('This plan is not configured for checkout', 503, { code: 'BILLING_NOT_CONFIGURED' })
@@ -101,24 +92,41 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // One subscription covers the included websites. Extra sites require a
+    // separately priced add-on and explicit consent before they can be sold.
+    const offer = PLANNED_PAID_PRICING[plan]
+    const sites = await prisma.project.count({ where: { userId: session.user.id, deletedAt: null } })
+    if (sites > offer.websites) {
+      return apiError('This plan does not cover all your websites. Choose a plan with more websites or contact support.', 409,
+        { code: 'PLAN_CAPACITY_EXCEEDED' })
+    }
+
+    const stripe = getStripe()
+    const price = await stripe.prices.retrieve(priceId, { expand: ['product'] })
+    if (!price.active || typeof price.product === 'string' || price.product.deleted || !price.product.active ||
+        price.currency !== 'usd' || price.unit_amount !== offer.amountMinor || price.billing_scheme !== 'per_unit' ||
+        price.transform_quantity || price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1 ||
+        price.recurring.usage_type !== 'licensed') {
+      return apiError('We could not confirm the monthly price for this plan. No payment was taken.', 503,
+        { code: 'BILLING_PRICE_MISMATCH' })
+    }
+
     // Auto-apply the launch discount tier when the user holds a waitlist spot.
     // Discount codes are never customer-enterable: a user without a tier gets
     // no promotion codes at all, so the 500/500 caps cannot be burned manually.
-    const tierDiscount = await tierCheckoutDiscounts(plan as TierCheckoutPlan, session.user.id)
+    const tierDiscount = await tierCheckoutDiscounts(plan, session.user.id)
     const metadata: Record<string, string> = {
       userId: session.user.id,
       plan,
+      offer: ACCOUNT_OFFER_VERSION,
+      licensed_site_quantity: String(offer.websites),
     }
-    const siteQuantity = Math.max(1, await prisma.project.count({
-      where: { userId: session.user.id, deletedAt: null },
-    }))
-    metadata.licensed_site_quantity = String(siteQuantity)
     if (tierDiscount) metadata.discount_tier = String(tierDiscount.tier)
 
-    const checkoutSession = await getStripe().checkout.sessions.create({
+    const checkoutSession = await stripe.checkout.sessions.create({
       mode: 'subscription',
       payment_method_types: ['card'],
-      line_items: [{ price: priceId, quantity: siteQuantity }],
+      line_items: [{ price: priceId, quantity: 1 }],
       customer: user?.stripeCustomerId ?? undefined,
       customer_email: user?.stripeCustomerId ? undefined : session.user.email,
       billing_address_collection: 'required',

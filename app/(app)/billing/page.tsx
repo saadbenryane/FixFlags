@@ -19,7 +19,7 @@ import { isPaidOpenServer } from '@/lib/billing/paid-open'
 import { helpHrefForSlug, helpHrefForSurface } from '@/lib/help/contextual'
 import { TextLink } from '@/components/ui/text-link'
 import { hasOpenBetaAccess } from '@/lib/billing/beta-policy'
-import { siteCarePolicy } from '@/lib/sites/application/care-policy'
+import { loadSiteCapacity } from '@/lib/billing/product-capacity'
 
 export default async function BillingPage() {
   const session = await auth.api.getSession({ headers: await headers() }).catch(() => null)
@@ -43,8 +43,8 @@ export default async function BillingPage() {
   if (!user) notFound()
 
   const planDef = PLAN_DEFINITIONS[user.plan]
-  const [siteCount, waitlist] = await Promise.all([
-    prisma.project.count({ where: { userId: user.id, deletedAt: null } }),
+  const [{ used: siteCount, limit: siteLimit }, waitlist] = await Promise.all([
+    loadSiteCapacity(user.id),
     prisma.paidPlanWaitlistEntry.findFirst({
       where: { userId: user.id, convertedAt: null },
       select: { id: true },
@@ -63,7 +63,6 @@ export default async function BillingPage() {
   const hasStripeCustomer = Boolean(user.stripeCustomerId)
   const copy = BILLING_PAGE_COPY
   const betaAccess = hasOpenBetaAccess(user)
-  const siteLimit = siteCarePolicy(user).maxSites
 
   const displayPlanName =
     user.subscriptionStatus === 'PAST_DUE' && user.plan !== 'FREE'

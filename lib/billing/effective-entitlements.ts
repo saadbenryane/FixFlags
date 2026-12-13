@@ -29,6 +29,7 @@ type EntitlementAccount = Pick<
   | 'auditsLimit'
   | 'deepReviewsLimit'
   | 'licensedSiteQuantity'
+  | 'accountPricedSubscription'
 >
 const ranks = { FREE: 0, BUILDER: 1, TEAM: 2 }
 const intervals = ['weekly', 'daily', 'hourly', 'custom'] as const
@@ -61,7 +62,9 @@ export function resolveEffectiveEntitlements(
       grant.plan && ranks[grant.plan] > ranks[selected] ? grant.plan : selected,
     basePlan,
   )
-  const cap = projectLimitForPlan(plan)
+  const cap = paid && user.accountPricedSubscription && plan === user.plan && plan !== 'FREE'
+    ? user.licensedSiteQuantity
+    : projectLimitForPlan(plan)
   let maxSites: number | null =
     admin || cap === null ? null : Math.max(cap!, paid ? user.licensedSiteQuantity : 0)
   let scanLimit: number | null =

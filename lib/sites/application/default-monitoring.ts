@@ -26,7 +26,7 @@ export async function ensureDefaultMonitoring(tx: Prisma.TransactionClient, proj
       watchLastError: true, watchLeaseUntil: true, monitoringSetupRetryAt: true,
       uptimeMonitor: { select: { id: true } },
       user: { select: { id: true, role: true, plan: true, subscriptionStatus: true, lifecycleStatus: true,
-        auditsLimit: true, deepReviewsLimit: true, licensedSiteQuantity: true,
+        auditsLimit: true, deepReviewsLimit: true, licensedSiteQuantity: true, accountPricedSubscription: true,
         entitlementGrants: { where: { revokedAt: null, expiresAt: { gt: now } } } } } },
   })
   if (!project) return false

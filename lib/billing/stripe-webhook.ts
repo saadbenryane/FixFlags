@@ -1,3 +1,4 @@
+import { ACCOUNT_OFFER_VERSION, PLANNED_PAID_PRICING } from './beta-policy'
 import { appendAdminActivity } from '@/lib/admin/activity'
 import { createHash } from 'node:crypto'
 import type Stripe from 'stripe'
@@ -91,7 +92,7 @@ async function processSubscription(
   const user = await tx.user.findUniqueOrThrow({ where: { id: identity.id } })
 
   const priceIds = resolvePriceIds(subscription)
-  const siteQuantity = subscription.items.data
+  const purchasedUnits = subscription.items.data
     .filter((item) => planFromPriceId(item.price.id))
     .reduce((total, item) => total + Math.max(1, item.quantity ?? 1), 0)
   const sameSubscription = user.stripeSubscriptionId === subscription.id
@@ -137,14 +138,21 @@ async function processSubscription(
       ? null
       : priceIds.find((id) => planFromPriceId(id) === effectivePlan) ?? user.stripePriceId
 
+  // Stripe quantity counts accounts on this offer and individual sites on legacy subscriptions.
+  const accountPricedSubscription = subscription.metadata?.offer === ACCOUNT_OFFER_VERSION ||
+    (sameSubscription && user.accountPricedSubscription === true)
+  const siteQuantity = effectivePlan === 'FREE' ? 0
+    : accountPricedSubscription ? PLANNED_PAID_PRICING[effectivePlan].websites : purchasedUnits
+
   await tx.user.update({
     where: { id: user.id },
     data: {
+      accountPricedSubscription,
       ...stripeUsagePeriodChanges(user, { plan: effectivePlan, status, priceId: entitlementPriceId, start: periodStart, end: periodEnd }),
       stripeCustomerId: subscription.customer as string,
       stripeSubscriptionId: subscription.id,
       stripePriceId: priceIds[0] ?? null,
-      licensedSiteQuantity: effectivePlan === 'FREE' ? 0 : siteQuantity,
+      licensedSiteQuantity: siteQuantity,
       stripeSubscriptionEventAt: eventOccurredAt,
     },
   })
@@ -159,7 +167,7 @@ async function processSubscription(
     priceId: price?.id ?? priceIds[0] ?? null,
     unitAmount: price?.unit_amount ?? null,
     currency: price?.currency ?? null,
-    siteQuantity: effectivePlan === 'FREE' ? 0 : siteQuantity,
+    siteQuantity,
     stale: false,
   }
 }

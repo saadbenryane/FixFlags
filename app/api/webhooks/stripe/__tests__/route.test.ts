@@ -256,6 +256,19 @@ describe('POST /api/webhooks/stripe', () => {
     expect(mockCreateProcessed).not.toHaveBeenCalled()
   })
 
+  it('licenses the Team bundle from the recognized price without trusting a site count in metadata', async () => {
+    const subscription = { ...subscriptionObject(), metadata: { userId: 'user_1', offer: 'account-v1', licensed_site_quantity: '99' },
+      items: { data: [{ quantity: 1, price: { id: 'price_team' } }] } }
+    const event = { id: 'evt_team_bundle', created: Math.floor(Date.now() / 1000),
+      type: 'customer.subscription.created', data: { object: subscription } }
+    const body = JSON.stringify(event)
+    mockConstructEvent.mockReturnValue(event)
+    expect((await POST(makeRequest(body, signBody(body)))).status).toBe(200)
+    expect(mockUserUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ accountPricedSubscription: true, licensedSiteQuantity: 5 }),
+    }))
+  })
+
   it('syncs subscription created to BUILDER', async () => {
     const event = {
       id: 'evt_sub',

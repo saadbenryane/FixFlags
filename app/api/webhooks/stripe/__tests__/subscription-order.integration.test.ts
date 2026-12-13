@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import Stripe from 'stripe'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { loadEffectiveEntitlements } from '@/lib/billing/effective-entitlements'
 import { prisma } from '@/lib/db'
 import { POST } from '../route'
 
@@ -24,7 +25,7 @@ run('signed Stripe subscription events on migrated PostgreSQL', () => {
 
   afterAll(async () => { vi.unstubAllEnvs(); await prisma.$disconnect() })
 
-  async function fixture() {
+  async function fixture(accountOffer = false) {
     const id = randomUUID().replaceAll('-', '')
     const customer = 'cus_' + id, subscription = 'sub_' + id
     const owner = await prisma.user.create({ data: { name: 'Subscription fixture', email: id + '@example.invalid',
@@ -33,8 +34,8 @@ run('signed Stripe subscription events on migrated PostgreSQL', () => {
     const now = Math.floor(Date.now() / 1000)
     function send(event: string, created: number, status: Stripe.Subscription.Status, type: string) {
       const payload = JSON.stringify({ id: event, object: 'event', api_version: '2025-02-24.acacia', created, livemode: false, type,
-        data: { object: { id: subscription, object: 'subscription', customer, status, metadata: { userId: owner.id }, cancel_at_period_end: false,
-          items: { data: [{ quantity: 2, price: { id: priceId, unit_amount: 4900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } }] },
+        data: { object: { id: subscription, object: 'subscription', customer, status, metadata: { userId: owner.id, ...(accountOffer ? { offer: 'account-v1' } : {}) }, cancel_at_period_end: false,
+          items: { data: [{ quantity: accountOffer ? 1 : 2, price: { id: priceId, unit_amount: 4900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } }] },
           current_period_start: now - 86400, current_period_end: now + 29 * 86400 } } })
       const signature = stripe.webhooks.generateTestHeaderString({ payload, secret })
       return POST(new NextRequest('http://localhost/api/webhooks/stripe', {
@@ -100,6 +101,16 @@ run('signed Stripe subscription events on migrated PostgreSQL', () => {
     expect(await Promise.all(result.map(response => response.json()))).toEqual([{ received: true }, { received: true, replay: true }])
     expect(await prisma.processedStripeEvent.count({ where: { id: event } })).toBe(1)
     expect(await prisma.subscriptionLifecycleEvent.count({ where: { stripeEventId: event } })).toBe(1)
+  })
+
+  it('applies a signed account offer to capacity and withdraws monitoring on cancellation', async () => {
+    const { owner, id, now, send } = await fixture(true)
+    expect((await send('evt_account_' + id, now, 'active', 'customer.subscription.updated')).status).toBe(200)
+    const paid = await loadEffectiveEntitlements(owner.id)
+    expect(paid?.maxSites).toBe(1)
+    expect(paid?.watchIntervals).toContain('weekly')
+    expect((await send('evt_end_' + id, now + 1, 'canceled', 'customer.subscription.deleted')).status).toBe(200)
+    expect(await loadEffectiveEntitlements(owner.id)).toMatchObject({ plan: 'FREE', maxSites: 1, watchIntervals: [] })
   })
 
   it('retains a same-second cancellation on the same subscription', async () => {

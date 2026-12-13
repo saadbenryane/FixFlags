@@ -212,7 +212,7 @@ export async function resolveAdminTarget(
         stripeSubscriptionId: true,
         stripePriceId: true,
         stripeCurrentPeriodEnd: true,
-        licensedSiteQuantity: true,
+        licensedSiteQuantity: true, accountPricedSubscription: true,
         stripeSubscriptionEventAt: true,
       },
     })

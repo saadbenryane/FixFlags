@@ -26,7 +26,7 @@ function client(account: CareAccount, count: number) {
     $executeRaw: vi.fn().mockResolvedValue(1),
     user: {
       findUnique: vi.fn().mockResolvedValue({
-        id:'user-1',lifecycleStatus:'ACTIVE',licensedSiteQuantity:0,entitlementGrants:[],auditsLimit:3,deepReviewsLimit:1,
+        id:'user-1',lifecycleStatus:'ACTIVE',licensedSiteQuantity:0,accountPricedSubscription:false,entitlementGrants:[],auditsLimit:3,deepReviewsLimit:1,
         plan: account.plan ?? 'FREE',
         subscriptionStatus: account.subscriptionStatus ?? 'ACTIVE',
         role: account.role ?? 'user',
@@ -49,7 +49,14 @@ describe('Product capacity', () => {
     )
   })
 
-  it('blocks a sixth Product on Pro', async () => {
+  it.each([['BUILDER', 1], ['TEAM', 5]] as const)('uses the included capacity for account-priced %s', (plan, limit) => {
+    const user = { id: 'bundle', role: 'user', lifecycleStatus: 'ACTIVE', subscriptionStatus: 'ACTIVE',
+      plan, licensedSiteQuantity: limit, accountPricedSubscription: true, auditsLimit: 30, deepReviewsLimit: -1 } as const
+    expect(resolveEffectiveEntitlements(user, []).maxSites).toBe(limit)
+    expect(resolveEffectiveEntitlements({ ...user, subscriptionStatus: 'CANCELED' }, []).maxSites).toBe(1)
+  })
+
+  it('blocks a sixth Product on legacy Pro', async () => {
     const tx = client({ plan: 'BUILDER' }, 5)
     await expect(assertCanCreateProduct(tx as never, 'user-1')).rejects.toEqual(
       new ProductLimitReached(5)
@@ -97,7 +104,7 @@ describe('Product capacity', () => {
   it('raises only maxSites and leaves paid features unchanged', () => {
     const user = {
       id: 'user-1', lifecycleStatus: 'ACTIVE' as const,
-      licensedSiteQuantity: 0, auditsLimit: 3, deepReviewsLimit: 1,
+      licensedSiteQuantity: 0, accountPricedSubscription: false, auditsLimit: 3, deepReviewsLimit: 1,
       plan: 'FREE' as const, subscriptionStatus: 'NONE' as const, role: 'user',
     }
     const base = resolveEffectiveEntitlements(user, [])
@@ -116,7 +123,7 @@ describe('Product capacity', () => {
   it('keeps missing, empty and whitespace configuration identical to the default', () => {
     const user = {
       id: 'user-1', lifecycleStatus: 'ACTIVE' as const,
-      licensedSiteQuantity: 0, auditsLimit: 3, deepReviewsLimit: 1,
+      licensedSiteQuantity: 0, accountPricedSubscription: false, auditsLimit: 3, deepReviewsLimit: 1,
       plan: 'FREE' as const, subscriptionStatus: 'NONE' as const, role: 'user',
     }
     env.SITE_LIMIT_OVERRIDE_USER_IDS = undefined
@@ -134,7 +141,7 @@ describe('Product capacity', () => {
     env.SITE_LIMIT_OVERRIDE_USER_IDS = parseSiteLimitOverrideUserIds('first,second,third,user-1')
     const user = {
       id: 'user-1', lifecycleStatus: 'ACTIVE' as const,
-      licensedSiteQuantity: 0, auditsLimit: 3, deepReviewsLimit: 1,
+      licensedSiteQuantity: 0, accountPricedSubscription: false, auditsLimit: 3, deepReviewsLimit: 1,
       plan: 'FREE' as const, subscriptionStatus: 'NONE' as const, role: 'user',
     }
     expect(resolveEffectiveEntitlements(user, []).maxSites).toBe(1)
@@ -151,7 +158,7 @@ describe('Product capacity', () => {
     env.SITE_LIMIT_OVERRIDE_USER_IDS = parseSiteLimitOverrideUserIds('user-1')
     const user = {
       id: 'user-1', lifecycleStatus: 'ACTIVE' as const,
-      licensedSiteQuantity: 0, auditsLimit: 3, deepReviewsLimit: 1,
+      licensedSiteQuantity: 0, accountPricedSubscription: false, auditsLimit: 3, deepReviewsLimit: 1,
       plan: 'FREE' as const, subscriptionStatus: 'NONE' as const, role: 'user',
     }
     resolveEffectiveEntitlements(user, [])

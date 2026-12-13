@@ -11,10 +11,16 @@ export const OPEN_BETA_ACCESS = true
  * waitlist-only. Internal plan TEAM displays as Team (it displayed as Studio
  * before 2026-11-11). Agency has no internal plan yet; its waitlist records TEAM.
  */
+function monthlyAccountOffer<const Dollars extends number, const Sites extends number>(dollars: Dollars, websites: Sites) {
+  return { price: `$${dollars}`, period: '/month', amountMinor: dollars * 100, websites } as const
+}
+
+export const ACCOUNT_OFFER_VERSION = 'account-v1'
+
 export const PLANNED_PAID_PRICING = {
-  BUILDER: { price: '$49', period: '/month', websites: 1 },
-  TEAM: { price: '$149', period: '/month', websites: 5 },
-  AGENCY: { price: '$399', period: '/month', websites: 25 },
+  BUILDER: monthlyAccountOffer(49, 1),
+  TEAM: monthlyAccountOffer(149, 5),
+  AGENCY: monthlyAccountOffer(399, 25),
 } as const
 
 export const PLANNED_ADD_ON_PRICING = {

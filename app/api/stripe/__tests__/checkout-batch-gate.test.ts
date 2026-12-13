@@ -43,13 +43,21 @@ function postCheckout(plan: string) {
 }
 
 describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
-  const stripe = { checkout: { sessions: { create: vi.fn() } } }
+  const stripe = {
+    prices: { retrieve: vi.fn() },
+    checkout: { sessions: { create: vi.fn() } },
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
     process.env.STRIPE_PAID_OPEN = 'true'
     getSession.mockResolvedValue({ user: { id: 'user-1', email: 'a@example.com' } })
     getStripe.mockReturnValue(stripe)
+    stripe.prices.retrieve.mockImplementation(async (id: string) => ({
+      active: true, product: { active: true }, billing_scheme: 'per_unit', currency: 'usd',
+      unit_amount: id === 'price_team' ? 14900 : 4900,
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    }))
     getAppUrl.mockReturnValue('http://localhost:3000')
     prismaMock.user.findUnique.mockResolvedValue({
       id: 'user-1',

@@ -31,6 +31,7 @@ model User {
   updatedAt                DateTime                     @updatedAt
   subscriptionStatus       SubscriptionStatus           @default(NONE)
   licensedSiteQuantity     Int                          @default(0)
+  accountPricedSubscription Boolean                      @default(false)
   stripeSubscriptionEventAt DateTime?
   preferredTools           String[]                     @default([])
   vibecodingLevel          String?

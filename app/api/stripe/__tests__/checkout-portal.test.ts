@@ -35,6 +35,7 @@ import { POST as portal } from '@/app/api/stripe/portal/route'
 
 describe('stripe checkout and portal routes', () => {
   const stripe = {
+    prices: { retrieve: vi.fn() },
     checkout: { sessions: { create: vi.fn() } },
     billingPortal: { sessions: { create: vi.fn() } },
   }
@@ -43,6 +44,11 @@ describe('stripe checkout and portal routes', () => {
     vi.clearAllMocks()
     getSession.mockResolvedValue({ user: { id: 'user-1', email: 'a@example.com' } })
     getStripe.mockReturnValue(stripe)
+    stripe.prices.retrieve.mockImplementation(async (id: string) => ({
+      active: true, product: { active: true }, billing_scheme: 'per_unit', currency: 'usd',
+      unit_amount: id === 'price_team' ? 14900 : 4900,
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    }))
     getAppUrl.mockReturnValue('http://localhost:3000')
     prismaMock.user.findUnique.mockResolvedValue({
       id: 'user-1',
@@ -142,16 +148,38 @@ describe('stripe checkout and portal routes', () => {
     expect(createArgs.metadata.discount_tier).toBeUndefined()
   })
 
-  it('licenses the subscription quantity to the current billable Site count', async () => {
+  it('charges once for the Team account and includes all five websites', async () => {
     prismaMock.project.count.mockResolvedValue(3)
     const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
-      method: 'POST',
-      body: JSON.stringify({ plan: 'BUILDER' }),
+      method: 'POST', body: JSON.stringify({ plan: 'TEAM' }),
     }))
     expect(response.status).toBe(200)
     const createArgs = stripe.checkout.sessions.create.mock.calls[0][0]
-    expect(createArgs.line_items).toEqual([{ price: 'price_builder', quantity: 3 }])
-    expect(createArgs.metadata.licensed_site_quantity).toBe('3')
+    expect(createArgs.line_items).toEqual([{ price: 'price_team', quantity: 1 }])
+    expect(createArgs.subscription_data.metadata).toMatchObject({ offer: 'account-v1', licensed_site_quantity: '5' })
     expect(prismaMock.project.count).toHaveBeenCalledWith({ where: { userId: 'user-1', deletedAt: null } })
+  })
+
+  it.each([['BUILDER', 2], ['TEAM', 6]])('refuses to multiply the %s price for extra websites', async (plan, count) => {
+    prismaMock.project.count.mockResolvedValue(count)
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan }),
+    }))
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('PLAN_CAPACITY_EXCEEDED')
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it.each([{ unit_amount: 2900 }, { active: false }, { currency: 'eur' }, { product: { active: false } },
+    { recurring: { interval: 'year', interval_count: 1, usage_type: 'licensed' } },
+    { recurring: null }, { transform_quantity: { divide_by: 2 } }])('refuses an incompatible Stripe price %o', async change => {
+    const price = await stripe.prices.retrieve('price_builder')
+    stripe.prices.retrieve.mockResolvedValueOnce({ ...price, ...change })
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan: 'BUILDER' }),
+    }))
+    expect(response.status).toBe(503)
+    expect((await response.json()).code).toBe('BILLING_PRICE_MISMATCH')
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
   })
 })
