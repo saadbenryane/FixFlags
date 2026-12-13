@@ -67,7 +67,7 @@ export function EmailPreferences({ ownerId, initial, nextSendAt, email, emailVer
     {confirmDialog}
     <CardHeader><CardTitle as="h2" className="text-base">{C.title}</CardTitle><CardDescription>{C.description}</CardDescription></CardHeader>
     <CardContent className="space-y-6">
-      <p className="text-sm text-muted-foreground">{C.recipient(email)}</p>
+      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{C.recipient(email)}</p>
       {blocked ? <p role="alert" className="rounded-card bg-muted p-4 text-sm">{C.blocked}</p> : null}
       <form onSubmit={save} className="space-y-5">
         <Field id="summary-cadence" label={C.frequency}>{props => <InteractiveSelect {...props} className={selectClass} disabled={busy}

@@ -10,6 +10,12 @@ vi.mock('next/navigation', () => ({ useRouter: () => navigation }))
 
 afterEach(() => { cleanup(); clearSettingsDrafts(); vi.useRealTimers(); vi.unstubAllGlobals() })
 const props = { ownerId: 'email-owner', initial: defaults, nextSendAt: null, email: 'owner@example.com', emailVerified: true, hasMonitoredSites: true }
+it('allows the whole recipient address to wrap on narrow screens', () => {
+  const email = 'customer+long-address-for-site-summaries@example.com'
+  render(<EmailPreferences {...props} email={email} />)
+  expect(screen.getByText(C.recipient(email))).toHaveClass('[overflow-wrap:anywhere]')
+})
+
 it('saves the chosen schedule and renders the confirmed server values', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true,
     notifications: { ...defaults, cadence: 'WEEKLY', nextSendAt: '2026-11-02T09:00:00.000Z' } }) })

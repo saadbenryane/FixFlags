@@ -17,8 +17,9 @@
 .result { display: flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); }
 .result i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
 .result svg { flex-shrink: 0; }
-.result[data-tone='attention'] { color: hsl(var(--brand)); }
-.result[data-tone='clear'] { color: hsl(var(--success)); }
+.result[data-tone='attention'] { color: hsl(var(--brand-strong)); }
+.result[data-tone='clear'] { color: hsl(var(--foreground)); }
+.result[data-tone='clear'] i { background: hsl(var(--success)); }
 .arrow { grid-column: 3; grid-row: 1 / 3; color: hsl(var(--muted-foreground)); }
 @container websites (min-width: 720px) {
   .site { grid-template-columns: 168px minmax(0, 1fr) minmax(260px, .85fr) 18px; gap: 28px; padding: 14px 24px 14px 14px; }
