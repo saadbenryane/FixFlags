@@ -39,7 +39,7 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
     }, capture, ...(reader && missingPage ? {
       missingPage: { path: missingPage.path, status: missingPage.status,
         lastPassedAt: missingPage.lastPassedAt?.toISOString(), detectedAt: missingPage.detectedAt?.toISOString() },
-      ...(reader === 'owner' && detail.fromRelease ? { fromRelease: true } : {}),
+      ...(reader === 'owner' && detail.fromRelease ? { fromRelease: true, releaseReportedAt: detail.releaseReportedAt } : {}),
     } : {}) })
     if (site.projectId && site.userId) after(() => recordSiteEvidenceRead({ projectId: site.projectId!, userId: site.userId!,
       flagId: flag.id, auditId: flag.sourceAuditId, area: flag.area, severity: flag.severity }).catch(() => undefined))

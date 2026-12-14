@@ -101,8 +101,8 @@ export function Header({
             !showNavigation
               ? 'grid-cols-[1fr_auto]'
               : isMarketing
-                ? // Desktop center nav needs lg+: at md (768) Pricing/Log in collide.
-                  'grid-cols-[auto_1fr_auto] lg:grid-cols-[1fr_auto_1fr]'
+                ? // Reserve space for the account actions until both sides fit symmetrically.
+                  'grid-cols-[auto_1fr_auto] xl:grid-cols-[1fr_auto_1fr]'
                 : 'grid-cols-[auto_1fr_auto]'
           )}
         >

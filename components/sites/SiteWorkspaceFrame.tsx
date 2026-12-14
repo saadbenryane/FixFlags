@@ -6,8 +6,8 @@ import { SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
 import styles from './SiteShell.module.css'
 
 /** Shared Site geometry also applies before its results load and during recovery. */
-export function SiteWorkspaceFrame({ mobileHeader, mobileNavigation, panelNavigation, current, overlay, children }: {
-  mobileHeader: ReactNode; mobileNavigation?: ReactNode; overlay?: ReactNode; children: ReactNode;
+export function SiteWorkspaceFrame({ mobileHeader, actions, panelNavigation, current, children }: {
+  mobileHeader: ReactNode; actions?: ReactNode; children: ReactNode;
   /** The Site's sections in the app panel, and the Site the panel's selector shows. */
   panelNavigation?: ReactNode; current?: SiteSwitcherSelection | null;
 }) {
@@ -17,7 +17,6 @@ export function SiteWorkspaceFrame({ mobileHeader, mobileNavigation, panelNaviga
     <div className={styles.canvas} data-site-content>
       <CustomerMain className="space-y-5">{children}</CustomerMain>
     </div>
-    {mobileNavigation}
-    {overlay}
+    {actions}
   </div>
 }

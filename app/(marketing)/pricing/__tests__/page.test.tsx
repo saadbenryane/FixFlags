@@ -44,7 +44,7 @@ describe('/pricing', () => {
     expect(route).toMatch(/PricingPage/)
   })
 
-  it('offers manual checks and one paid monitoring waitlist without advertising unvalidated prices', () => {
+  it('shows the Pro launch price with a waitlist and keeps monitoring out of Free', () => {
     renderPricing()
     expect(screen.getByRole('heading', { level: 1, name: PRICING.headline })).toBeVisible()
     expect(screen.getAllByRole('article')).toHaveLength(2)
@@ -54,10 +54,14 @@ describe('/pricing', () => {
     expect(free.getByRole('link', { name: 'Check my website free' })).toHaveAttribute('href', '#pricing-website-check')
     expect(free.getByText('Manual website checks')).toBeVisible()
     expect(free.queryByText(/uptime|scheduled|deploy/i)).not.toBeInTheDocument()
-    expect(pro.getByText('Coming soon')).toBeVisible()
+    expect(pro.getByText('$29')).toBeVisible()
+    expect(pro.getByText('USD per month at launch')).toBeVisible()
+    expect(pro.queryByRole('link', { name: 'Get Pro' })).not.toBeInTheDocument()
+    expect(pro.getByText('Weekly website checks')).toBeVisible()
     expect(pro.getByText('Uptime checks every 10 minutes')).toBeVisible()
     expect(pro.getByRole('link', { name: 'Join Pro waitlist' })).toHaveAttribute('href', '/waitlist/pro')
-    expect(document.body.textContent).not.toMatch(/\$[1-9]|add-ons|Agency|Team/)
+    expect(document.body.textContent).not.toMatch(/add-ons|Agency|Team/)
+    expect(document.querySelector('a[href="/billing"]')).toBeNull()
   })
 
   it('tells the Check. Flag. Fix. Verify. story across the eight areas', () => {

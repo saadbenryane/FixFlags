@@ -1,41 +1,28 @@
+import { Activity, ArrowRight } from 'lucide-react'
 import { PublicLink } from '@/components/marketing/public-site/PublicInteraction'
-import { ArrowRight } from 'lucide-react'
-import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
-import type { SiteCardArea } from '@/lib/sites/card-areas'
+import { CARE_HOME as C } from '@/lib/marketing/copy/care-homepage'
 import { HomepageUrlEntry } from './HomepagePrimitives'
+import { IncidentExample } from './IncidentExample'
 import s from './HomepageHero.module.css'
 
-export type HomepageDetailCard = SiteCardArea
+export type { SiteCardArea as HomepageDetailCard } from '@/lib/sites/card-areas'
 
-/** The promise, one line, and the URL box. The product itself follows as the visitor scrolls. */
 export function HomepageHero() {
   const [lead, follow] = C.hero.headline
   return <section className={s.hero}>
     <div className={s.atmosphere} aria-hidden="true"><span /><span /><span /></div>
-    <div className={s.copy}>
-      <strong className={s.category}>{C.hero.category}</strong>
-      <h1><span>{lead}</span>{' '}<span>{follow.slice(0, -1)}<span className={s.period}>{follow.slice(-1)}</span></span></h1>
-      <p className={s.description}>{C.hero.body}</p>
-      <HomepageUrlEntry className={s.entry} />
-      <p className={s.note}>{C.hero.setup}<PublicLink href={C.hero.sampleHref} target="sample">{C.hero.sampleAction}<ArrowRight size={14} aria-hidden="true" /></PublicLink></p>
-      <p className={s.schedule}>{C.hero.monitoring}</p>
-    </div>
-    <aside className={s.example} aria-label={C.hero.example.label}>
-      <div className={s.exampleHeader}>
-        <span>{C.hero.example.label}</span>
-        <span className={s.online}>{C.hero.example.status}</span>
+    <div className={s.layout}>
+      <div className={s.copy}>
+        <p className={s.category}><Activity size={20} strokeWidth={2.4} aria-hidden />{C.hero.category}</p>
+        <h1><span>{lead}</span>{' '}<span>{follow.slice(0, -1)}<span className={s.period}>{follow.slice(-1)}</span></span></h1>
+        <p className={s.description}>{C.hero.body}</p>
+        <HomepageUrlEntry className={s.entry} />
+        <p className={s.note}>{C.hero.setup}</p>
       </div>
-      <h2>{C.hero.example.issue}</h2>
-      <p>{C.hero.example.evidence}</p>
-      <dl className={s.observations}>
-        {C.hero.example.times.map(({ label, time }) => <div key={label}><dt>{label}</dt><dd>{time} {C.hero.example.timeZone}</dd></div>)}
-      </dl>
-      <details>
-        <summary>{C.hero.example.action}</summary>
-        <p>{C.hero.example.fix}</p>
-        <p className={s.recovery}>{C.hero.example.recovery}</p>
-        <p>{C.hero.example.scope}</p>
-      </details>
-    </aside>
+      <div className={s.demo}>
+        <IncidentExample />
+        <PublicLink className={s.sample} href={C.hero.sampleHref} target="sample">{C.hero.sampleAction}<ArrowRight size={15} aria-hidden /></PublicLink>
+      </div>
+    </div>
   </section>
 }

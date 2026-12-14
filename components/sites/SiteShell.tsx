@@ -9,8 +9,6 @@ import { useMe } from '@/hooks/useMe'
 import { useSiteNavigationContinuity } from '@/hooks/useSiteNavigationContinuity'
 import { useSiteDocumentTitle } from '@/hooks/useSiteDocumentTitle'
 import type { SiteHomeView } from '@/lib/sites/application/queries'
-import { cn } from '@/lib/utils'
-import { customerMobileBarClass } from '@/components/layout/customer-frame'
 import { type SitePresentation } from '@/lib/sites/presentation'
 import styles from './SiteShell.module.css'
 import { SupportProvider } from '@/components/live-support/SupportProvider'
@@ -27,7 +25,7 @@ import { BRAND } from '@/lib/marketing/copy/brand'
 import { ReportAuthGateProvider, useReportAuthGate } from '@/components/auth/ReportAuthGate'
 import { ReportMobileNav } from '@/components/layout/ReportAppRail'
 
-import { SiteWorkspaceNavigation, SITE_ROUTES as routes, type SiteRoute } from './SiteWorkspaceNavigation'
+import { SiteWorkspaceActions, SiteWorkspaceNavigation, SITE_ROUTES as routes, type SiteRoute } from './SiteWorkspaceNavigation'
 import { siteDetailContextHref, siteWorkspaceHref } from '@/lib/sites/workspace-location'
 import { SiteWorkspaceHeader } from './SiteWorkspaceHeader'
 import { SiteWorkspaceFrame } from './SiteWorkspaceFrame'
@@ -116,10 +114,12 @@ function SiteShellContent({
 
   return <SiteWorkspaceFrame current={{ id: siteId, host, name: ownsSite ? identity.name : host }} panelNavigation={navigation('Site')} mobileHeader={<><Logo variant="lockup" size="sm" href={signedIn ? '/dashboard' : '/'} />
       <ReportMobileNav showAdmin={user?.isAdmin} />
-    </>} mobileNavigation={<SiteWorkspaceNavigation activeRoute={activeRoute} label="Mobile Site" showSettings={showSettings} foldIntegrations mobile className={cn(customerMobileBarClass, 'md:hidden')}
-      renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />}
-    overlay={<LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${managesSite}`} siteId={siteId}
-      host={host} ownsSite={managesSite} ownerId={managesSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />}>
+    </>} actions={<SiteWorkspaceActions>
+      <SiteWorkspaceNavigation activeRoute={activeRoute} label="Mobile Site" showSettings={showSettings} foldIntegrations mobile className="min-w-0 flex-1 md:hidden"
+        renderItem={({ id, selected, className, content }) => <Link key={id} href={navigationHref(id)} prefetch={onWorkspaceNavigate && id !== 'settings' ? false : undefined} onClick={event => openWorkspace(event, id)} aria-current={selected ? 'page' : undefined} className={className}>{content}</Link>} />
+      <LazySiteChat key={`${siteId}:${chatFlag?.id ?? 'site'}:${managesSite}`} siteId={siteId}
+        host={host} ownsSite={managesSite} ownerId={managesSite ? user?.id ?? null : null} flagId={chatFlag?.id} flagTitle={chatFlag?.title} />
+    </SiteWorkspaceActions>}>
         <SiteWorkspaceHeader identity={<>
         {canvasTitle == null ? <h1 tabIndex={-1} className={styles.siteTitle}><Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link></h1>
           : <Link href={routeHref(siteId, 'home')} prefetch={onWorkspaceNavigate ? false : undefined} onClick={event => openWorkspace(event, 'home')} className={styles.domain}>{host}</Link>}

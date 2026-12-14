@@ -24,6 +24,7 @@ export const siteFlagPanelSchema = z.object({
     lastPassedAt: z.string().datetime().optional(), detectedAt: z.string().datetime().optional(),
   }).optional(),
   fromRelease: z.boolean().optional(),
+  releaseReportedAt: z.string().datetime().optional(),
   capture: z.object({ url: z.string(), recordedAt: z.string() }).nullable(),
 })
 export type SiteFlagPanelData = z.infer<typeof siteFlagPanelSchema>

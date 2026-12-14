@@ -4,11 +4,11 @@ const [CHECK, FLAG, FIX, VERIFY] = PRODUCT_STORY.loop
 
 /**
  * The homepage story: one sample Flag on a controlled demo store, from check to verified fix.
- * The visitor scrolls through the steps while the same phone capture stays in view.
+ * The visitor chooses a step and the corresponding captured evidence stays in view.
  */
 export const SIGNATURE_SEQUENCE = {
   title: PRODUCT_STORY.loop.map(step => `${step}.`).join(' '),
-  label: 'Sample check on a controlled demo store. No payment or order was made.',
+  label: 'Demo store · No orders placed or payments made',
   phone: {
     /** The Check step walks the store: its home page, then the product page, then the tap that fails. */
     home: '/marketing/evidence/store-home.png',
@@ -18,11 +18,12 @@ export const SIGNATURE_SEQUENCE = {
     after: '/marketing/evidence/purchase-verified.png',
     afterAlt: 'Canvas Tote product page on a phone after the fix. The cart shows 1 item and Checkout is available.',
   },
+  heading: 'What happens in a check?',
   steps: [
-    { id: 'check', tab: CHECK, caption: 'We open your live site and try it like a visitor.', points: ['A real browser', 'Phone and desktop', 'Your live site'] },
-    { id: 'flag', tab: FLAG, caption: 'A Flag shows what went wrong and where.', points: ['Screenshot', 'What happened', 'What should happen'] },
-    { id: 'fix', tab: FIX, caption: 'Get the steps to fix it yourself or share them with your team.', points: [] },
-    { id: 'verify', tab: VERIFY, caption: 'We recheck your live site ourselves and keep the receipt.', points: ['Same page', 'Same action', 'Before and after'] },
+    { id: 'check', tab: CHECK, caption: 'A browser opens a product page and taps Add to cart.' },
+    { id: 'flag', tab: FLAG, caption: 'The cart stays empty. A screenshot shows exactly where the shopper got stuck.' },
+    { id: 'fix', tab: FIX, caption: 'Copy the repair steps for your developer or AI builder.' },
+    { id: 'verify', tab: VERIFY, caption: 'After you publish, recheck the same button. This time the tote appears in the cart.' },
   ],
   check: {
     title: 'Checking everydaygoods.example',
@@ -46,8 +47,6 @@ export const SIGNATURE_SEQUENCE = {
       'Expected: the product appears in the cart.',
       'Stop before payment or placing an order.',
     ],
-    copy: 'Copy fix instructions',
-    copied: 'Copied',
   },
   receipt: {
     stamp: 'Verified',

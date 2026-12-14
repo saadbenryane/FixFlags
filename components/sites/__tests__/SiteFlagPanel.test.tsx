@@ -311,12 +311,14 @@ it('shows one recorded response and its window before the repair, with a link to
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
     ...payload({ checkId: 'broken-internal-links', pageUrl: 'https://example.com/shop?ref=test' }),
     missingPage: { path: '/quote', status: 404, lastPassedAt: '2026-12-01T10:00:00Z', detectedAt: '2026-12-02T12:00:00Z' },
-    fromRelease: true,
+    fromRelease: true, releaseReportedAt: '2026-12-02T11:52:00Z',
   })))
   render(panel(viewFixture()), { wrapper })
   expect(await screen.findByText('/quote returned HTTP 404 (page not found).')).toBeVisible()
-  expect(screen.getByText('Last passed').parentElement?.querySelector('time')).toHaveAttribute('datetime', '2026-12-01T10:00:00Z')
-  expect(screen.getByText('Failure observed').parentElement?.querySelector('time')).toHaveAttribute('datetime', '2026-12-02T12:00:00Z')
+  expect(screen.getByText('Last passed').closest('dl > div')?.querySelector('time')).toHaveAttribute('datetime', '2026-12-01T10:00:00Z')
+  expect(screen.getByText('Deployment reported').closest('dl > div')?.querySelector('time')).toHaveAttribute('datetime', '2026-12-02T11:52:00Z')
+  expect(screen.getByText(/timing alone can’t confirm/i)).toBeVisible()
+  expect(screen.getByText('Failure observed').closest('dl > div')?.querySelector('time')).toHaveAttribute('datetime', '2026-12-02T12:00:00Z')
   expect(screen.getByRole('link', { name: 'Review the deployment in Timeline' })).toBeVisible()
   expect(screen.getByText('/shop')).toBeVisible()
 })

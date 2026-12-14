@@ -7,12 +7,12 @@ function example<const I extends string>(id: I, label: string) { return { id, la
  * The full list stays in the product (`lib/audit/coverage-catalog`); each example must match it.
  */
 const AREAS = [
-  { id: 'uptime', name: CARD_CATALOG.uptime.name, benefit: 'Know when your website can’t be reached.', examples: [example('uptime.response', 'Whether the page responds'), example('uptime.schedule', 'Scheduled availability checks'), example('uptime.recovery', 'Checking that the website is back online')] },
-  { id: 'site', name: CARD_CATALOG.site.name, benefit: 'Find the pages your visitors can’t reach.', examples: [example('pages.internal-links', 'Internal links'), example('pages.action-destinations', 'Where the main buttons lead'), example('pages.blank-dead-end', 'Blank pages and dead ends')] },
   { id: 'conversion', name: CARD_CATALOG.conversion.name, benefit: 'Spot the steps that stop visitors moving forward.', examples: [example('conversion.checkout-entry', 'Product, cart, and checkout entry'), example('conversion.journey-failures', 'Steps that fail, loop, get stuck, or lead nowhere'), example('conversion.overlays', 'Overlays blocking buttons, forms, or navigation')] },
-  { id: 'security', name: CARD_CATALOG.security.name, benefit: 'Check your connection and browser protections.', examples: [example('security.https', 'HTTPS'), example('security.mixed-content', 'Mixed content'), example('security.privacy', 'Privacy policy')] },
+  { id: 'site', name: CARD_CATALOG.site.name, benefit: 'Find the pages your visitors can’t reach.', examples: [example('pages.internal-links', 'Internal links'), example('pages.action-destinations', 'Where the main buttons lead'), example('pages.blank-dead-end', 'Blank pages and dead ends')] },
+  { id: 'uptime', name: CARD_CATALOG.uptime.name, benefit: 'Know when your website can’t be reached.', examples: [example('uptime.response', 'Whether the page responds'), example('uptime.schedule', 'Scheduled availability checks'), example('uptime.recovery', 'Checking that the website is back online')] },
   { id: 'performance', name: CARD_CATALOG.performance.name, benefit: 'See what’s slowing your visitors down.', examples: [example('performance.loading', 'Mobile and desktop loading'), example('performance.lcp', 'How soon the main content appears (LCP)'), example('performance.images', 'Image optimization')] },
   { id: 'search', name: CARD_CATALOG.search.name, benefit: 'Check that search engines can reach you.', examples: [example('search.presentation', 'Page titles and meta descriptions'), example('search.indexing', 'Instructions that allow or block search listings'), example('search.open-graph', 'Titles and descriptions for shared links')] },
+  { id: 'security', name: CARD_CATALOG.security.name, benefit: 'Check your connection and browser protections.', examples: [example('security.https', 'HTTPS'), example('security.mixed-content', 'Mixed content'), example('security.privacy', 'Privacy policy')] },
   { id: 'tracking', name: CARD_CATALOG.tracking.name, benefit: 'Find gaps in your website’s tracking.', examples: [example('tracking.page-tags', 'Analytics tags across public pages'), example('tracking.absence', 'Missing analytics setup'), example('tracking.tools', 'Detected analytics tools')] },
   { id: 'accessibility', name: CARD_CATALOG.accessibility.name, benefit: 'Find barriers to reading, navigating, and taking action.', examples: [example('accessibility.contrast', 'Color contrast'), example('accessibility.labels', 'Form labels and embedded-frame titles'), example('accessibility.targets', 'Mobile tap-target sizes')] },
 ] as const satisfies readonly { id: SiteCardArea; name: string; benefit: string; examples: readonly { id: string; label: string }[] }[]
@@ -27,6 +27,8 @@ export const HOMEPAGE_CHECK_COVERAGE = {
   label: 'What we check',
   titleLines: [`${AREAS.length} areas.`, 'Checked like a visitor.'] as const,
   body: 'A page can load while its checkout is broken. So we open your public pages and try the main buttons, the way your visitors would.',
+  previous: 'Previous check area',
+  next: 'Next check area',
   explore: (name: string) => `Explore ${name} checks`,
   detailTitle: (name: string) => `${name} checks`,
   detailAction: 'Check your website',

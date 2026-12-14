@@ -178,7 +178,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
           <div className={`${styles.evidenceGrid} ${showActions && !needsReview ? styles.withActions : ''}`}>
             {missingPage && resolution.kind !== 'proven' ? (
               <MissingPageObservation observation={missingPage} className={styles.observation} siteId={resolvedId}
-                open={resolution.kind === 'open'} fromRelease={detail.fromRelease} />
+                open={resolution.kind === 'open'} fromRelease={detail.fromRelease} releaseReportedAt={detail.releaseReportedAt} />
             ) : null}
             {/* Confirmed open problems lead with repair; uncertain ones lead with their evidence. */}
             {showActions && !needsReview ? (

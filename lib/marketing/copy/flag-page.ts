@@ -9,7 +9,9 @@ export const FLAG_PAGE_COPY = {
     ? `${path} returned HTTP 200, but the page showed a missing-page message.`
     : `${path} returned HTTP ${status} (${status === 410 ? 'gone' : 'page not found'}).`,
   lastPassed: 'Last passed',
+  deployed: 'Deployment reported',
   detected: 'Failure observed',
+  deploymentContext: 'GitHub reported a deployment between checks. The timing alone can’t confirm what broke the link.',
   observationWindow: 'The link failed between these checks. The exact time and cause are unknown.',
   nextStep: 'Check the address. If it’s correct, restore the page or redirect the link.',
   expected: 'What should happen',

@@ -1,11 +1,12 @@
 import type { AccountChecksView } from '@/lib/sites/accounts/contracts'
 import type { PublicConnection } from '@/lib/sites/connections/match'
-import { uptimeTimeline, type UptimeHistory, type UptimeProbeView } from '@/lib/uptime/domain'
+import { SAMPLE_CHECKED_AT, SAMPLE_DOMAIN } from './care-homepage'
+import { UPTIME_INTERVAL_MS, uptimeTimeline, type UptimeHistory, type UptimeProbeView } from '@/lib/uptime/domain'
 
 export const DASHBOARD_PREVIEW_COPY = {
   sample: 'Example website. Changes stay in this preview.',
   accountSample: 'Example website. Account changes stay in this preview.',
-  checkedAt: '2026-09-14T09:00:00.000Z',
+  checkedAt: SAMPLE_CHECKED_AT,
   shop: 'everyday-goods.myshopify.com',
   findings: '3 Flags need attention.',
   connected: (name: string) => `${name} connected in this preview.`,
@@ -27,10 +28,13 @@ export const SAMPLE_ACCOUNT_CHECKS: AccountChecksView = {
 }
 
 const sampleUptimeEnd = Date.parse(DASHBOARD_PREVIEW_COPY.checkedAt)
-const sampleUptimeUrl = 'https://www.examplesites.com/'
-const sampleProbes: UptimeProbeView[] = Array.from({ length: 288 }, (_, index) => {
-  const at = new Date(sampleUptimeEnd - (287 - index) * 5 * 60_000).toISOString()
-  const failed = index >= 260 && index < 266
+const sampleUptimeUrl = `https://${SAMPLE_DOMAIN}/`
+const slots = 86_400_000 / UPTIME_INTERVAL_MS
+const firstFailure = slots - 14
+const recovery = firstFailure + 3
+const sampleProbes: UptimeProbeView[] = Array.from({ length: slots }, (_, index) => {
+  const at = new Date(sampleUptimeEnd - (slots - 1 - index) * UPTIME_INTERVAL_MS).toISOString()
+  const failed = index >= firstFailure && index < recovery
   return { id: `sample-probe-${index}`, scheduledAt: at, observedAt: at, attempt: 1, confirmed: failed,
     targetUrl: sampleUptimeUrl, finalUrl: sampleUptimeUrl, result: failed ? 'FAILED' : 'ONLINE', reason: failed ? 'response_error' : 'response_received', statusCode: failed ? 503 : 200, durationMs: failed ? 820 : 180,
   }
@@ -38,9 +42,9 @@ const sampleProbes: UptimeProbeView[] = Array.from({ length: 288 }, (_, index) =
 
 export function sampleUptimeHistory(window: UptimeHistory['window']): UptimeHistory {
   return { enabled: true, targetUrl: sampleUptimeUrl, state: 'online', lastCheckedAt: DASHBOARD_PREVIEW_COPY.checkedAt,
-    nextCheckAt: new Date(sampleUptimeEnd + 5 * 60_000).toISOString(), openIncidentCount: 0,
+    nextCheckAt: new Date(sampleUptimeEnd + UPTIME_INTERVAL_MS).toISOString(), openIncidentCount: 0,
     segments: uptimeTimeline(sampleProbes, new Date(sampleUptimeEnd), window), window, probes: sampleProbes.slice(-12).toReversed(),
-    incidents: [{ id: 'sample-incident', targetUrl: sampleUptimeUrl, startedAt: sampleProbes[260].observedAt, confirmedAt: sampleProbes[260].observedAt, recoveredAt: sampleProbes[266].observedAt, supersededAt: null, reason: 'response_error' }], nextCursor: null,
+    incidents: [{ id: 'sample-incident', targetUrl: sampleUptimeUrl, startedAt: sampleProbes[firstFailure].observedAt, confirmedAt: sampleProbes[firstFailure].observedAt, recoveredAt: sampleProbes[recovery].observedAt, supersededAt: null, reason: 'response_error' }], nextCursor: null,
   }
 }
 

@@ -5,28 +5,15 @@
 .home a, .home button, .dialog a, .dialog button { -webkit-tap-highlight-color: transparent; transition: color 180ms, background-color 180ms, border-color 180ms; }
 .home a:focus-visible, .home button:focus-visible, .dialog a:focus-visible, .dialog button:focus-visible, .dialog textarea:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }
 .entry { position: relative; width: 100%; max-width: 620px; margin: 30px auto 0; scroll-margin-top: 105px; }
-/* The composer: the URL entry presented as the place you hand the agent its task, with a living glow edge. */
-.entry::before { content: ''; position: absolute; inset: -3px; z-index: 0; border-radius: 21px; pointer-events: none;
-  background: conic-gradient(from var(--composer-angle), hsl(var(--brand) / 0), hsl(var(--brand) / .75), hsl(36 100% 60% / .7), hsl(var(--brand) / 0) 45%, hsl(222 80% 70% / .35) 70%, hsl(var(--brand) / 0));
-  filter: blur(16px); opacity: .55; transition: opacity var(--motion-fast) var(--ease-out); }
-.entry:focus-within::before { opacity: .9; }
-.entry::after { content: ''; position: absolute; inset: -1px; z-index: 0; border-radius: 19px; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--composer-angle), hsl(var(--brand) / .1), hsl(var(--brand) / .7), hsl(36 100% 60% / .55), hsl(var(--brand) / .1) 50%, hsl(var(--brand) / .1));
-  -webkit-mask: linear-gradient(hsl(0 0% 0%) 0 0) content-box, linear-gradient(hsl(0 0% 0%) 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .entry > * { position: relative; z-index: 1; }
 .entry :global([data-audit-entry]) { border-color: transparent; border-radius: 18px; padding: 8px; background: hsl(var(--window)); box-shadow: var(--shadow-window-lifted); }
 .entry :global([data-audit-entry]:focus-within) { border-color: hsl(var(--brand) / .55); animation: none; box-shadow: 0 0 0 4px hsl(var(--brand) / .12), var(--shadow-window-lifted); }
 .entry :global([data-audit-entry] input) { height: 52px; min-height: 52px; font-size: var(--text-base); }
-.entry button[type='submit'] { height: 46px; min-height: 46px; min-width: 186px; padding-inline: 18px; gap: 8px; border-radius: 12px; font-size: var(--text-md); font-weight: 600; color: hsl(var(--primary-foreground)); }
-@property --composer-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-@media (prefers-reduced-motion: no-preference) {
-  .entry::before, .entry::after { animation: composer-orbit 9s linear infinite; }
-}
-@keyframes composer-orbit { to { --composer-angle: 360deg; } }
+.entry button[type='submit'] { height: 46px; min-height: 46px; min-width: 186px; padding-inline: 18px; gap: 8px; border-radius: 12px; font-size: var(--text-md); font-weight: 600; color: hsl(var(--brand-foreground)); }
 .entry button[type='submit']:hover { background: hsl(var(--brand-control-hover)); }
 .textLink { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--text-caption); font-weight: 550; }
 .textLink:hover { color: hsl(var(--foreground)); text-decoration: underline; text-underline-offset: 4px; }
-.section { padding: clamp(80px, 10vw, 136px) max(24px, calc((100% - 1120px) / 2)); scroll-margin-top: 90px; }
+.section { padding: clamp(44px, 6vw, 80px) max(24px, calc((100% - 1120px) / 2)); scroll-margin-top: 90px; }
 
 .final h2 { font-size: clamp(30px, 3.7vw, 48px); font-weight: 600; letter-spacing: var(--tracking-display); line-height: 1.14; }
 .board { position: relative; container: sample-board / inline-size; display: grid; grid-template-columns: var(--site-account-rail-width) minmax(0, 1fr); overflow: hidden; border: 0; border-radius: 20px; background: hsl(var(--background)); box-shadow: var(--shadow-board); }

@@ -1,4 +1,4 @@
-import { latestReleaseCheckedAudit } from '@/lib/integrations/release-observations'
+import { checkedDeploymentReportedAt } from '@/lib/integrations/release-observations'
 import { releaseConfig } from '@/lib/integrations/release-app'
 import { missingPageObservation } from './link-timing'
 import { monitoringAccess } from '@/lib/billing/monitoring-access'
@@ -418,7 +418,7 @@ async function readSiteBoardFlag(site: SiteRecord, flagId: string, reader: FlagR
     }
   }
   let missingPage
-  let fromRelease = false
+  let reportedAt: Date | null = null
   if (reader && site.projectId && site.userId && flag.checkId === 'broken-internal-links' &&
       flag.sourceFlagIds?.length === 1 && !flag.supportingEvidenceUnreadable) {
     const source = await prisma.flag.findFirst({
@@ -429,8 +429,12 @@ async function readSiteBoardFlag(site: SiteRecord, flagId: string, reader: FlagR
     if (source) {
       missingPage = await missingPageObservation(site.projectId, site.userId, source)
       if (missingPage && reader === 'owner' && releaseConfig())
-        fromRelease = await latestReleaseCheckedAudit(site.projectId, site.userId, source.auditId)
+        reportedAt = await checkedDeploymentReportedAt(site.projectId, site.userId, source.auditId)
     }
   }
-  return { site, flag, capture, missingPage, fromRelease }
+  // Only a deployment strictly between comparable observations can appear between them.
+  const releaseReportedAt = reportedAt && missingPage?.lastPassedAt && missingPage.detectedAt &&
+    missingPage.lastPassedAt < reportedAt && reportedAt < missingPage.detectedAt
+    ? reportedAt.toISOString() : undefined
+  return { site, flag, capture, missingPage, fromRelease: Boolean(reportedAt), releaseReportedAt }
 }

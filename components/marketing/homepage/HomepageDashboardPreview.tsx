@@ -45,7 +45,7 @@ export function HomepageDashboardPreview({ onOpen, onOpenFlag, onCopyFlag, onCop
   const [notifications, setNotifications] = useState<NotificationLevel>('FLAGS')
   const [recovery, setRecovery] = useState(true)
   const [scheduleOpen, setScheduleOpen] = useState(false)
-  const [schedule, setSchedule] = useState<MonitoringSchedule>({ every: 1, unit: 'days' })
+  const [schedule, setSchedule] = useState<MonitoringSchedule>({ every: 1, unit: 'weeks' })
   const [paused, setPaused] = useState(false)
   const shop = P.shop
   const [shopConnected, setShopConnected] = useState(true)
@@ -55,11 +55,10 @@ export function HomepageDashboardPreview({ onOpen, onOpenFlag, onCopyFlag, onCop
   const [accountMessage, setAccountMessage] = useState<string | null>(null)
   const referenceTime = Date.parse(P.checkedAt) + 15 * 60_000
   const nextRunAt = schedule && !paused ? new Date(Date.parse(P.checkedAt) + scheduleMilliseconds(schedule)).toISOString() : null
-  const timeline = C.monitoring.timeline.map(event => ({ ...event, dateTime: `2026-09-${event.id.slice(-2)}T09:00:00.000Z`, flags: 'flags' in event ? event.flags.map(flag => ({ ...flag, onOpen: (trigger: HTMLElement) => {
+  const timeline = C.monitoring.timeline.map(event => ({ ...event, flags: 'flags' in event ? event.flags.map(flag => ({ ...flag, onOpen: (trigger: HTMLElement) => {
     const category = S.categories.find(card => sampleFlagsForCategory(card).includes(flag.id as SampleFlagId))
     if (category) onOpenFlag(category, flag.id as SampleFlagId, trigger, 'timeline')
   } })) : [] }))
-  const summaryItems = S.summaryItems.filter(item => !('id' in item) || item.id !== 'monitoring')
   const renderCard = (card: SampleCategory, layout: 'card' | 'row') => {
     const Frame = layout === 'row' ? 'div' : 'article'
     return <Frame key={card.id} aria-label={layout === 'card' ? card.name : undefined}><BoardCard compact name={card.name} status={card.status} state={card.state} answer={card.answer} detail={layout === 'row' ? card.context : undefined} icon={card.id} flagCount={card.flagCount} freshness={S.freshness}
@@ -97,7 +96,7 @@ export function HomepageDashboardPreview({ onOpen, onOpenFlag, onCopyFlag, onCop
           { auditId: 'sample', device: 'desktop', previous: false, url: HOMEPAGE_EVIDENCE.site, pageUrl: `https://${C.boardLabel}/`, viewport: '720 × 440', recordedAt: P.checkedAt },
           { auditId: 'sample', device: 'mobile', previous: false, url: HOMEPAGE_EVIDENCE.siteMobile, pageUrl: `https://${C.boardLabel}/`, viewport: '390 × 844', recordedAt: P.checkedAt },
         ]}
-          summaryItems={summaryItems} summaryLabel={S.summaryLabel} technologies={S.technologies}
+          summaryItems={S.summaryItems} summaryLabel={S.summaryLabel} technologies={S.technologies}
           onSelectSummary={item => {
             if (item.id === 'pages') { setView('pages'); requestAnimationFrame(() => navigationItems.current.get('pages')?.focus()) }
             else { setView('home'); document.getElementById('sample-website-checks')?.focus() }

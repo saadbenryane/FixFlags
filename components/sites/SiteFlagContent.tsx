@@ -51,7 +51,7 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
         ? <p className="text-sm text-muted-foreground">{MONITORING_COPY.recoveryScope[view.watch.state]}</p> : null}
       {!resolved && !dismissed && !verifying && !stale && flag.verificationFeedback ? <FlagVerificationNotice feedback={flag.verificationFeedback} /> : null}
       {showObservation && <MissingPageObservation observation={observation} siteId={siteId}
-        open={!needsReview && !verifying} fromRelease={data?.fromRelease} />}
+        open={!needsReview && !verifying} fromRelease={data?.fromRelease} releaseReportedAt={data?.releaseReportedAt} />}
       {!needsReview ? repairActions : null}
       {flag.pageUrl || otherPaths.length ? <div className="text-sm">
         <p className="text-xs font-medium text-muted-foreground">{C.seenOn}</p>

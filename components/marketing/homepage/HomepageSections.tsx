@@ -3,7 +3,7 @@
 import { InteractiveButton } from '@/components/ui/interactive-controls'
 import Link from 'next/link'
 import { NOTIFICATION_EMAIL_COPY as EMAIL } from '@/lib/marketing/copy/notification-emails'
-import { ArrowRight, Bell, Check, ChevronDown, Flag } from 'lucide-react'
+import { Activity, ArrowRight, Bell, Check, ChevronDown, Flag, Search, ShoppingCart } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { BrandClosing } from '@/components/marketing/BrandClosing'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
@@ -17,13 +17,20 @@ export type HomepageCopyResult = { source: HomepageCopySource; message: string }
 
 const N = C.notifications
 
+const outcomeIcons = { search: Search, cart: ShoppingCart, availability: Activity }
+
 export function HomepageOutcomes() {
   return <ul className={t.outcomes}>
-    {C.outcomes.map(outcome => <li key={outcome.title}>
-      <h2>{outcome.title}</h2>
-      <p>{outcome.body}</p>
-      <Link href={outcome.href} className={t.outcomeLink}>{outcome.example}<ArrowRight size={16} aria-hidden /></Link>
-    </li>)}
+    {C.outcomes.map(({ id, href, title, example }) => {
+      const Icon = outcomeIcons[id]
+      return <li key={id}>
+        <Link href={href} className={t.outcomeLink}>
+          <span><Icon size={21} aria-hidden /></span>
+          <div><h2>{title}</h2><p>{example}</p></div>
+          <ArrowRight size={16} aria-hidden />
+        </Link>
+      </li>
+    })}
   </ul>
 }
 
@@ -39,20 +46,14 @@ export function HomepageQuestions() {
 }
 
 export function HomepageBusiness() {
-  return <section className={t.business} aria-labelledby="homepage-business-title">
-    <h2 id="homepage-business-title">{C.business.title}</h2>
-    <p>{C.business.body}</p>
+  return <div className={t.business}>
     <Link className={s.textLink} href="/solutions">{C.business.action}<ArrowRight size={16} aria-hidden /></Link>
-  </section>
+  </div>
 }
 
-/** After launch: a fortnight of daily checks on the example site, the one email that mattered, and when FixFlags writes. */
 export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTMLButtonElement) => void }) {
   return <section className={s.section} aria-labelledby="homepage-loop-heading">
-    <MarketingSectionHeader id="homepage-loop-heading" label={N.label} lines={N.titleLines} lede={N.body} align="center">
-      <p className={t.cadence}>{N.cadence}</p>
-      <div className={t.alerts}><span>{N.alertsLabel}</span><ul>{N.alerts.map(alert => <li key={alert}>{alert}</li>)}</ul></div>
-    </MarketingSectionHeader>
+    <MarketingSectionHeader id="homepage-loop-heading" label={N.label} lines={N.titleLines} lede={N.body} align="center" />
     <figure className={t.watch}>
       <figcaption>{N.sampleLabel}</figcaption>
       <div className={t.watchBoard}>

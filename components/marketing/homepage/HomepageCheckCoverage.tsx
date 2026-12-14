@@ -3,7 +3,7 @@
 import { InteractiveButton } from '@/components/ui/interactive-controls'
 import { useRef, useState } from 'react'
 import Image from 'next/image'
-import { ArrowRight, ArrowUpRight, Check, CircleAlert, Code2, FileText, LockKeyhole, MousePointer2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, Code2, FileText, LockKeyhole, MousePointer2 } from 'lucide-react'
 import { ResponsiveDepth } from '@/components/sites/ResponsiveDepth'
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
@@ -45,11 +45,28 @@ export function CheckPreview({ area }: { area: CheckArea }) {
 
 export function HomepageCheckCoverage() {
   const [selected, setSelected] = useState<CheckArea | null>(null)
+  const gallery = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState(0)
+  function move(offset: number) {
+    const card = gallery.current?.children[position + offset]
+    card?.scrollIntoView({ block: 'nearest', inline: 'start' })
+  }
   const opener = useRef<HTMLElement | null>(null)
   const area = C.checks.areas.find(item => item.id === selected)
   return <><section className={`${s.section} ${t.coverage}`} id="flag-example" aria-labelledby="check-coverage-title">
     <MarketingSectionHeader id="check-coverage-title" label={C.checks.label} lines={C.checks.titleLines} lede={C.checks.body} align="center" />
-    <div className={t.checkGrid}>{C.checks.areas.map(area => {
+    <div className={t.browse}>
+      <InteractiveButton type="button" aria-label={C.checks.previous} disabled={!position} onClick={() => move(-1)}><ArrowLeft size={18} aria-hidden /></InteractiveButton>
+      <span aria-live="polite">{C.checks.areas[position].name} · {position + 1} / {C.checks.areas.length}</span>
+      <InteractiveButton type="button" aria-label={C.checks.next} disabled={position === C.checks.areas.length - 1} onClick={() => move(1)}><ArrowRight size={18} aria-hidden /></InteractiveButton>
+    </div>
+    <div className={t.checkGrid} ref={gallery} onScroll={({ currentTarget }) => {
+      const [first, second] = currentTarget.children
+      const stride = second.getBoundingClientRect().left - first.getBoundingClientRect().left
+      if (stride <= 0) return setPosition(0)
+      const index = Math.round(currentTarget.scrollLeft / stride)
+      setPosition(Math.max(0, Math.min(C.checks.areas.length - 1, index)))
+    }}>{C.checks.areas.map(area => {
       const Icon = AREA_ICONS[area.id]
       return <article className={t.checkCard} data-area={area.id} key={area.id}>
         <h3><InteractiveButton type="button" aria-label={C.checks.explore(area.name)} onClick={event => { opener.current = event.currentTarget; setSelected(area.id) }}><Icon size={19} strokeWidth={1.6} aria-hidden="true" /><span>{area.name}</span><ArrowUpRight size={16} aria-hidden="true" /></InteractiveButton></h3>

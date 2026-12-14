@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client'
 import { hashPassword } from 'better-auth/crypto'
 import { PUBLIC_LINK_VERIFICATION_RULE, publicLinkContext } from '../lib/audit/checks/destination-evidence'
 import { RELEASE_COPY as releases } from '../lib/marketing/copy/release-checks'
+import { SITE_AGENT_COPY } from '../lib/marketing/copy/site-agent'
 import { CARE_HOME } from '../lib/marketing/copy/care-homepage'
 
 async function recordChecks(db: PrismaClient, userId: string, projectId: string, flagId: string) {
@@ -84,16 +85,32 @@ test('an owner follows the alert, copies a fix and reviews the production releas
     await expect(consent).toBeVisible()
     await consent.click()
     await review(page, 'home')
-    await exact(CARE_HOME.hero.example.action).press('Enter')
-    await expect(exact(CARE_HOME.hero.example.recovery)).toBeVisible()
+    await page.locator('button[data-event="release"]').press('Enter')
+    await expect(exact(CARE_HOME.hero.example.release.title)).toBeVisible()
+    await exact(CARE_HOME.hero.example.release.next).press('Enter')
+    await exact(CARE_HOME.hero.example.failed.next).press('Enter')
+    await expect(exact(CARE_HOME.hero.example.fix.title)).toBeVisible()
+    await exact(CARE_HOME.hero.example.fix.next).press('Enter')
+    await expect(exact(CARE_HOME.hero.example.verified.title)).toBeVisible()
 
     const login = await page.request.post('/api/auth/sign-in/email', { headers: { origin }, data: { email, password } })
     expect(login.ok()).toBeTruthy()
     await page.goto(`/sites/${projectId}/flags/${flagId}?source=watch-email`)
     await expect(exact('Last passed')).toBeVisible()
+    await expect(exact('Deployment reported')).toBeVisible()
     await expect(exact('Failure observed')).toBeVisible()
     await expect(exact('Review the deployment in Timeline')).toHaveAttribute('href', /view=timeline/)
     await review(page, 'flag')
+    const chat = page.getByRole('button', { name: SITE_AGENT_COPY.openChat })
+    const bar = await page.getByRole('navigation', { name: 'Mobile Site' }).boundingBox()
+    const launcher = await chat.boundingBox()
+    expect(launcher!.x).toBeGreaterThanOrEqual(bar!.x + bar!.width)
+    expect(launcher!.y).toBeGreaterThanOrEqual(bar!.y)
+    expect(launcher!.y + launcher!.height).toBeLessThanOrEqual(bar!.y + bar!.height)
+    await chat.press('Enter')
+    await expect(page.locator('#site-chat-window')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(chat).toBeFocused()
     await exact('Preview').press('Enter')
     await expect(page.getByText(/Problem to fix on https:\/\/atelier.example/).first()).toBeVisible()
     await page.keyboard.press('Escape')
@@ -132,12 +149,29 @@ test('an owner follows the alert, copies a fix and reviews the production releas
     await exact(releases.refresh).press('Enter')
     await expect(folder).toHaveValue('')
     await expect(match).toHaveCount(0)
+    // A report at the exact time of the failure cannot establish an intervening release.
+    const readFlag = async () => {
+      const result = await page.request.get(`/api/sites/${projectId}/flags/${flagId}`)
+      expect(result.status()).toBe(200)
+      return result.json()
+    }
+    const detail = await readFlag()
+    expect(Date.parse(detail.missingPage.detectedAt) - Date.parse(detail.releaseReportedAt)).toBe(60_000)
+    await db.releaseCheck.update({ where: { id: pair.after }, data: { reportedAt: new Date(detail.missingPage.detectedAt) } })
+    const simultaneous = await readFlag()
+    expect(simultaneous.fromRelease).toBe(true)
+    expect(simultaneous.releaseReportedAt).toBeUndefined()
+
     await page.goto(`/sites/${projectId}?view=integrations`)
     await exact(releases.disconnect).press('Enter')
     await exact(releases.confirm).press('Enter')
     await expect(exact(releases.removed)).toBeVisible()
     expect(await db.releaseBinding.count({ where: { projectId } })).toBe(0)
     expect(await db.audit.count({ where: { projectId } })).toBe(2)
+    const disconnected = await readFlag()
+    expect(disconnected.missingPage).toEqual(detail.missingPage)
+    expect(disconnected.fromRelease).toBeUndefined()
+    expect(disconnected.releaseReportedAt).toBeUndefined()
     await review(page, 'setup')
   } finally {
     await db.audit.deleteMany({ where: { userId } })

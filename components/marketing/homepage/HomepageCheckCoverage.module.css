@@ -148,15 +148,19 @@
   .checkGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "conversion conversion" "site uptime" "performance search" "security tracking" "accessibility accessibility"; }
 }
 /* Phones: keep all eight illustrated areas in one swipeable row. */
+.browse { display: none; }
 @media (max-width: 639px) {
+  .browse { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 12px; font-size: var(--text-caption); font-weight: 550; font-variant-numeric: tabular-nums; }
+  .browse button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: hsl(var(--window)); box-shadow: var(--shadow-chip); }
+  .browse button:disabled { opacity: .45; box-shadow: none; }
   .coverage { padding-top: 56px; padding-bottom: 56px; }
   .checkGrid {
-    display: flex; gap: 12px; margin: 32px -20px 0; padding: 4px 20px 20px; overflow-x: auto; overscroll-behavior-x: contain;
+    display: flex; gap: 12px; margin: 0 -20px; padding: 4px 20px 20px; overflow-x: auto; overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: none;
   }
   .checkGrid::-webkit-scrollbar { display: none; }
   .checkCard[data-area] { --check-card-radius: 24px; flex: 0 0 min(84%, 320px); grid-area: auto; grid-template-rows: minmax(0, 1fr) auto auto; padding: 8px 8px 20px; scroll-snap-align: start; }
-  .checkCard[data-area='conversion'] { order: -1; }
+  .checkCard:last-child { margin-right: max(16%, calc(100% - 320px)); }
   .checkScene { min-height: 320px; padding: 24px 16px; border-radius: 16px; }
   .checkScene .artwork { width: 128px; }
   .checkScene[data-check-area='conversion'] .artwork { width: 160px; }

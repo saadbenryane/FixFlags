@@ -33,12 +33,12 @@ function openCategory(name: string) {
 describe('comprehensive homepage experience', () => {
   it('explains how to confirm a fix without requiring technical setup', () => {
     render(<CareHomepage />)
-    const section = screen.getByRole('region', { name: STORY.title })
+    const section = screen.getByRole('region', { name: STORY.heading })
     expect(within(section).getByText(STORY.steps[3].caption)).toBeVisible()
     expect(within(section).getAllByRole('link')).toHaveLength(1)
     expect(within(section).getByRole('link', { name: STORY.verifyAction.label })).toHaveAttribute('href', '/how-it-works')
     expect(section).not.toHaveTextContent(/MCP|API key|tokens/)
-    expect(within(section).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(section).getAllByRole('button')).toHaveLength(STORY.steps.length)
   })
 
   it('keeps one brand and one website identity in the sample shell', () => {
@@ -175,12 +175,12 @@ describe('comprehensive homepage experience', () => {
   it('discloses the header schedule and preserves custom sample changes', () => {
     render(<CareHomepage dashboardOnly />)
     const board = screen.getByRole('region', { name: C.boardAria })
-    const monitoring = within(board).getByRole('button', { name: 'Monitoring: Daily' })
+    const monitoring = within(board).getByRole('button', { name: 'Monitoring: Weekly' })
     expect(monitoring).toHaveAttribute('aria-expanded', 'false')
-    expect(within(board).queryByText('Next check in 23 hours and 45 minutes')).not.toBeInTheDocument()
+    expect(within(board).queryByText('Next check in 6 days, 23 hours, and 45 minutes')).not.toBeInTheDocument()
     fireEvent.click(monitoring)
     expect(monitoring).toHaveAttribute('aria-expanded', 'true')
-    expect(within(board).getByText('Next check in 23 hours and 45 minutes')).toBeVisible()
+    expect(within(board).getByText('Next check in 6 days, 23 hours, and 45 minutes')).toBeVisible()
     fireEvent.click(within(board).getByRole('button', { name: 'Edit schedule', exact: true }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('This is a sample schedule. Changes only affect this preview.')).toBeVisible()
@@ -217,9 +217,21 @@ describe('comprehensive homepage experience', () => {
     render(<CareHomepage />)
     expect(screen.getByRole('heading', { level: 1, name: 'Know what broke. Know how to fix it.' })).toBeVisible()
     const example = screen.getByRole('complementary', { name: C.hero.example.label })
-    expect(within(example).getByText(C.hero.example.issue)).toBeVisible()
-    fireEvent.click(within(example).getByText(C.hero.example.action))
-    expect(within(example).getByText(C.hero.example.fix)).toBeVisible()
+    const demo = within(example)
+    const { events, failed, release, fix, verified, passed } = C.hero.example
+    expect(example.closest('section')).not.toHaveTextContent(/paid monitoring|weekly/i)
+    expect(demo.getByText(failed.title)).toBeVisible()
+    for (const { label, time } of events) expect(demo.getByText(label).closest('button')).toHaveTextContent(time)
+    fireEvent.click(demo.getByText('Deployed'))
+    expect(example).toHaveTextContent(release.body)
+    fireEvent.click(demo.getByText(release.next))
+    fireEvent.click(demo.getByText(failed.next))
+    expect(example).toHaveTextContent(fix.body)
+    expect(demo.getByText('Flagged').closest('button')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(demo.getByText(fix.next))
+    expect(example).toHaveTextContent(verified.body)
+    fireEvent.click(demo.getByText(verified.next))
+    expect(example).toHaveTextContent(passed.body)
     expect(screen.getByRole('link', { name: C.hero.sampleAction })).toHaveAttribute('href', '/how-it-works#sample')
     expect(screen.getAllByTestId('url-entry')).toHaveLength(2)
     expect(screen.getByText(C.hero.body)).toBeVisible()
@@ -242,11 +254,11 @@ describe('comprehensive homepage experience', () => {
     expect(within(summary).getByText('Pages checked')).toBeVisible()
     expect(within(summary).getByText('3 need attention')).toBeVisible()
     expect(within(summary).queryByText('Monitoring')).not.toBeInTheDocument()
-    expect(within(board).getByRole('button', { name: 'Monitoring: Daily' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(board).getByRole('button', { name: 'Monitoring: Weekly' })).toHaveAttribute('aria-expanded', 'false')
     expect(within(board).queryByRole('heading', { name: 'Findings' })).not.toBeInTheDocument()
     expect(within(board).queryByText('3 Flags need attention.')).not.toBeInTheDocument()
     expect(within(board).queryByText('Latest capture')).not.toBeInTheDocument()
-    expect(within(board).getByText('www.examplesites.com')).toBeVisible()
+    expect(within(board).getByText('everydaygoods.example')).toBeVisible()
     expect(within(board).getByRole('region', { name: 'Detected technologies' })).toBeVisible()
     expect(within(within(board).getByRole('article', { name: 'Conversion' })).queryByText('15 minutes ago')).not.toBeInTheDocument()
     expect(within(board).getByText(/Checked .+ ago/)).toHaveAttribute('datetime', '2026-09-14T09:00:00.000Z')
@@ -380,7 +392,7 @@ describe('comprehensive homepage experience', () => {
     fireEvent.change(within(board).getByRole('combobox', { name: 'Email me' }), { target: { value: 'OFF' } })
     expect(within(board).getByRole('checkbox', { name: /when a fix is verified/ })).toBeDisabled()
     fireEvent.click(within(board).getByRole('button', { name: 'Edit schedule', exact: true }))
-    expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Check frequency' })).toHaveValue('daily')
+    expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Check frequency' })).toHaveValue('weekly')
   })
 
   it('lists sample integrations inside Settings, as the real Site does', () => {
@@ -449,6 +461,16 @@ describe('comprehensive homepage experience', () => {
     fireEvent.click(previews.at(-1)!)
     expect((await screen.findByRole('textbox') as HTMLTextAreaElement).value).toContain('Illustrative FixFlags sample.')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows comparable weekly reviews and ten-minute uptime probes for the same demo site', async () => {
+    const { SAMPLE_UPTIME } = await import('@/lib/marketing/copy/dashboard-preview')
+    const dates = C.monitoring.timeline.map(review => Date.parse(review.dateTime))
+    for (let i = 1; i < dates.length; i++) expect(dates[i - 1] - dates[i]).toBe(7 * 86_400_000)
+    expect(SAMPLE_UPTIME.targetUrl).toBe(`https://${C.boardLabel}/`)
+    expect(Date.parse(SAMPLE_UPTIME.nextCheckAt!) - dates[0]).toBe(10 * 60_000)
+    const [latest, previous] = SAMPLE_UPTIME.probes
+    expect(Date.parse(latest.scheduledAt) - Date.parse(previous.scheduledAt)).toBe(10 * 60_000)
   })
 
   it('opens the shared uptime history and changes periods using sample observations', async () => {
@@ -558,7 +580,7 @@ describe('comprehensive homepage experience', () => {
     expect(within(coverage).getByText('Spot the steps that stop visitors moving forward.')).toBeVisible()
     expect(within(coverage).queryByText(/Stripe|Payment form missing|Script blocked/)).not.toBeInTheDocument()
     expect(screen.queryByText('Illustrative check examples')).not.toBeInTheDocument()
-    const story = screen.getByRole('region', { name: STORY.title })
+    const story = screen.getByRole('region', { name: STORY.heading })
     expect(screen.getByRole('heading', { name: C.outcomes[0].title }).closest('ul')?.nextElementSibling).toBe(story)
     expect(story.nextElementSibling).toBe(coverage)
   })
@@ -603,13 +625,14 @@ describe('comprehensive homepage experience', () => {
 
   it('leads with customer outcomes and follows the captured example with care and pricing', () => {
     render(<CareHomepage />)
-    const story = screen.getByRole('region', { name: STORY.title })
+    const story = screen.getByRole('region', { name: STORY.heading })
     expect(within(story).getByRole('img', { name: STORY.phone.beforeAlt })).toHaveAttribute('data-src', '/marketing/evidence/purchase-broken.png')
+    fireEvent.click(within(story).getByText(STORY.steps[3].tab))
     expect(within(story).getByRole('img', { name: STORY.phone.afterAlt })).toHaveAttribute('data-src', '/marketing/evidence/purchase-verified.png')
     expect(within(story).getByText(STORY.label)).toBeVisible()
     for (const outcome of C.outcomes) expect(screen.getByRole('heading', { name: outcome.title })).toBeVisible()
     expect(screen.getByRole('link', { name: C.close.pricing })).toHaveAttribute('href', '/pricing')
-    const order = [STORY.title, ...[C.checks, C.fixHandoff, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
+    const order = [STORY.heading, ...[C.checks, C.fixHandoff, C.notifications].map(section => section.titleLines.join(' ')), C.questions.title]
       .map(name => screen.getByRole('region', { name }))
     for (let index = 1; index < order.length; index++) expect(order[index - 1].compareDocumentPosition(order[index])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()

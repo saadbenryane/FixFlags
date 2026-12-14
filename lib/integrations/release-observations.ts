@@ -52,14 +52,15 @@ export function checkedRelease(binding: Pick<ReleaseBinding, 'id' | 'userId' | '
   }
 }
 
-export async function latestReleaseCheckedAudit(projectId: string, userId: string, auditId: string) {
+export async function checkedDeploymentReportedAt(projectId: string, userId: string, auditId: string) {
   const binding = await prisma.releaseBinding.findFirst({
     where: { projectId, userId, project: { ...uptimeProjectWhere(new Date()), userId } },
     select: { id: true, userId: true, projectId: true, origin: true, project: { select: { url: true } },
       releases: { orderBy: { reportedAt: 'desc' }, take: 2, select: { deploymentId: true, reportedAt: true, runId: true } } },
   })
-  if (!binding || new URL(binding.project.url).origin !== binding.origin) return false
+  if (!binding || new URL(binding.project.url).origin !== binding.origin) return null
   const [latest, previous] = binding.releases
-  if (!latest?.runId || previous && previous.reportedAt >= latest.reportedAt) return false
-  return Boolean(await prisma.runRequest.findFirst({ where: { ...checkedRelease(binding, latest), auditId }, select: { id: true } }))
+  if (!latest?.runId || previous && previous.reportedAt >= latest.reportedAt) return null
+  const checked = await prisma.runRequest.findFirst({ where: { ...checkedRelease(binding, latest), auditId }, select: { id: true } })
+  return checked ? latest.reportedAt : null
 }

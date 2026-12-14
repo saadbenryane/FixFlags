@@ -21,6 +21,9 @@
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; }
 .actions > * { min-width: 0; max-width: 100%; }
 .actions :is(a, button) { max-width: 100%; min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .workspaceActions > button { position: relative; inset: auto; flex: none; width: 44px; height: 44px; }
+}
 @media (min-width: 768px) {
 .mobileAccount { display: none; }
 .withAccount { padding-left: var(--app-panel-width); }
