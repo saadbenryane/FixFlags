@@ -1,21 +1,23 @@
-import { getAdminOperationQueue, getAuditQueue, getAuditTaskQueue } from '@/lib/queue/client'
+import { withRequestQueues } from './request-queues'
 import { readWorkerHeartbeat } from '@/lib/queue/worker-heartbeat'
 import { TASK_QUEUES, type TaskQueue } from '@/lib/audit/progressive/queues'
 
 /** Operational work includes bootstrap, progressive execution and administrative work. */
 export async function getWorkerExecutionCounts(): Promise<{ activeJobs: number; waitingJobs: number; delayedJobs: number }> {
-  const queues = [getAuditQueue(), ...(Object.keys(TASK_QUEUES) as TaskQueue[]).map(getAuditTaskQueue), getAdminOperationQueue()]
-  const counts = await Promise.all(queues.map(async queue => {
-    const [activeJobs, waitingJobs, prioritizedJobs, delayedJobs] = await Promise.all([
-      queue.getActiveCount(), queue.getWaitingCount(), queue.getPrioritizedCount(), queue.getDelayedCount(),
-    ])
-    return { activeJobs, waitingJobs: waitingJobs + prioritizedJobs, delayedJobs }
-  }))
-  return counts.reduce((total, count) => ({
-    activeJobs: total.activeJobs + count.activeJobs,
-    waitingJobs: total.waitingJobs + count.waitingJobs,
-    delayedJobs: total.delayedJobs + count.delayedJobs,
-  }), { activeJobs: 0, waitingJobs: 0, delayedJobs: 0 })
+  return withRequestQueues(async ({ getAuditQueue, getAuditTaskQueue, getAdminOperationQueue }) => {
+    const queues = [getAuditQueue(), ...(Object.keys(TASK_QUEUES) as TaskQueue[]).map(getAuditTaskQueue), getAdminOperationQueue()]
+    const counts = await Promise.all(queues.map(async queue => {
+      const [activeJobs, waitingJobs, prioritizedJobs, delayedJobs] = await Promise.all([
+        queue.getActiveCount(), queue.getWaitingCount(), queue.getPrioritizedCount(), queue.getDelayedCount(),
+      ])
+      return { activeJobs, waitingJobs: waitingJobs + prioritizedJobs, delayedJobs }
+    }))
+    return counts.reduce((total, count) => ({
+      activeJobs: total.activeJobs + count.activeJobs,
+      waitingJobs: total.waitingJobs + count.waitingJobs,
+      delayedJobs: total.delayedJobs + count.delayedJobs,
+    }), { activeJobs: 0, waitingJobs: 0, delayedJobs: 0 })
+  })
 }
 
 function parseWorkerConcurrency(): number {
@@ -75,21 +77,23 @@ export function estimateQueueState(input: {
 }
 
 export async function getWorkerQueueEstimate(): Promise<QueueEstimate> {
-  const queue = getAuditQueue()
-  const [activeJobs, waitingJobs, delayedJobs, heartbeat] = await Promise.all([
-    queue.getActiveCount(),
-    queue.getWaitingCount(),
-    queue.getDelayedCount(),
-    readWorkerHeartbeat(),
-  ])
-  return estimateQueueState({
-    activeJobs,
-    waitingJobs,
-    delayedJobs,
-    workerCapacity:
-      heartbeat.alive && heartbeat.browserOk
-        ? heartbeat.configuredConcurrency
-        : 0,
+  return withRequestQueues(async ({ getAuditQueue }) => {
+    const queue = getAuditQueue()
+    const [activeJobs, waitingJobs, delayedJobs, heartbeat] = await Promise.all([
+      queue.getActiveCount(),
+      queue.getWaitingCount(),
+      queue.getDelayedCount(),
+      readWorkerHeartbeat(),
+    ])
+    return estimateQueueState({
+      activeJobs,
+      waitingJobs,
+      delayedJobs,
+      workerCapacity:
+        heartbeat.alive && heartbeat.browserOk
+          ? heartbeat.configuredConcurrency
+          : 0,
+    })
   })
 }
 

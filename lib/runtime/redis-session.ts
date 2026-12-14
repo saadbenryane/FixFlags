@@ -1,13 +1,11 @@
-import type Redis from 'ioredis'
-
 /** Share a socket across overlapping requests, including multi-command reads.
  * Leave long-lived queue consumers and worker publishers under their own lifecycle. */
-export function createRedisSession(connect: () => Redis) {
-  let client: Redis | undefined
+export function createRedisSession<Client extends { disconnect(): void }>(connect: () => Client) {
+  let client: Client | undefined
   let pending = 0
   let release: NodeJS.Timeout | undefined
 
-  return async function withRedis<T>(run: (redis: Redis) => Promise<T>): Promise<T> {
+  return async function withRedis<T>(run: (redis: Client) => Promise<T>): Promise<T> {
     if (release) clearTimeout(release)
     client ??= connect()
     pending++

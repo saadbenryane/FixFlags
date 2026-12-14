@@ -1,9 +1,9 @@
-import { getAuditQueue } from '@/lib/queue/client'
+import { addAuditJob } from '@/lib/queue/request-queues'
 import { logger } from '@/lib/logger'
 
 export async function enqueueIntegrityImprove(pathId: string): Promise<void> {
   try {
-    await getAuditQueue().add(
+    await addAuditJob(
       'integrity-improve',
       { pathId },
       { jobId: `integrity-improve-${pathId}-${Date.now()}` }
@@ -19,7 +19,7 @@ export async function enqueueIntegrityImprove(pathId: string): Promise<void> {
 
 export async function enqueueIntegrityProbe(pathId: string, trigger = 'install'): Promise<void> {
   try {
-    await getAuditQueue().add(
+    await addAuditJob(
       'integrity-probe',
       { pathId, trigger },
       { jobId: trigger.startsWith('admin-')?`integrity-${pathId}-${trigger}`:`integrity-${pathId}-${trigger}-${Date.now()}` }

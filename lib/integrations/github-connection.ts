@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { canScanRepositories } from '@/lib/auth/entitlements'
 import { decryptSecret, encryptSecret } from '@/lib/security/crypto'
-import { getAuditQueue } from '@/lib/queue/client'
+import { removeAuditJob } from '@/lib/queue/request-queues'
 import { logger } from '@/lib/logger'
 import { SiteRunRefusal } from '@/lib/sites/application/run-refusal'
 import { exchangeCodeForGithubToken, fetchGithubUser, revokeGithubGrant } from './github'
@@ -38,7 +38,7 @@ export async function disconnectGithubAuthorization(userId: string): Promise<{ o
     catch (error) { logger.warn('GitHub external revocation could not be confirmed', { connectionId: connection.id, error: error instanceof Error ? error.name : 'unknown' }) }
     const pending = await transaction.repoFixPr.findMany({ where: { userId, status: { in: ['DRAFT', 'CREATING'] } }, select: { id: true } })
     await Promise.all(pending.map(async job => {
-      try { await getAuditQueue().remove(job.id) }
+      try { await removeAuditJob(job.id) }
       catch (error) { logger.warn('Failed to remove queued fix-PR job', { fixPrId: job.id, error: error instanceof Error ? error.name : 'unknown' }) }
     }))
     // The existing cascade removes repository scan and fix history. The UI

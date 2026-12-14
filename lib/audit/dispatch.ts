@@ -1,6 +1,6 @@
 import { Prisma, type Audit } from '@prisma/client'
 import { prisma } from '@/lib/db'
-import { getAuditQueue } from '@/lib/queue/client'
+import { addAuditJob } from '@/lib/queue/request-queues'
 import { logger } from '@/lib/logger'
 
 export const DISPATCH_LEASE_MS = 30_000
@@ -40,7 +40,7 @@ function settleDispatch(claim: DispatchClaim, change: Prisma.Sql, requireUnstart
 async function publishAudit(audit: DispatchClaim) {
   const auditId = audit.id
   try {
-    await getAuditQueue().add('audit', { auditId }, { jobId: auditId, attempts: 1, removeOnComplete: 100, removeOnFail: 500 })
+    await addAuditJob('audit', { auditId }, { jobId: auditId, attempts: 1, removeOnComplete: 100, removeOnFail: 500 })
   } catch {
     const now = new Date()
     const exhausted = now.getTime() >= (audit.recoveryUntil?.getTime() ?? audit.createdAt.getTime() + 60 * 60_000)

@@ -4,46 +4,52 @@ import { logger } from '@/lib/logger'
 import type Redis from 'ioredis'
 import { TASK_QUEUES, type TaskQueue } from '@/lib/audit/progressive/queues'
 
-let _auditRedis: Redis | null = null
-const taskQueues = new Map<TaskQueue, ReturnType<typeof createQueueProducer>>()
+/** Each group owns its connection. A web session can retire the entire group
+ * without disconnecting a worker or a subsequent request. */
+export function createAuditQueues() {
+  let redis: Redis | undefined
+  const connection = () => redis ??= createQueueRedis()
+  const tasks = new Map<TaskQueue, ReturnType<typeof createQueueProducer>>()
+  const admin = createQueueProducer('admin-operations', { connection,
+    onError: error => logger.error('Admin queue diagnostics unavailable', { message: error.message }),
+  })
+  const audit = createQueueProducer('audit', { connection,
+    defaultJobOptions: {
+      attempts: 2,
+      backoff: { type: 'fixed', delay: 10_000 },
+      removeOnComplete: { count: 1000, age: 7 * 24 * 3600 },
+      removeOnFail: { count: 5000, age: 30 * 24 * 3600 },
+    },
+    onError: error => logger.error('Audit queue error', error),
+  })
 
-/** Read the administrative lane without importing its privileged action handlers. */
-export const getAdminOperationQueue = createQueueProducer('admin-operations', { connection: getAuditRedis,
-  onError: error => logger.error('Admin queue diagnostics unavailable', { message: error.message }),
-}).get
+  function getAuditTaskQueue(resource: TaskQueue) {
+    let producer = tasks.get(resource)
+    if (!producer) {
+      producer = createQueueProducer(TASK_QUEUES[resource].name, { connection,
+        defaultJobOptions: { attempts: 1, removeOnComplete: { count: 1000, age: 7 * 24 * 3600 }, removeOnFail: { count: 5000, age: 30 * 24 * 3600 } },
+        onError: error => logger.error('Execution task queue unavailable', { resource, error: error.message }),
+      })
+      tasks.set(resource, producer)
+    }
+    return producer.get()
+  }
 
-export function getAuditTaskQueue(resource: TaskQueue) {
-  let producer = taskQueues.get(resource)
-  if (!producer) {
-    producer = createQueueProducer(TASK_QUEUES[resource].name, { connection: getAuditRedis,
-      defaultJobOptions: { attempts: 1, removeOnComplete: { count: 1000, age: 7 * 24 * 3600 }, removeOnFail: { count: 5000, age: 30 * 24 * 3600 } },
-      onError: error => logger.error('Execution task queue unavailable', { resource, error: error.message }),
+  function isAuditTaskTransportReady() {
+    const client = connection()
+    if (client.status === 'wait') void client.connect().catch(() => { /* Connection errors are logged by the client. */ })
+    return client.status === 'ready'
+  }
+
+  function disconnect() {
+    const producers = [audit, admin, ...tasks.values()]
+    void Promise.allSettled(producers.map(producer => producer.close())).then(results => {
+      redis?.disconnect()
+      if (results.some(result => result.status === 'rejected')) logger.warn('An idle queue could not close cleanly')
     })
-    taskQueues.set(resource, producer)
   }
-  return producer.get()
+
+  return { getAdminOperationQueue: admin.get, getAuditQueue: audit.get, getAuditTaskQueue, isAuditTaskTransportReady, disconnect }
 }
 
-function getAuditRedis(): Redis {
-  if (!_auditRedis) {
-    _auditRedis = createQueueRedis()
-  }
-  return _auditRedis
-}
-
-/** Recovery can reconcile PostgreSQL while the shared producer reconnects. */
-export function isAuditTaskTransportReady() {
-  const redis = getAuditRedis()
-  if (redis.status === 'wait') void redis.connect().catch(() => { /* Connection errors are logged by the client. */ })
-  return redis.status === 'ready'
-}
-
-export const getAuditQueue = createQueueProducer('audit', { connection: getAuditRedis,
-  defaultJobOptions: {
-    attempts: 2,
-    backoff: { type: 'fixed', delay: 10_000 },
-    removeOnComplete: { count: 1000, age: 7 * 24 * 3600 },
-    removeOnFail: { count: 5000, age: 30 * 24 * 3600 },
-  },
-  onError: error => logger.error('Audit queue error', error),
-}).get
+export const { getAuditQueue, getAdminOperationQueue, getAuditTaskQueue, isAuditTaskTransportReady } = createAuditQueues()

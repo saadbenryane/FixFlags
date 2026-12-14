@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { getAuditQueue } from '@/lib/queue/client'
+import { addAuditJob } from '@/lib/queue/request-queues'
 import { buildRepoFindingFixTask } from './finding-fix-task'
 
 export class RepoFixPrRequestError extends Error {
@@ -68,7 +68,7 @@ export async function createAndEnqueueFixPr(
   })
 
   try {
-    await getAuditQueue().add(
+    await addAuditJob(
       'repo-fix-pr',
       { repoFixPrId: fixPr.id },
       { jobId: fixPr.id, attempts: 1, removeOnComplete: 100, removeOnFail: 500 }

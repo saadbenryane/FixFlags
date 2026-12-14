@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { getAuditQueue } from '@/lib/queue/client'
+import { addAuditJob } from '@/lib/queue/request-queues'
 
 export class RepoScanRequestError extends Error {
   readonly code: 'UPGRADE_REQUIRED' | 'NOT_CONNECTED' | 'REPO_NOT_ALLOWED'
@@ -37,7 +37,7 @@ export async function createAndEnqueueRepoScan(
   })
 
   try {
-    await getAuditQueue().add(
+    await addAuditJob(
       'repo-scan',
       { repoScanId: scan.id },
       { jobId: scan.id, attempts: 1, removeOnComplete: 100, removeOnFail: 500 }
