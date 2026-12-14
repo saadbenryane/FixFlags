@@ -1,30 +1,25 @@
+import { createRedisSession } from '@/lib/runtime/redis-session'
 import Redis from 'ioredis'
 import { getRedisUrl } from '@/lib/env'
 import { logger } from '@/lib/logger'
 
 type RedisFailureMode = 'allow' | 'reject'
 
-let redis: Redis | null = null
-
 let _rateLimitRedisDown = false
 let _rateLimitRedisDownAt: string | null = null
 let _rateLimitRedisLastError: string | null = null
 
-function getRateLimitRedis(): Redis {
-  if (!redis) {
-    redis = new Redis(getRedisUrl(), {
-      // family: 0 resolves IPv4 + IPv6 (Railway's internal Redis is IPv6-only).
-      family: 0,
-      maxRetriesPerRequest: 1,
-      enableReadyCheck: true,
-      lazyConnect: true,
-    })
-    redis.on('error', (err) => {
-      logger.warn('Rate-limit Redis error', err.message)
-    })
-  }
+const withRateLimitRedis = createRedisSession(() => {
+  const redis = new Redis(getRedisUrl(), {
+    // Railway's internal Redis is IPv6-only.
+    family: 0,
+    maxRetriesPerRequest: 1,
+    enableReadyCheck: true,
+    lazyConnect: true,
+  })
+  redis.on('error', err => logger.warn('Rate-limit Redis error', err.message))
   return redis
-}
+})
 
 function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -116,8 +111,7 @@ async function incrementRateLimit(input: RateLimitInput): Promise<RateLimitResul
     onRedisDown = 'allow',
   } = input
 
-  return redisLimitWithFallback(async () => {
-    const client = getRateLimitRedis()
+  return redisLimitWithFallback(() => withRateLimitRedis(async client => {
     if (client.status === 'wait') await client.connect()
 
     const window = Math.floor(Date.now() / (windowSeconds * 1000))
@@ -135,7 +129,7 @@ async function incrementRateLimit(input: RateLimitInput): Promise<RateLimitResul
     }
 
     return { exceeded: false, retryAfterSeconds: 0, currentCount: count }
-  }, { exceeded: false, retryAfterSeconds: 0, currentCount: 0 }, onRedisDown)
+  }), { exceeded: false, retryAfterSeconds: 0, currentCount: 0 }, onRedisDown)
 }
 
 /** Record a hit and return whether the limit is exceeded (does not throw). */

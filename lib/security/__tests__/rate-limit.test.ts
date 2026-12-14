@@ -9,6 +9,7 @@ const loggerMock = vi.hoisted(() => ({
 const redisMock = vi.hoisted(() => ({
   status: 'wait',
   connect: vi.fn(),
+  disconnect: vi.fn(),
   incr: vi.fn(),
   expire: vi.fn(),
   ttl: vi.fn(),
@@ -43,6 +44,25 @@ describe('rate-limit', () => {
     const rateLimitModule = await import('@/lib/security/rate-limit')
     return rateLimitModule
   }
+
+  it('reconnects after idle without starting a new quota window', async () => {
+    const { recordRateLimit } = await getRateLimitModule()
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-14T09:00:00Z'))
+      const input = { scope: 'test', identifier: 'site', windowSeconds: 120, limit: 1 }
+      redisMock.incr.mockResolvedValueOnce(1).mockResolvedValueOnce(2)
+      redisMock.ttl.mockResolvedValue(90)
+      expect(await recordRateLimit(input)).toMatchObject({ exceeded: false })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(redisMock.disconnect).toHaveBeenCalledOnce()
+      expect(await recordRateLimit(input)).toEqual({ exceeded: true, retryAfterSeconds: 90, currentCount: 2 })
+      expect(redisMock.incr.mock.calls[1][0]).toBe(redisMock.incr.mock.calls[0][0])
+      expect(redisMock.expire).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('falls back to allow when Redis is unavailable and mode is allow', async () => {
     const { recordRateLimit, getRateLimitRedisHealth } = await getRateLimitModule()

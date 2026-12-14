@@ -1,3 +1,4 @@
+import { createRedisSession } from '@/lib/runtime/redis-session'
 import { accountInfrastructureReady } from '@/lib/sites/accounts/contracts'
 import { accountConfigurationFingerprint } from '@/lib/sites/accounts/configuration'
 import { createQueueRedis } from './redis'
@@ -140,8 +141,10 @@ export async function recordStalledJob(): Promise<void> {
   await getRedis().incr(STALLED_COUNT_KEY)
 }
 
+const withDiagnostics = createRedisSession(() => createQueueRedis())
+
 export async function readStalledJobCount(): Promise<number> {
-  const value = await getRedis().get(STALLED_COUNT_KEY)
+  const value = await withDiagnostics(client => client.get(STALLED_COUNT_KEY))
   const count = Number.parseInt(value ?? '0', 10)
   return Number.isFinite(count) && count > 0 ? count : 0
 }
@@ -161,8 +164,7 @@ export async function clearWorkerHeartbeat(): Promise<void> {
   finally { client.disconnect() }
 }
 
-async function listHeartbeatKeys(): Promise<string[]> {
-  const client = getRedis()
+async function listHeartbeatKeys(client: Redis): Promise<string[]> {
   let cursor = '0'
   const keys: string[] = []
   do {
@@ -181,7 +183,11 @@ async function listHeartbeatKeys(): Promise<string[]> {
 
 /** Read aggregate worker liveness from Redis (web process). */
 export async function readWorkerHeartbeat(): Promise<WorkerHeartbeatStatus> {
-  const keys = await listHeartbeatKeys()
+  return withDiagnostics(readHeartbeatSnapshot)
+}
+
+async function readHeartbeatSnapshot(client: Redis): Promise<WorkerHeartbeatStatus> {
+  const keys = await listHeartbeatKeys(client)
   if (keys.length === 0) {
     return {
       uptimeReady: false, accountChecksReady: false, accountConfigurationMatches: false,
@@ -195,7 +201,7 @@ export async function readWorkerHeartbeat(): Promise<WorkerHeartbeatStatus> {
       workers: [],
     }
   }
-  const values = await getRedis().mget(...keys)
+  const values = await client.mget(...keys)
   const records = values.flatMap((raw) => {
     if (!raw) return []
     try {
