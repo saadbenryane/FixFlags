@@ -29,8 +29,8 @@ test('Settings retains Back/Forward drafts, deliberately discards both forms and
       await expect(page).toHaveURL(/\/settings$/)
     }
     await openAccount()
-    const name = page.getByRole('textbox', { name: ac.nameLabel })
-    const summary = page.getByLabel(NOTIFICATIONS_COPY.frequency)
+    const name = page.getByRole('textbox', { name: ac.nameLabel, exact: true })
+    const summary = page.getByRole('combobox', { name: NOTIFICATIONS_COPY.frequency, exact: true })
     await name.fill('Retained draft')
     await summary.selectOption('OFF')
     await page.goBack()
