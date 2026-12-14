@@ -9,6 +9,7 @@ function monthlyAccountOffer<const Dollars extends number, const Sites extends n
   return { price: `$${dollars}`, period: '/month', amountMinor: dollars * 100, websites } as const
 }
 
+export const PRO_WATCH_INTERVALS = ['weekly'] as const
 export const PRO_DEPLOY_CHECKS = 5
 export const ACCOUNT_OFFER_VERSION = 'account-v1'
 

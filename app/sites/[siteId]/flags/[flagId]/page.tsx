@@ -67,7 +67,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
   }
 
   const { site, flag, capture, missingPage } = detail
-  const timing = missingPage?.lastPassedAt && missingPage.detectedAt
+  const timing = missingPage?.detectedAt
   const returnDestination = siteDetailReturnDestination(resolvedId, flag.area, origin)
   const actionFlagId = flag.sourceFlagId ?? flag.id
   const repairGuidance = flag.repairGuidance ?? repairGuidanceState(flag)

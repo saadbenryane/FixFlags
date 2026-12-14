@@ -90,7 +90,8 @@ test('category depth keeps original Flag scope, evidence, guidance and focus', a
   await expect(dialog.getByRole('heading', { name: SAMPLE_FLAGS.checkout.title, exact: true })).toBeFocused()
   await expect(dialog.getByText(SAMPLE_FLAGS.checkout.observed, { exact: true })).toBeVisible()
   await expect(dialog.getByText(SAMPLE_FLAGS.checkout.expected, { exact: true })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: SAMPLE_FLAGS.checkout.page, exact: true })).toHaveAttribute('href', SAMPLE_FLAGS.checkout.url)
+  await expect(dialog.getByText(S.sampleScope(SAMPLE_FLAGS.checkout.scope), { exact: true })).toBeVisible()
+  await expect(dialog.locator('a[href*=".example/"]')).toHaveCount(0)
   await dialog.getByText('Check details', { exact: true }).click()
   await expect(dialog.getByRole('link', { name: S.guidanceAction, exact: true })).toHaveAttribute('href', '/docs/fix-with-ai')
   await page.keyboard.press('Tab')
@@ -109,7 +110,9 @@ test('mobile depth uses the viewport and each page’s own illustrative capture'
   await dialog.getByRole('button', { name: `Open ${SAMPLE_FLAGS.availability.title}`, exact: true }).click()
   await expect(dialog.getByRole('img', { name: S.availabilityAlt, exact: true })).toHaveAttribute('src', /pricing-unavailable\.png/)
   await expect(dialog.getByText(S.availabilityObserved, { exact: true })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: '/pricing', exact: true })).toHaveAttribute('href', S.sources.http)
+  await expect(dialog.getByText(S.sampleScope(SAMPLE_FLAGS.availability.scope), { exact: true })).toBeVisible()
+  await expect(dialog.locator('a[href*=".example/"]')).toHaveCount(0)
+  await expect(dialog.locator('time')).toHaveCount(2)
   await sharedTargets(page)
   await page.keyboard.press('Escape'); await expect(opener).toBeFocused()
 })
@@ -142,6 +145,8 @@ test('illustrative history, monitoring and HTTP uptime retain separate scope', a
   await board(page).getByRole('button', { name: /^Monitoring:/ }).click()
   await page.getByRole('region', { name: M.title, exact: true }).getByRole('button', { name: M.edit, exact: true }).click()
   const editor = page.getByRole('dialog')
+  await expect(editor.getByRole('option')).toHaveText([M.weekly, M.off])
+  await expect(editor.getByText(M.uptimeFrequency, { exact: true })).toBeVisible()
   await expect(editor.getByRole('button', { name: M.updateSample, exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await board(page).getByRole('button', { name: Settings.pause, exact: true }).click()
@@ -153,7 +158,18 @@ test('illustrative history, monitoring and HTTP uptime retain separate scope', a
   await expect(board(page).getByRole('button', { name: Settings.pause, exact: true })).toBeVisible()
 })
 
-test('Analyze preserves the URL in the existing Site handoff', async ({ page }) => {
+test('the example email opens the dated finding and returns focus to the email', async ({ page }) => {
+  await visit(page)
+  const opener = page.getByRole('button', { name: C.notifications.action, exact: true })
+  await opener.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('time')).toHaveCount(2)
+  await expect(dialog.getByText(SAMPLE_FLAGS.availability.fix, { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Back to example email' }).press('Enter')
+  await expect(opener).toBeFocused()
+})
+
+test('an anonymous check without an ownership cookie preserves the Site through sign-in', async ({ page }) => {
   let submitted: unknown
   await page.route('**/api/checks', async route => {
     submitted = route.request().postDataJSON()
@@ -162,7 +178,8 @@ test('Analyze preserves the URL in the existing Site handoff', async ({ page }) 
   await visit(page)
   await page.getByRole('textbox', { name: 'Website URL' }).first().fill('https://example.com')
   await page.getByRole('button', { name: C.hero.cta, exact: true }).first().click()
-  await expect(page).toHaveURL(/\/sites\/submitted-site/, { timeout: 15000 })
+  await expect(page).toHaveURL(url => url.pathname === '/sign-in' &&
+    url.searchParams.get('next') === '/sites/submitted-site', { timeout: 15000 })
   expect(submitted).toMatchObject({ url: 'https://example.com', source: 'homepage' })
 })
 

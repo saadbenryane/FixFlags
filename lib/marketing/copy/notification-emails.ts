@@ -17,6 +17,7 @@ export const NOTIFICATION_EMAIL_COPY = {
   before: 'Before',
   now: 'Now',
   missingLink: (path: string, status: number) => `${path} returned HTTP ${status}${status === 200 ? ' but showed a missing-page message' : ''}. Restore the page or update the link to its intended destination. Publish the change, then check the link again.`,
+  linkDetected: (detected: string) => `Failure observed at ${detected}. We don’t know when it began.`,
   linkWindow: (last: string, detected: string) => `The link opened at ${last}. The check at ${detected} found the missing page.`,
   missingLinkSubject: (host: string) => `Broken link on ${host}`,
   missingProblem: 'A problem needs your attention.',

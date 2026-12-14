@@ -2,6 +2,8 @@
 
 The [35 decisions](incident-and-release-checklist.csv) remain the acceptance list. This update follows the [design review](incident-and-release-review.md) and the [original plan](incident-and-release-plan.md). Each proof below is limited to the environment used.
 
+The [owner journey review](owner-journey-review.md) maps the next checks to these decisions and describes how the alert, Flag and schedule fit together.
+
 ## The experience to protect
 
 1. **Check a website.** Show the address and what the free check covered. Keep private findings behind ownership. During signup, identify the website before adding it. An expired or deleted claim must never open another owner's report.

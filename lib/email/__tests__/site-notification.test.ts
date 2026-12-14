@@ -35,6 +35,17 @@ describe('combined Site notification', () => {
     expect(mail.text.indexOf('Checked')).toBeLessThan(mail.text.indexOf('Technical details'))
     expect(mail.text.match(/Get a quote/g)).toHaveLength(1)
   })
+  it('uses the time of the failed link check even without a previous pass', () => {
+    const mail = renderSiteNotification({ projectId: 'site', url: 'https://example.com/', name: null,
+      checkedAt: new Date('2026-12-14T16:30:00Z'), regressions: [{ id: 'flag', checkId: 'broken-internal-links',
+        problem: 'Booking is unavailable', missingPage: { path: '/booking', status: 404, detectedAt: new Date('2026-12-14T12:02:00Z') },
+      }], recoveries: [] })
+    for (const content of [mail.text, mail.html]) {
+      expect(content).toContain('Failure observed at')
+      expect(content).toContain('12:02')
+      expect(content).not.toMatch(/4:30|link opened at/)
+    }
+  })
   it('explains a missing page with HTTP 200 and omits credentials from the source URL', () => {
     const mail = renderSiteNotification({ projectId: 'site', url: 'https://example.com/', name: null, checkedAt: null,
       regressions: [{ id: 'flag', checkId: 'broken-internal-links', problem: 'The link opens a missing page',

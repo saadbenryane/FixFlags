@@ -38,12 +38,14 @@ it('asks for a valid interval before suggesting a plan change', () => {
   expect(screen.getByRole('button', { name: C.save })).toBeDisabled()
 })
 
-it('preserves the sample editor callback without consulting plan options', () => {
+it('applies the same allowed schedules to a preview, with no sales prompt', () => {
   const save = vi.fn()
   render(<MonitoringScheduleEditor open sample schedule={{ every: 3, unit: 'hours' }} availableIntervals={[]}
     onOpenChange={vi.fn()} onSave={save} />)
-  fireEvent.click(screen.getByRole('button', { name: C.updateSample }))
-  expect(save).toHaveBeenCalledWith({ every: 3, unit: 'hours' })
+  const submit = screen.getByRole('button', { name: C.updateSample })
+  expect(submit).toBeDisabled()
+  fireEvent.submit(submit.closest('form')!)
+  expect(save).not.toHaveBeenCalled()
   expect(screen.queryByRole('link', { name: upgradeLabel })).not.toBeInTheDocument()
 })
 
@@ -67,9 +69,9 @@ it.each([
   expect(save).toHaveBeenCalledOnce()
 })
 
-it('preserves the sample preview range and exact validation wording', () => {
+it('uses the saved range and validation wording in a preview', () => {
   const save = vi.fn()
-  render(<MonitoringScheduleEditor open sample schedule={{ every: 366, unit: 'hours' }} availableIntervals={[]}
+  render(<MonitoringScheduleEditor open sample schedule={{ every: 366, unit: 'weeks' }} availableIntervals={['custom']}
     onOpenChange={vi.fn()} onSave={save} />)
   expect(screen.getByRole('spinbutton', { name: C.every })).toHaveAttribute('max', '365')
   expect(screen.getByText('Choose a whole number between 1 and 365.')).toBeVisible()
@@ -104,7 +106,8 @@ it('requires explicit first activation and explains both monitoring frequencies 
   expect(enable).toBeDisabled()
   expect(screen.getByRole('status')).toHaveTextContent(C.setupOff)
   fireEvent.change(screen.getByRole('combobox', { name: C.frequency }), { target: { value: 'weekly' } })
-  expect(screen.getByRole('status')).toHaveTextContent(C.weeklyReceipt)
+  const summary = screen.getByRole('status')
+  for (const label of [C.reviews, C.weekly, C.uptime, C.uptimeFrequency, C.notifications]) expect(summary).toHaveTextContent(label)
   expect(save).not.toHaveBeenCalled()
   fireEvent.click(enable)
   expect(save).toHaveBeenCalledWith({ every: 1, unit: 'weeks' })

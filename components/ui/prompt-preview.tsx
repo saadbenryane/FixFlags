@@ -1,6 +1,6 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Copy, Eye } from 'lucide-react'
 import { Button } from './button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from './dialog'
@@ -16,6 +16,7 @@ export function PromptPreviewButton({ prompt, loadPrompt, disabled, iconOnly = f
   onDownload?: () => void; downloadLabel?: string;
 }) {
   const [preview, setPreview] = useState<{ prompt: string; loading: boolean; error: string | null } | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const pending = useRef<object | null>(null)
   useLayoutEffect(() => () => { pending.current = null }, [])
   async function show() {
@@ -34,14 +35,15 @@ export function PromptPreviewButton({ prompt, loadPrompt, disabled, iconOnly = f
   }
   const loading = preview?.loading ?? false
   return <>
-    <Button type="button" variant="ghost" size={iconOnly ? 'icon' : 'sm'} disabled={disabled} loading={loading} aria-label={label} title={label} onClick={() => void show()}>{!loading ? <Eye size={15} aria-hidden /> : null}{!iconOnly ? C.viewPrompt : null}</Button>
-    <PromptPreviewDialog prompt={preview?.prompt ?? ''} open={preview !== null} onOpenChange={open => {
+    <Button ref={trigger} type="button" variant="ghost" size={iconOnly ? 'icon' : 'sm'} disabled={disabled} loading={loading} aria-label={label} title={label} onClick={() => void show()}>{!loading ? <Eye size={15} aria-hidden /> : null}{!iconOnly ? C.viewPrompt : null}</Button>
+    <PromptPreviewDialog trigger={trigger} prompt={preview?.prompt ?? ''} open={preview !== null} onOpenChange={open => {
       if (!open) { pending.current = null; setPreview(null) }
     }} loading={loading} error={preview?.error} onRetry={() => void show()} onCopy={onCopy} copyLabel={copyLabel} copyDisabled={disabled} onDownload={onDownload} downloadLabel={downloadLabel} />
   </>
 }
 
-export function PromptPreviewDialog({ prompt, open, onOpenChange, onCopy, copyLabel = C.copyPrompt, copyDisabled, description = C.previewPromptBody, loading = false, error, onRetry, onDownload, downloadLabel, heading = C.fixPromptLabel, doneLabel }: {
+export function PromptPreviewDialog({ trigger, prompt, open, onOpenChange, onCopy, copyLabel = C.copyPrompt, copyDisabled, description = C.previewPromptBody, loading = false, error, onRetry, onDownload, downloadLabel, heading = C.fixPromptLabel, doneLabel }: {
+  trigger?: RefObject<HTMLButtonElement | null>
   prompt: string; open: boolean; onOpenChange: (open: boolean) => void;
   onCopy?: () => void; copyLabel?: string; copyDisabled?: boolean; description?: string;
   loading?: boolean; error?: string | null; onRetry?: () => void;
@@ -60,7 +62,14 @@ export function PromptPreviewDialog({ prompt, open, onOpenChange, onCopy, copyLa
   const ready = !loading && !error && Boolean(prompt.trim())
   const instructions = <Textarea ref={input} readOnly value={prompt} rows={14} aria-label={C.fixPromptLabel} className="font-mono text-xs leading-relaxed" />
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent header={<DialogTitle ref={title}>{heading}</DialogTitle>} initialFocus="title" className="max-w-3xl">
+    <DialogContent header={<DialogTitle ref={title}>{heading}</DialogTitle>} initialFocus="title" className="max-w-3xl"
+      onCloseAutoFocus={event => {
+        // Preparing the preview disables the trigger before the dialog can capture focus.
+        const button = trigger?.current
+        if (!button?.isConnected || button.disabled) return
+        event.preventDefault()
+        button.focus()
+      }}>
       <DialogDescription>{description}</DialogDescription>
       {loading ? <p role="status" className="min-h-40 text-sm text-muted-foreground">{SITE_DASHBOARD_COPY.promptLoading}</p>
         : error ? <div className="min-h-40 space-y-3"><p role="alert" className="text-sm text-destructive">{error}</p>

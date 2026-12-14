@@ -37,6 +37,8 @@ export const checkAssertionSchema = z.object({
   libraryResponseQualified: z.literal(true).optional(),
   pageResponseQualified: z.literal(true).optional(),
   pageResponse: pageResponseFactSchema.optional(),
+  // A discovery batch can reuse responses from different collection times.
+  destinationCollectedAt: z.string().datetime().optional(),
   measurements: z.array(z.object({ context: z.string().min(1).max(4200), passed: z.boolean(),
     observed: z.string().min(1).max(2000) }).strict()).max(8).refine(items => new Set(items.map(item => item.context)).size === items.length,
     'Duplicate measured scope').optional(),

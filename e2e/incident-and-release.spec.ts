@@ -114,7 +114,9 @@ test('an owner follows the alert, copies a fix and reviews the production releas
     await exact('Preview').press('Enter')
     await expect(page.getByText(/Problem to fix on https:\/\/atelier.example/).first()).toBeVisible()
     await page.keyboard.press('Escape')
-    await exact('Copy fix').press('Enter')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(exact('Preview')).toBeFocused()
+    await page.getByRole('button', { name: 'Copy fix', exact: true }).press('Enter')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('/quote')
 
     await page.goto(`/sites/${projectId}?view=integrations`)
@@ -173,6 +175,15 @@ test('an owner follows the alert, copies a fix and reviews the production releas
     expect(disconnected.fromRelease).toBeUndefined()
     expect(disconnected.releaseReportedAt).toBeUndefined()
     await review(page, 'setup')
+
+    await db.audit.updateMany({ where: { projectId, userId }, data: { parentId: null } })
+    const first = await readFlag()
+    expect(first.missingPage.detectedAt).toBe(detail.missingPage.detectedAt)
+    expect(first.missingPage.lastPassedAt).toBeUndefined()
+    await page.goto(`/sites/${projectId}/flags/${flagId}`)
+    await expect(exact('Failure observed')).toBeVisible()
+    await expect(exact('Last passed')).toHaveCount(0)
+    await review(page, 'first-observation')
   } finally {
     await db.audit.deleteMany({ where: { userId } })
     await db.user.deleteMany({ where: { id: userId } })

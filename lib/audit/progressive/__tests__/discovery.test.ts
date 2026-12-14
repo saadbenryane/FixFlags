@@ -59,8 +59,29 @@ describe('bounded public-link discovery', () => {
     expect(linkTiming([failed, prior], source, 'parent')).toEqual({
       lastPassedAt: new Date('2026-11-02T00:00:00Z'), detectedAt: new Date(execution.collectedAt),
     })
-    expect(linkTiming([failed, check('parent', peer + '?v=other', 200)], source, 'parent')).toBeUndefined()
-    expect(linkTiming([failed, prior, check('parent', peer, 404)], source, 'parent')).toBeUndefined()
+    const observedOnly = { detectedAt: new Date(execution.collectedAt) }
+    expect(linkTiming([failed], source, null)).toEqual(observedOnly)
+    expect(linkTiming([failed, check('parent', peer + '?v=other', 200)], source, 'parent')).toEqual(observedOnly)
+    expect(linkTiming([failed, prior, check('parent', peer, 404)], source, 'parent')).toEqual(observedOnly)
+    expect(linkTiming([failed, prior, check('child', peer, 200)], source, 'parent')).toBeUndefined()
+    expect(linkTiming([{ ...failed, taskId: 'wrong' }], source, null)).toBeUndefined()
+    expect(linkTiming([failed], { ...source, verificationRule: null }, null)).toBeUndefined()
+    expect(linkTiming([failed], { ...source, pageUrl: peer }, null)).toBeUndefined()
+    expect(linkTiming([check('child', peer + '?v=other', 404)], source, null)).toBeUndefined()
+  })
+  it('keeps the fresh failure time when another link reuses an older response', () => {
+    const old = '2026-10-01T10:00:00.000Z'
+    const fresh = root + 'new'
+    const [result] = discoveryObservations([
+      { kind: 'destination', url: peer, sources: [root], reused: {
+        taskId: 'older', collectedAt: old, result: { outcome: 'reachable', status: 200, shouldFlagDead: false },
+      } },
+      { kind: 'destination', url: fresh, sources: [root] },
+    ], [response(fresh, 404)], execution)
+    const flag = result.flags[0]
+    const source = { auditId: execution.auditId, pageUrl: root, verificationRule: flag.verificationRule ?? null, evidenceTargets: flag.evidenceTargets }
+    expect(result.receipt.execution?.collectedAt).toBe(old)
+    expect(linkTiming([{ ...execution, detail: result.receipt }], source, null)).toEqual({ detectedAt: new Date(execution.collectedAt) })
   })
   it('rechecks a repaired signup link within the same budget and detects its return without certifying a missing button', () => {
     const pricing = root + 'pricing', signup = root + 'signup', extra = root + 'about'

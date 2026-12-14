@@ -2,6 +2,7 @@
 
 import { InteractiveButton } from '@/components/ui/interactive-controls'
 import Link from 'next/link'
+import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import { NOTIFICATION_EMAIL_COPY as EMAIL } from '@/lib/marketing/copy/notification-emails'
 import { Activity, ArrowRight, Bell, Check, ChevronDown, Flag, Search, ShoppingCart } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
@@ -69,6 +70,10 @@ export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTML
         <InteractiveButton type="button" onClick={event => onOpenFlag(event.currentTarget)} className={t.emailAction}>{N.action}<ArrowRight size={16} aria-hidden="true" /></InteractiveButton>
       </div>
     </figure>
+    <div className={t.offer}>
+      <span>{N.offer}</span>
+      <Link className={s.textLink} href={MONITORING_COPY.paidHref}>{MONITORING_COPY.paidLink}<ArrowRight size={16} aria-hidden /></Link>
+    </div>
     <details className={t.monitoringDetails}>
       <summary>{N.detailTitle}<ChevronDown size={16} aria-hidden="true" /></summary>
       <p>{N.detailBody}</p>

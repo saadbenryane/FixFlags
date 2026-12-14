@@ -1,3 +1,5 @@
+import { PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
+import { isPaidOpenClient } from '@/lib/billing/paid-open'
 import { CARD_CATALOG } from '@/lib/sites/card-areas'
 import { HOMEPAGE_CHECK_COVERAGE } from './check-coverage'
 import { PRODUCT_STORY } from './product-story'
@@ -6,12 +8,13 @@ import { PRODUCT_STORY } from './product-story'
 const EXAMPLE_HOST = 'Everyday Goods'
 export const SAMPLE_DOMAIN = 'everydaygoods.example'
 export const SAMPLE_CHECKED_AT = '2026-09-14T09:00:00.000Z'
-const sampleDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+// Server and browser locale data disagree on the abbreviation for September.
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const weeklyReviews = Array.from({ length: 5 }, (_, index) => {
   const checked = new Date(SAMPLE_CHECKED_AT)
   checked.setUTCDate(checked.getUTCDate() - index * 7)
   const dateTime = checked.toISOString()
-  const label = sampleDate.format(checked)
+  const label = `${checked.getUTCDate()} ${months[checked.getUTCMonth()]}`
   return { id: dateTime, dateTime, label, time: `${label} · 09:00`, title: 'Check completed' }
 })
 const CART_EXAMPLE = {
@@ -89,7 +92,7 @@ export const CARE_HOME = {
       { question: 'Do I need to install anything or write code?', answer: 'Enter a public URL to start. FixFlags explains what it finds in plain language. You can share the evidence and instructions with whoever looks after your website.' },
       { question: 'Can FixFlags help people find my business?', answer: 'It can show technical issues that may make your pages harder to find, such as an indexing exclusion. Search rankings and appearances in AI answers depend on factors outside the check.' },
       { question: 'Is this a one-time check?', answer: 'The first check shows what we observed at that moment. Save your website to keep the results. Scheduled checks and email alerts require a paid plan.' },
-      { question: 'What does it cost?', answer: 'Your first check is free. Manual checks and fixes are free on one website during beta. Join the waitlist for paid monitoring.' },
+      { question: 'What does it cost?', answer: `Manual checks and rechecks are free on one website during beta. Pro is ${PLANNED_PAID_PRICING.BUILDER.price} USD per month for one website${isPaidOpenClient() ? ', plus applicable tax. Subscribe in Billing, then turn on monitoring.' : ' at launch. Join the waitlist on the pricing page.'}` },
       { question: 'Who can see my check?', answer: 'New checks are private to the browser that started them until saved to an account. Read how FixFlags handles evidence and your data.' },
     ],
     help: 'More answers in the Help Center',
@@ -131,16 +134,17 @@ export const CARE_HOME = {
     actionLabel: 'See how monitoring works',
     watch: {
       schedule: 'Weekly reviews',
-      from: '13 Jul',
-      to: '12 Oct',
-      checks: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'flag', 'verified', 'ok', 'ok', 'ok'] as const,
+      from: '15 Jun',
+      to: weeklyReviews[0].label,
+      checks: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'flag'] as const,
       events: [
-        { kind: 'flag', when: '14 Sep', text: 'Pricing page is not loading' },
-        { kind: 'verified', when: '21 Sep', text: 'Pricing page opened again' },
+        { kind: 'passed', when: weeklyReviews[1].label, text: 'Pricing page opened' },
+        { kind: 'flag', when: weeklyReviews[0].label, text: 'Pricing page returned 404' },
       ] as const,
     },
-    detailTitle: 'What gets checked?',
-    detailBody: 'With a paid plan, choose a monitoring schedule in Settings. There you can see what gets checked and choose which email alerts to receive.',
+    offer: `Pro · ${PLANNED_PAID_PRICING.BUILDER.price} USD/month${isPaidOpenClient() ? '' : ' at launch'}`,
+    detailTitle: 'What triggers an email?',
+    detailBody: 'Choose alerts for new or returning problems in Settings. You can also get a recovery email when a new check confirms the fix.',
     sampleLabel: 'Example alert',
     sender: 'FixFlags',
     host: SAMPLE_DOMAIN,
@@ -209,8 +213,10 @@ export const HOMEPAGE_SAMPLE = {
   guidanceCopied: 'Fix instructions copied.',
   copyFailed: 'Couldn’t copy automatically. Select and copy the instructions below.',
   sampleCopy: 'Copy fix instructions',
+  nextStep: 'How to fix it',
+  alert: 'example email',
+  sampleScope: (scope: string) => `Example · ${scope}`,
   connections: 'Connections add information. A new website check confirms whether a fix worked.',
-  sources: { http: 'https://everydaygoods.example/pricing' },
   guidanceLabel: 'Fix instructions',
   availabilityScope: '/pricing · public page response',
   couldNotVerify: COULD_NOT_VERIFY,
@@ -248,10 +254,10 @@ export const HOMEPAGE_SAMPLE = {
 
 /** Crafted issues for the illustrative board, not a live customer scan. */
 export const SAMPLE_FLAGS = {
-  availability: { title: HOMEPAGE_SAMPLE.availabilityTitle, observed: HOMEPAGE_SAMPLE.availabilityObserved, expected: HOMEPAGE_SAMPLE.availabilityExpected, fix: HOMEPAGE_SAMPLE.availabilityFix, prompt: HOMEPAGE_SAMPLE.availabilityPrompt, page: '/pricing', url: HOMEPAGE_SAMPLE.sources.http, scope: HOMEPAGE_SAMPLE.availabilityScope, image: '/marketing/evidence/pricing-unavailable.png', imageAlt: HOMEPAGE_SAMPLE.availabilityAlt },
-  contact: { title: 'Contact page loads too slowly', observed: 'Main content took 4.2 seconds to appear on mobile.', expected: 'The contact page shows its main content within 2.5 seconds.', fix: 'Reduce the resources delaying the main content on /contact, then measure it again on mobile.', prompt: 'FixFlags illustrative Flag: /contact took 4.2 seconds to render its main content on mobile. Inspect the loading waterfall and render-blocking resources, improve the page, then request a fresh mobile measurement. Target Largest Contentful Paint of 2.5 seconds or less.', page: '/contact', url: 'https://everydaygoods.example/contact', scope: '/contact · mobile loading time', image: null, imageAlt: null },
-  checkout: { ...CART_EXAMPLE, page: '/products/canvas-tote', url: 'https://everydaygoods.example/products/canvas-tote', scope: '/products/canvas-tote · Add to cart', image: null, imageAlt: null },
-} satisfies Record<SampleFlagId, { title: string; observed: string; expected: string; fix: string; prompt: string; page: string; url: string; scope: string; image: string | null; imageAlt: string | null }>
+  availability: { title: HOMEPAGE_SAMPLE.availabilityTitle, observed: HOMEPAGE_SAMPLE.availabilityObserved, expected: HOMEPAGE_SAMPLE.availabilityExpected, fix: HOMEPAGE_SAMPLE.availabilityFix, prompt: HOMEPAGE_SAMPLE.availabilityPrompt, page: '/pricing', lastPassedAt: weeklyReviews[1].dateTime, scope: HOMEPAGE_SAMPLE.availabilityScope, image: '/marketing/evidence/pricing-unavailable.png', imageAlt: HOMEPAGE_SAMPLE.availabilityAlt },
+  contact: { title: 'Contact page loads too slowly', observed: 'Main content took 4.2 seconds to appear on mobile.', expected: 'The contact page shows its main content within 2.5 seconds.', fix: 'Reduce the resources delaying the main content on /contact, then measure it again on mobile.', prompt: 'FixFlags illustrative Flag: /contact took 4.2 seconds to render its main content on mobile. Inspect the loading waterfall and render-blocking resources, improve the page, then request a fresh mobile measurement. Target Largest Contentful Paint of 2.5 seconds or less.', page: '/contact', scope: '/contact · mobile loading time', image: null, imageAlt: null },
+  checkout: { ...CART_EXAMPLE, page: '/products/canvas-tote', scope: '/products/canvas-tote · Add to cart', image: null, imageAlt: null },
+} satisfies Record<SampleFlagId, { title: string; observed: string; expected: string; fix: string; prompt: string; page: string; lastPassedAt?: string; scope: string; image: string | null; imageAlt: string | null }>
 
 /** Named pages in the illustrative twelve-page sample, never customer scan data. */
 export const SAMPLE_CHECKED_PAGE_PATHS = ['/pricing', '/contact', '/', '/products/canvas-tote', '/products', '/collections', '/collections/everyday', '/about', '/shipping', '/returns', '/faq', '/privacy'] as const

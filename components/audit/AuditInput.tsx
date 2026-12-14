@@ -279,11 +279,11 @@ export function AuditInput({
     <div className={cn('flex w-full flex-col gap-3', isLanding ? 'w-full' : 'max-w-2xl')}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-2">
         {isLanding ? (
-          <InputGroup data-audit-entry={resolvedPlacement} className="gap-1.5 rounded-[var(--radius-inner)] border-border/35 bg-background p-1.5 shadow-glass-deep sm:flex-row sm:items-center sm:gap-1 sm:p-1.5">
+          <InputGroup data-audit-entry={resolvedPlacement} className="gap-1.5 rounded-[var(--radius-inner)] border-border/35 bg-background p-1.5 shadow-glass-deep sm:flex-row sm:flex-wrap sm:items-center sm:gap-1 sm:p-1.5">
             <label htmlFor={inputId} className="sr-only">
               Website URL
             </label>
-            <div className="flex min-w-0 flex-1 items-center">
+            <div className="flex min-w-0 flex-1 items-center sm:basis-52">
               <span
                 className="inline-flex shrink-0 items-center self-center pl-3.5 text-muted-foreground/80 sm:pl-4"
                 aria-hidden
@@ -327,7 +327,7 @@ export function AuditInput({
               size="lg"
               disabled={!hydrated || busy}
               className={cn(
-                'inline-flex h-12 min-h-12 w-full shrink-0 items-center justify-center gap-3 rounded-control px-3.5 text-sm font-semibold sm:h-[3.25rem] sm:min-h-[3.25rem] sm:w-auto sm:min-w-[10.5rem] sm:px-4 sm:text-base'
+                'inline-flex h-auto min-h-12 w-full shrink-0 items-center justify-center gap-3 rounded-control px-3.5 text-sm font-semibold sm:min-h-[3.25rem] sm:w-auto sm:grow sm:min-w-[min(100%,10.5rem)] sm:px-4 sm:text-base'
               )}
             >
               {busy ? (

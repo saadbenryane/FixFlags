@@ -30,6 +30,15 @@ it('opens and focuses the preview while instructions load, then enables its acti
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
+it('returns to the preview button when loading cleared the previous focus', async () => {
+  render(<PromptPreviewButton loadPrompt={async () => 'Ready to copy'} />)
+  const opener = screen.getByRole('button', { name: C.viewPrompt })
+  fireEvent.click(opener)
+  await screen.findByRole('textbox', { name: C.fixPromptLabel })
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  await waitFor(() => expect(opener).toHaveFocus())
+})
+
 it('keeps a dismissed loading preview closed when preparation finishes late', async () => {
   let finish!: (text: string) => void
   render(<PromptPreviewButton loadPrompt={() => new Promise(resolve => { finish = resolve })} />)

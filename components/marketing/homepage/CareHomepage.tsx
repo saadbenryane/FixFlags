@@ -7,6 +7,7 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Flag } from 'lucide-react'
 import { ResponsiveDepth } from '@/components/sites/ResponsiveDepth'
+import { ObservationTimeline } from '@/components/sites/ObservationTimeline'
 import { FixPromptCard } from '@/components/sites/FixPromptCard'
 import { SampleFlagSelection, sampleFixPrompt } from './SampleFlagSelection'
 import { SiteFlagSelectionCheckbox } from '@/components/sites/SiteFlagSelection'
@@ -14,7 +15,7 @@ import { samplePages } from './sample-pages'
 import { showFixPromptCopied } from '@/components/sites/FixPromptToast'
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
-import { HOMEPAGE_SAMPLE as S, SAMPLE_FLAGS, type SampleFlagId } from '@/lib/marketing/copy/care-homepage'
+import { HOMEPAGE_SAMPLE as S, SAMPLE_CHECKED_AT, SAMPLE_FLAGS, type SampleFlagId } from '@/lib/marketing/copy/care-homepage'
 import { SITE_DASHBOARD_COPY as Dashboard } from '@/lib/marketing/copy/site-dashboard'
 import { HomepageHero, type HomepageDetailCard } from './HomepageHero'
 import type { SampleFlagOpener } from './HomepageDashboardPreview'
@@ -69,7 +70,7 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
   }
   const returnFromFlag = () => {
     setFlag(null); setManualPrompt(null); setCopyResult(null)
-    if (flagOrigin) {
+    if (flagOrigin || !dashboardOnly) {
       setSelected(null)
       setFlagOrigin(null)
       return
@@ -105,7 +106,7 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
     onCopyAll: () => { opener.current = document.activeElement as HTMLElement; void copyFlag('all', sampleBundle(Object.keys(SAMPLE_FLAGS) as SampleFlagId[])) } }
   const manualBundle = Boolean(manualPrompt && copyResult?.source === 'all')
   const title = selectedFlag?.title ?? selectedCard?.name ?? (manualBundle ? Dashboard.bundleManual : '')
-  const returnLabel = flagOrigin ? SITE_ROUTES.find(([id]) => id === flagOrigin)?.[1] : selectedCard?.name ?? 'area'
+  const returnLabel = !dashboardOnly ? S.alert : flagOrigin ? SITE_ROUTES.find(([id]) => id === flagOrigin)?.[1] : selectedCard?.name ?? 'area'
 
   return <div className={s.home}>
     {dashboardOnly ? <HomepageDeferredDashboard eager={!lazy} {...previewActions} /> : <>
@@ -123,15 +124,16 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
       {flag ? <InteractiveButton type="button" className={s.backButton} onClick={returnFromFlag}><ArrowLeft size={16} aria-hidden="true" />Back to {returnLabel}</InteractiveButton> : null}
       <div className={s.modalHeading}><DialogTitle ref={heading} tabIndex={-1}>{title}</DialogTitle>{!selectedFlag && selectedCard?.id === 'site' ? <span>{selectedCard.context}</span> : null}</div>
     </>} open={selected !== null || manualBundle} onOpenChange={open => { if (!open) { setSelected(null); if (manualBundle) setManualPrompt(null) } }} onCloseAutoFocus={restoreFocus} className={s.dialog}>
-      <DialogDescription className={selectedFlag || manualBundle ? undefined : 'sr-only'}>{selectedFlag?.scope ?? (selectedCard ? Dashboard.categoryDescription : undefined) ?? (manualBundle ? Dashboard.bundleBody : '')}</DialogDescription>
+      <DialogDescription className={selectedFlag || manualBundle ? undefined : 'sr-only'}>{selectedFlag ? S.sampleScope(selectedFlag.scope) : (selectedCard ? Dashboard.categoryDescription : undefined) ?? (manualBundle ? Dashboard.bundleBody : '')}</DialogDescription>
       {selectedFlag ? <>
+        <ObservationTimeline detectedAt={SAMPLE_CHECKED_AT} lastPassedAt={'lastPassedAt' in selectedFlag ? selectedFlag.lastPassedAt : undefined} />
         <Suspense fallback={<p role="status">{S.loadingEvidence}</p>}>
           <FlagEvidenceDetails observed={selectedFlag.observed} expected={selectedFlag.expected}
             observedLabel={S.observedLabel} expectedLabel={S.expectedLabel} factsClassName={s.flagFacts} />
         </Suspense>
-        <section className={s.flagSource} aria-label="Affected page">
+        <section className={s.flagSource}>
           {selectedFlag.image ? <Image src={selectedFlag.image} alt={selectedFlag.imageAlt ?? ''} width={1280} height={720} /> : null}
-          <a href={selectedFlag.url}>{selectedFlag.page}</a>
+          <div><h3>{S.nextStep}</h3><p>{selectedFlag.fix}</p></div>
         </section>
         <FixPromptCard prompt={prompt} onCopy={() => void copyFlag('read', prompt)} copied={copyResult?.source === 'read' && !manualPrompt} copyLabel={S.sampleCopy} copiedLabel={Dashboard.bundleCopied} />
         <details className={s.modalDetails}><summary>{Dashboard.checkDetails}<ChevronDown size={15} aria-hidden /></summary><Link href="/docs/fix-with-ai">{S.guidanceAction}<ArrowRight size={15} aria-hidden /></Link></details>

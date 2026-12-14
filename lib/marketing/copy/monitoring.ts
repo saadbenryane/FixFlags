@@ -1,4 +1,5 @@
 import { isPaidOpenClient } from '@/lib/billing/paid-open'
+import { UPTIME_COPY } from './uptime'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 
 /** Monitoring speaks about the customer's website; execution mechanics stay in evidence. */
@@ -116,7 +117,8 @@ export const MONITORING_SCHEDULE_COPY = {
   lastCheck: 'Last check',
   historyBody: 'Monitoring for the journeys customers rely on.',
   description: 'Choose how often FixFlags checks your website.',
-  sample: 'This is a sample schedule. Changes only affect this preview.',
+  sample: 'Pro example. Changes only affect this preview.',
+  sampleOff: 'Website reviews and uptime checks are off in this preview.',
   frequency: 'Check frequency',
   daily: 'Daily', hourly: 'Hourly', weekly: 'Weekly', custom: 'Custom', off: 'Off',
   every: 'Every', unit: 'Time unit', hours: 'Hours', days: 'Days', weeks: 'Weeks',
@@ -128,7 +130,10 @@ export const MONITORING_SCHEDULE_COPY = {
   scheduleOff: 'Scheduled website checks and uptime checks will stop. Your subscription stays active.',
   setupOff: 'Select a frequency to start monitoring. You can pause it at any time.',
   enable: 'Turn on monitoring',
-  weeklyReceipt: 'FixFlags will check the website weekly and test availability every 10 minutes. Choose which alerts to receive in Notifications.',
+  reviews: 'Website review',
+  uptime: 'Uptime check',
+  uptimeFrequency: UPTIME_COPY.cadence,
+  notifications: 'Choose which alerts to receive in Notifications.',
   cancel: 'Cancel', saving: 'Saving…', updateSample: 'Update sample schedule', save: 'Save schedule', edit: 'Edit schedule',
   loadFailed: 'Could not load available schedules.',
   saveFailed: 'Could not save this schedule.',
@@ -138,7 +143,6 @@ export const MONITORING_SCHEDULE_COPY = {
   due: 'Next check due now',
   overdue: 'Scheduled check overdue',
   scheduled: 'Next check scheduled',
-  checks: (cadence: string) => `${cadence} checks.`,
   everyInterval: (every: number, unit: string) => `Every ${every} ${unit}`,
   nextIn: (time: string) => `Next check in ${time}`,
 } as const

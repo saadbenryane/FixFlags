@@ -1,5 +1,6 @@
 'use client'
 
+import { PRO_WATCH_INTERVALS } from '@/lib/billing/beta-policy'
 import { InteractiveButton } from '@/components/ui/interactive-controls'
 import { useRef, useState } from 'react'
 import { Boxes, Copy, RefreshCw, UserRound } from 'lucide-react'
@@ -125,6 +126,6 @@ export function HomepageDashboardPreview({ onOpen, onOpenFlag, onCopyFlag, onCop
         </div>
       </section> : null}
     </div>
-    {scheduleOpen ? <MonitoringScheduleEditor open onOpenChange={setScheduleOpen} schedule={schedule} availableIntervals={['daily', 'weekly']} sample onSave={next => { setSchedule(next); setPaused(false); setScheduleOpen(false) }} /> : null}
+    {scheduleOpen ? <MonitoringScheduleEditor open onOpenChange={setScheduleOpen} schedule={schedule} availableIntervals={PRO_WATCH_INTERVALS} sample onSave={next => { setSchedule(next); setPaused(false); setScheduleOpen(false) }} /> : null}
   </div>
 }

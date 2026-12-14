@@ -307,6 +307,18 @@ it.each(['IGNORED', 'DISMISSED'])('keeps repair actions closed for a %s Flag', a
   expect(screen.queryByText(C.flagResolved)).not.toBeInTheDocument()
 })
 
+it('shows a first observed failure without inventing a last pass or release window', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    ...payload({ checkId: 'broken-internal-links', pageUrl: 'https://example.com/shop' }),
+    missingPage: { path: '/quote', status: 404, detectedAt: '2026-12-02T12:00:00Z' },
+  })))
+  render(panel(viewFixture()), { wrapper })
+  expect(await screen.findByText('Failure observed')).toBeVisible()
+  expect(screen.getByText(/no comparable earlier success/)).toBeVisible()
+  expect(screen.queryByText('Last passed')).toBeNull()
+  expect(screen.queryByText('Deployment reported')).toBeNull()
+})
+
 it('shows one recorded response and its window before the repair, with a link to the associated release', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
     ...payload({ checkId: 'broken-internal-links', pageUrl: 'https://example.com/shop?ref=test' }),

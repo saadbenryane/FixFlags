@@ -3,7 +3,7 @@ import { isAdminUser } from '@/lib/auth/permissions'
 import type { EntitlementGrant, Prisma, User } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { systemClock, type Clock } from '@/lib/time/clock'
-import { hasOpenBetaAccess } from './beta-policy'
+import { hasOpenBetaAccess, PRO_WATCH_INTERVALS } from './beta-policy'
 import { projectLimitForPlan, scanLimitForPlan, deepReviewLimitForPlan } from './plans'
 import { getEnv } from '@/lib/env'
 import { logger } from '@/lib/logger'
@@ -77,7 +77,7 @@ export function resolveEffectiveEntitlements(
       : Math.max(user.deepReviewsLimit, deepReviewLimitForPlan(plan))
   const allowed: EffectiveEntitlements['watchIntervals'] = !monitoringAccess(user, active, now)
     ? []
-    : user.accountPricedSubscription && plan === 'BUILDER' ? ['weekly'] : [...intervals]
+    : user.accountPricedSubscription && plan === 'BUILDER' ? [...PRO_WATCH_INTERVALS] : [...intervals]
   for (const grant of active) {
     if (maxSites !== null && grant.siteAllowance !== null)
       maxSites = Math.max(maxSites, grant.siteAllowance)

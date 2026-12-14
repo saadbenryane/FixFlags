@@ -1,3 +1,4 @@
+import type { MissingPageEvidence } from '@/lib/sites/application/link-timing'
 import { displayDestination } from '@/lib/audit/checks/destination-evidence'
 import { getAppUrl } from '@/lib/get-app-url'
 import { siteWorkspaceHref } from '@/lib/sites/workspace-location'
@@ -9,7 +10,7 @@ import { emailChangeBlock, emailNotificationHeading } from './notification-parts
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { MAX_NOTIFICATION_ATTACHMENTS, MAX_NOTIFICATION_ATTACHMENT_BYTES } from '@/lib/sites/repair-budgets'
 
-type Finding = { missingPage?: { path: string; status: number; lastPassedAt?: Date; detectedAt?: Date }; id?: string; status?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
+type Finding = { missingPage?: MissingPageEvidence; id?: string; status?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
   pageUrl?: string | null; evidence?: string; whyItMatters?: string; fix?: string;
   verificationRule?: string | null; affectedPaths?: string[]; supportingObservations?: unknown;
   supportingEvidenceUnreadable?: boolean; repairPrompt?: string; repairPromptHash?: string }
@@ -88,6 +89,11 @@ export function siteNotificationEmail(input: NotificationInput) {
   const multipleUpdates = input.regressions.length + input.recoveries.length > 1
   const missing = !multipleUpdates && visibleRegressions[0]?.checkId === 'broken-internal-links'
     ? visibleRegressions[0].missingPage : undefined
+  const timing = missing?.detectedAt
+    ? missing.lastPassedAt
+      ? C.linkWindow(formatEmailDate(missing.lastPassedAt), formatEmailDate(missing.detectedAt))
+      : C.linkDetected(formatEmailDate(missing.detectedAt))
+    : checked
   const preferencesUrl = `${appUrl}/sites/${encodeURIComponent(input.projectId)}/settings`
   const attachments: { filename: string; content: string; contentType: 'text/plain' }[] = []
   const regressions = visibleRegressions.map((flag, index) => {
@@ -133,9 +139,7 @@ export function siteNotificationEmail(input: NotificationInput) {
     `<p style="margin:0 0 24px;">${escapeEmailHtml(greeting)}</p>`,
     emailNotificationHeading(host, missing ? customerFindingLabel({ ...visibleRegressions[0], problem: visibleRegressions[0].problem || C.missingProblem }) : heading),
     missing ? `<p>${escapeEmailHtml(C.missingLink(missing.path, missing.status))}</p>` : '',
-    missing?.lastPassedAt && missing.detectedAt
-      ? `<p>${escapeEmailHtml(C.linkWindow(formatEmailDate(missing.lastPassedAt), formatEmailDate(missing.detectedAt)))}</p>`
-      : checked && missing ? `<p>${escapeEmailHtml(checked)}</p>` : '',
+    missing && timing ? `<p>${escapeEmailHtml(timing)}</p>` : '',
     action,
     attachmentIntro,
     mixed ? section(C.attention, regressions) + section(C.recovery, recoveries) : regressions + recoveries,

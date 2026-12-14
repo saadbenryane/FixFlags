@@ -167,9 +167,9 @@ export async function planRecordedDiscoveryObservations(input: Parameters<typeof
  * stale unknown assertions after their independent observations later complete. */
 export function discoveryObservations(members: readonly DiscoveryMember[], results: readonly OpenCheckObservation[],
   execution: { auditId: string; taskId: string; collectedAt: string }) {
-  const pages = new Map<string, { urls: Set<string>; actions: Map<string, LinkAction>; complete: boolean; missing: boolean; collectedAt: string }>()
+  const pages = new Map<string, { urls: Set<string>; actions: Map<string, LinkAction>; times: Map<string, string>; complete: boolean; missing: boolean; collectedAt: string }>()
   const page = (url: string) => {
-    if (!pages.has(url)) pages.set(url, { urls: new Set(), actions: new Map(), complete: true, missing: false, collectedAt: execution.collectedAt })
+    if (!pages.has(url)) pages.set(url, { urls: new Set(), actions: new Map(), times: new Map(), complete: true, missing: false, collectedAt: execution.collectedAt })
     return pages.get(url)!
   }
   for (const member of members) {
@@ -182,6 +182,7 @@ export function discoveryObservations(members: readonly DiscoveryMember[], resul
     else for (const source of member.sources) {
       const owned = page(source)
       owned.urls.add(member.url)
+      owned.times.set(publicLinkContext(source, member.url), member.reused?.collectedAt ?? execution.collectedAt)
       const action = member.actions?.find(item => item.pageUrl === source)?.action
       if (action) owned.actions.set(member.url, action)
       if (member.reused && Date.parse(member.reused.collectedAt) < Date.parse(owned.collectedAt)) owned.collectedAt = member.reused.collectedAt
@@ -194,7 +195,14 @@ export function discoveryObservations(members: readonly DiscoveryMember[], resul
       : publicLinkObservations(pageUrl, [...owned.urls], combined, owned.complete, owned.actions)
     return { ...checked, receipt: checkReceiptSchema.parse({ kind: 'site-module-check', version: 1, module: 'seo', pageUrl,
       applicable: true, passed: checked.complete && checked.flags.length === 0,
-      assertions: checked.assertions, complete: checked.complete, limitation: checked.limitation,
+      // Keep the conservative batch time for verification. Only the matched
+      // destination can supply a more specific time for the incident history.
+      assertions: checked.assertions.map(assertion => {
+        const at = 'context' in assertion && assertion.context && owned.times.get(assertion.context)
+        return assertion.key === 'public-destination' && assertion.complete && at && at !== owned.collectedAt
+          ? { ...assertion, destinationCollectedAt: at } : assertion
+      }),
+      complete: checked.complete, limitation: checked.limitation,
       publicLinkInventoryComplete: owned.complete && !owned.missing,
       execution: { ...execution, collectedAt: owned.collectedAt, checkVersion: 1, source: 'http' } }) }
   })

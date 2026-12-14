@@ -7,12 +7,11 @@
 .ticks { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; height: 64px; margin: 28px 0 0; padding: 0 96px 0 0; list-style: none; }
 .ticks li { border-radius: 7px; background: hsl(var(--success) / .32); transform-origin: bottom; }
 .ticks li[data-state='flag'] { background: hsl(var(--brand)); box-shadow: 0 8px 20px -6px hsl(var(--brand) / .6); }
-.ticks li[data-state='verified'] { background: hsl(var(--success)); }
 .axis { display: flex; justify-content: space-between; margin: 10px 0 0; padding-right: 96px; color: hsl(var(--muted-foreground)); font-size: var(--text-xs); }
 .events { display: grid; gap: 12px; margin: 24px 0 0; padding: 0 96px 0 0; list-style: none; }
 .events li { display: grid; grid-template-columns: 22px auto minmax(0, 1fr); align-items: center; gap: 12px; font-size: var(--text-sm); }
 .events i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-pill); background: hsl(var(--brand-control)); color: hsl(var(--brand-foreground)); }
-.events li[data-kind='verified'] i { background: hsl(var(--success)); color: hsl(var(--success-foreground)); }
+.events li[data-kind='passed'] i { background: hsl(var(--success)); color: hsl(var(--success-foreground)); }
 .events span { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .events strong { font-weight: 550; }
 
@@ -30,7 +29,9 @@
 .emailAction { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; margin-top: 10px; color: hsl(var(--foreground)); font-size: var(--text-caption); font-weight: 600; }
 .emailAction:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-.monitoringDetails { width: fit-content; max-width: 520px; margin: 28px auto 0; text-align: center; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 24px; margin-top: 28px; font-size: var(--text-caption); }
+.offer > span { color: hsl(var(--muted-foreground)); }
+.monitoringDetails { width: fit-content; max-width: 520px; margin: 0 auto; text-align: center; }
 .monitoringDetails summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border-radius: var(--radius-control); font-size: var(--text-caption); font-weight: 550; cursor: pointer; list-style: none; }
 .monitoringDetails summary::-webkit-details-marker { display: none; }
 .monitoringDetails summary:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }
