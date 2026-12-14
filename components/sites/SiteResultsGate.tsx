@@ -59,7 +59,8 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const restoreRetryFocus = useRef(false)
   const retryRead = useRef<(() => void) | null>(null)
   const checkRetry = useSiteAction({ scope: initial.siteId })
-  const unavailable = accessLost || view.state === 'unavailable'
+  const saved = !accessLost && view.state === 'saved'
+  const unavailable = accessLost || saved || view.state === 'unavailable'
   const running = view.state === 'running' && !unavailable
   // A queued check has not started: no stage is active and nothing is described as running.
   const queued = running && view.queued === true
@@ -145,7 +146,8 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const emptyCompleted = view.state === 'ready' && !hasObservations
   const showSave = hasObservations || !running || view.continuation === 'claim'
   const offerNewCheck = !running && !hasObservations && !retryAuditId
-  const [title, body] = unavailable ? [C.noAccess.title, C.noAccess.body]
+  const [title, body] = saved ? [C.saved.title, view.continuation === 'claim' ? C.saved.otherAccount : C.saved.body]
+    : unavailable ? [C.noAccess.title, C.noAccess.body]
     : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
       : view.state === 'ready' ? [C.ready.title(view.host), C.ready.body]
         : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
@@ -230,7 +232,11 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         {disconnected ? <div className="mt-3 space-y-2"><p role="status">{C.disconnected}</p><Button ref={retryControl} variant="outline" onClick={() => retryRead.current?.()}>{C.retry}</Button></div> : null}
       </div> : null}
       {!unavailable && view.state === 'failed' && !hasObservations && <p className={styles.body}>{C.unavailable}</p>}
-      {unavailable ? <div className={styles.actions}>
+      {saved ? <div className={styles.actions}>
+        <Button asChild size="lg">{view.continuation === 'sign_in'
+          ? <Link href={`/sign-in?next=${next}` as Route}>{C.saved.action}</Link>
+          : <Link href="/dashboard">{C.noAccess.saved}</Link>}</Button>
+      </div> : unavailable ? <div className={styles.actions}>
         <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>
         <p className={styles.signIn}><Link href={view.continuation === 'claim' ? '/dashboard' : '/sign-in?next=%2Fdashboard'}>{C.noAccess.saved}</Link></p>
       </div> : <div className={styles.actions}>

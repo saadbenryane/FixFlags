@@ -22,6 +22,13 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
       userId: true, projectId: true, scanAccessEncrypted: true, auditMode: true, isPublic: true, parentId: true,
       pipelineEvents: { where: { event: 'projection_changed' }, orderBy: { sequence: 'desc' }, take: 1, select: { occurredAt: true } } } })
     : null
+  // A session can expire in the browser that started the check. Once
+  // claimed, its private audit cannot be previewed, retried or claimed again.
+  if (audit?.userId || audit?.projectId) return {
+    kind: 'results_gate', siteId: site.siteId, host: site.canonicalHost.replace(/^www\./, ''),
+    state: 'saved', stage: 0, observations: [], limitedCoverage: false,
+    continuation: authenticated ? 'claim' : 'sign_in',
+  }
   const status = audit?.status ?? null
   const state = siteResultsGateState(status)
   const observations = site.kind === 'provisional' && site.primaryAuditId && audit && status !== 'QUEUED' && state !== 'unavailable'

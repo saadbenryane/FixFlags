@@ -309,3 +309,10 @@ describe('Site results gate', () => {
     expect(screen.queryByRole('heading', { name: C.ready.title(running.host) })).not.toBeInTheDocument()
   })
 })
+
+it('returns a signed-out visitor to the saved check without offering a second claim', () => {
+  render(<SiteResultsGate initial={{ ...running, state: 'saved', stage: 0 }} />)
+  expect(screen.getByRole('link', { name: C.saved.action })).toHaveAttribute('href', '/sign-in?next=%2Fsites%2Fp_visitor')
+  expect(screen.queryByRole('link', { name: C.signUp })).not.toBeInTheDocument()
+  expect(screen.queryByText(C.saveEmptyNote)).not.toBeInTheDocument()
+})

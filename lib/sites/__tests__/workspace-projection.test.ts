@@ -114,3 +114,17 @@ describe('board summary tone', () => {
   })
 })
 
+
+it('distinguishes a confirmed failed repair from partial evidence collection', () => {
+  const view = siteViewFixture()
+  const target = { checkedAt: '2026-12-14T12:52:00Z', scope: 'DIAGNOSTIC', afterFix: true,
+    executionState: 'PARTIAL', completionState: 'COMPLETED', flagCount: 1 } as const
+  view.monitoringHistory = [{ ...target, result: 'FLAG' }]
+  expect(projectSiteBoard(view, view.site.siteId, true, false, null).timelineEvents[0]).toMatchObject({
+    state: 'attention', resultLabel: B.history.stillOpen, detail: expect.stringContaining(B.history.partialCoverage),
+  })
+  view.monitoringHistory = [{ ...target, result: 'CLEAR' }]
+  expect(projectSiteBoard(view, view.site.siteId, true, false, null).timelineEvents[0]).toMatchObject({
+    state: 'unknown', resultLabel: B.history.uncertain,
+  })
+})

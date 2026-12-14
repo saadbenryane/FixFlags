@@ -26,11 +26,6 @@
   "app/(docs)/docs/integrations/[integration]/page.tsx": [
     "searchParams: Promise"
   ],
-  "app/(docs)/docs/not-found.tsx": [
-    "Documentation page not found.",
-    "Open documentation",
-    "The guide may have moved into the canonical docs structure."
-  ],
   "app/(marketing)/issues/[checkId]/page.tsx": [
     "Check if your site has this Flag.",
     "Frameworks observed in this sample",

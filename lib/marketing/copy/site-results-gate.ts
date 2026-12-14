@@ -23,6 +23,12 @@ export const SITE_RESULTS_GATE = {
     title: 'This check couldn’t finish',
     body: (host: string) => `Some checks on ${host} stopped before they could produce a result.`,
   },
+  saved: {
+    title: 'This check has been saved',
+    body: 'Sign in with the account that saved this check to see the results.',
+    otherAccount: 'This check belongs to a different account. Switch accounts to see the results.',
+    action: 'Sign in to view results',
+  },
   noAccess: {
     title: 'This check is unavailable',
     body: 'Open a saved check from your account or start a new website check.',

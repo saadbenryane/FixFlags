@@ -134,3 +134,12 @@ describe('Site results gate', () => {
     expect(siteResultsGateState('FAILED')).toBe('failed')
   })
 })
+
+it.each([{ userId: 'owner' }, { projectId: 'project' }])('stops projecting preview data when a check moves to an account', async ownership => {
+  mocks.audit.mockResolvedValue({ ...ownership, url: site.url, status: 'COMPLETED', createdAt: new Date() })
+  expect(await loadSiteResultsGate(site, false)).toEqual({
+    kind: 'results_gate', siteId: site.siteId, host: 'example.com', state: 'saved', stage: 0,
+    observations: [], limitedCoverage: false, continuation: 'sign_in',
+  })
+  expect(mocks.receipts).not.toHaveBeenCalled()
+})

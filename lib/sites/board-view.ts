@@ -30,12 +30,14 @@ function timelineCheckStatus(item: MonitoringHistoryEntry) {
   const state = historyCoverage(item)
   const complete = state === 'complete'
   const coverage = state === 'failed' ? B.history.failed : complete ? B.complete : B.incomplete
+  // The targeted receipt can confirm a failure even if collection was partial.
+  const confirmedFailure = item.afterFix && item.result === 'FLAG' && item.completionState === 'COMPLETED' && state !== 'failed'
   const result = !complete && item.result === 'CLEAR' ? 'COULD_NOT_VERIFY' : item.result
   const foundFlag = result === 'FLAG' || !item.afterFix && item.flagCount > 0
   return {
     title: item.afterFix ? B.history.afterFix : coverage,
-    coverageDetail: item.afterFix && !complete ? coverage : null,
-    resultLabel: foundFlag ? B.history.flagged : result === 'COULD_NOT_VERIFY' ? B.history.uncertain
+    coverageDetail: confirmedFailure && !complete ? B.history.partialCoverage : item.afterFix && !complete ? coverage : null,
+    resultLabel: confirmedFailure ? B.history.stillOpen : foundFlag ? B.history.flagged : result === 'COULD_NOT_VERIFY' ? B.history.uncertain
       : result === 'CLEAR' ? item.afterFix ? B.history.recovered : B.history.clear : undefined,
     state: foundFlag ? 'attention' as const : !complete || result !== 'CLEAR' ? 'unknown' as const : 'healthy' as const,
     flagCount: item.scope === 'SITE' && item.flagCount > (item.flags?.length ?? 0) ? item.flagCount : undefined,
