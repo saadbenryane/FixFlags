@@ -4,6 +4,8 @@ import { hashPassword } from 'better-auth/crypto'
 import { randomBytes } from 'node:crypto'
 import { AUTH } from '../lib/marketing/copy/auth'
 import { APP_NAV_COPY } from '../lib/marketing/copy/navigation'
+import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
+import { NOTIFICATIONS_COPY } from '../lib/marketing/copy/notifications'
 
 test('Settings retains Back/Forward drafts, deliberately discards both forms and saves through the real API', async ({ page, baseURL }) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Explicit isolated local acceptance only')
@@ -19,13 +21,16 @@ test('Settings retains Back/Forward drafts, deliberately discards both forms and
   try {
     expect((await page.request.post('/api/auth/sign-in/email', { headers: { Origin: baseURL }, data: { email, password } })).ok()).toBe(true)
     await page.goto('/dashboard')
-    const consent = page.getByRole('button', { name: 'Only necessary', exact: true })
+    const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
     if (await consent.isVisible()) await consent.click()
-    const account = () => page.getByRole('link', { name: APP_NAV_COPY.account, exact: true })
-    await account().click()
-    await expect(page).toHaveURL(/\/settings$/)
+    const openAccount = async () => {
+      await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+      await page.getByRole('menuitem', { name: APP_NAV_COPY.account, exact: true }).click()
+      await expect(page).toHaveURL(/\/settings$/)
+    }
+    await openAccount()
     const name = page.getByRole('textbox', { name: ac.nameLabel })
-    const summary = page.getByLabel('Website summary')
+    const summary = page.getByLabel(NOTIFICATIONS_COPY.frequency)
     await name.fill('Retained draft')
     await summary.selectOption('OFF')
     await page.goBack()
@@ -44,7 +49,7 @@ test('Settings retains Back/Forward drafts, deliberately discards both forms and
     await websites().click()
     await confirmation.getByRole('button', { name: ac.unsavedLeave, exact: true }).click()
     await expect(page).toHaveURL(/\/dashboard$/)
-    await account().click()
+    await openAccount()
     await expect(name).toHaveValue(originalName)
     await expect(summary).toHaveValue('FOLLOW_MONITORING')
 
@@ -55,8 +60,8 @@ test('Settings retains Back/Forward drafts, deliberately discards both forms and
     await page.reload()
     await expect(name).toHaveValue('Saved fixture')
     await summary.selectOption('OFF')
-    await page.getByRole('button', { name: 'Save email preferences', exact: true }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Email preferences saved.' })).toBeVisible()
+    await page.getByRole('button', { name: NOTIFICATIONS_COPY.save, exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: NOTIFICATIONS_COPY.saved })).toBeVisible()
     await page.reload()
     await expect(summary).toHaveValue('OFF')
   } finally { await db.$disconnect() }
