@@ -13,6 +13,8 @@ export default defineRailway(ctx => {
   const repository = github("saadbenryane/FixFlags", { checkSuites: false });
   const web = service("FixFlags", {
     ...runtime,
+    // Incoming HTTP requests can wake the web service. Redis jobs cannot wake the worker.
+    deploy: { ...runtime.deploy, sleepApplication: true },
     source: repository,
     replicas: { "us-west2": 1 },
     domains: ["fixflags.com", "www.fixflags.com"],
@@ -56,6 +58,7 @@ export default defineRailway(ctx => {
       RESEND_RECEIVING_WEBHOOK_SECRET: preserve(),
       SAMPLE_AUDIT_URL: preserve(),
       STRIPE_API_VERSION: preserve(),
+      SITE_LIMIT_OVERRIDE_USER_IDS: preserve(),
       STRIPE_BUILDER_PRICE_ID: preserve(),
       STRIPE_CREDIT_PACK_10_ID: preserve(),
       STRIPE_CREDIT_PACK_25_ID: preserve(),
@@ -89,6 +92,7 @@ export default defineRailway(ctx => {
       GA4_PROPERTY_ID: preserve(),
       GITHUB_CLIENT_ID: preserve(),
       GITHUB_CLIENT_SECRET: preserve(),
+      GIT_COMMIT_SHA: preserve(),
       GOOGLE_CLIENT_ID: preserve(),
       GOOGLE_CLIENT_SECRET: preserve(),
       GSC_CLIENT_ID: preserve(),
@@ -111,6 +115,7 @@ export default defineRailway(ctx => {
       RESEND_API_KEY: preserve(),
       RESEND_FROM_EMAIL: preserve(),
       RESEND_RECEIVING_WEBHOOK_SECRET: preserve(),
+      SITE_LIMIT_OVERRIDE_USER_IDS: preserve(),
       STRIPE_BUILDER_PRICE_ID: preserve(),
       STRIPE_SECRET_KEY: preserve(),
       STRIPE_TEAM_PRICE_ID: preserve(),

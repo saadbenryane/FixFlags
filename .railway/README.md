@@ -64,7 +64,22 @@ and a zero-change `railway config plan`.
    on-demand audits and durable queue recovery. Railway Serverless relies on
    network inactivity, while this worker maintains Redis connections and
    publishes heartbeats.
-4. After rollout, verify readiness, active monitoring counts, and idle worker
+4. Let the web service sleep between visits. Railway applies this setting on
+   the next deployment. Incoming requests wake the service, so a first visit
+   may take longer. Background traffic can prevent sleep. Avoid a keepalive
+   monitor for the web service. The web and worker connection pools release
+   spare PostgreSQL connections after 60 seconds unless explicitly configured.
+5. Keep the ten-second recovery deadline. On December 14, 2026 the idle
+   recovery query read the historical task table twice per run. The partial
+   index `audit_pending_graph_recovery_idx` covers unfinished finalizers and
+   prescriptions. Validate execution with the PostgreSQL admission suite when
+   changing either predicate. On a quiet deployment compare successive
+   `pg_stat_user_tables.seq_scan` readings for `audit_execution_tasks` and
+   confirm actual index usage in `pg_stat_user_indexes`. Preserve terminal
+   results and verification receipts. Concurrent index maintenance reduced
+   the database from 3,196 to 2,994 MiB without removing records. This is
+   distinct from volume capacity and billable memory.
+6. After rollout, verify readiness, active monitoring counts, and idle worker
    memory. Compare seven days of per-service CPU, memory and egress with the
    preceding seven days at comparable audit volume. Track Watch requests and
    uptime probes alongside spend. Investigate PostgreSQL memory and retained
