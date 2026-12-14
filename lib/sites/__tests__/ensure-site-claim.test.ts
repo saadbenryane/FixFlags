@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
-  provisionalSite: { findMany: vi.fn(), updateMany: vi.fn() },
+  project: { findUnique: vi.fn() },
+  provisionalSite: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   sitePage: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
   siteOutcome: {
     findMany: vi.fn(),
@@ -17,12 +18,19 @@ vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
 
 import {
   claimProvisionalSitesForProject,
+  loadSiteRecord,
   claimedProvisionalStaysWithVisitor,
   migrateProvisionalSiteDataToProject,
 } from '@/lib/sites/ensure-site'
 
 describe('claimed provisional visitor', () => {
   const provisional = { sessionKey: 'anon-v1:browser', claimedProjectId: 'proj_1' }
+
+  it.each([null, { deletedAt: new Date() }])('retires the original browser link when its claimed project is missing or removed', async project => {
+    prismaMock.provisionalSite.findUnique.mockResolvedValue({ ...provisional, id: 'visitor', url: 'https://example.com/', canonicalHost: 'example.com' })
+    prismaMock.project.findUnique.mockResolvedValue(project)
+    await expect(loadSiteRecord('p_visitor', { viewer: { sessionKey: provisional.sessionKey } })).resolves.toBeNull()
+  })
 
   it('keeps the signed-out browser on the scan it started', () => {
     expect(claimedProvisionalStaysWithVisitor(provisional, 'owner', { sessionKey: 'anon-v1:browser' })).toBe(true)

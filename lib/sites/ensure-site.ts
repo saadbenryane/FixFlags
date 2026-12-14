@@ -162,10 +162,11 @@ export function claimedProvisionalStaysWithVisitor(
   claimedOwnerId: string | null | undefined,
   viewer: { userId?: string | null; sessionKey?: string | null } | undefined
 ): boolean {
-  if (!provisional.claimedProjectId) return false
+  // A removed project also retires its original preview link.
+  if (!provisional.claimedProjectId || !claimedOwnerId) return false
   const sessionKey = viewer?.sessionKey?.trim() || ''
   if (!sessionKey || sessionKey !== provisional.sessionKey) return false
-  return !(viewer?.userId && claimedOwnerId && viewer.userId === claimedOwnerId)
+  return viewer?.userId !== claimedOwnerId
 }
 
 export async function loadSiteRecord(
