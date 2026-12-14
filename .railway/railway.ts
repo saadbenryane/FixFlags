@@ -13,7 +13,7 @@ export default defineRailway(ctx => {
   const repository = github("saadbenryane/FixFlags", { checkSuites: false });
   const wake = {
     WORKER_WAKE_ORIGIN: "https://fixflags-worker-production.up.railway.app",
-    WORKER_WAKE_SECRET: "${{FixFlags Worker.WORKER_WAKE_SECRET}}",
+    WORKER_WAKE_SECRET: preserve(),
   };
   const web = service("FixFlags", {
     ...runtime,
@@ -141,8 +141,8 @@ export default defineRailway(ctx => {
       ...wake,
       NODE_ENV: "production",
       FIXFLAGS_PROCESS_ROLE: "recovery",
-      DATABASE_URL: "${{FixFlags Worker.DATABASE_URL}}",
-      REDIS_URL: "${{FixFlags Worker.REDIS_URL}}",
+      DATABASE_URL: preserve(),
+      REDIS_URL: preserve(),
     },
   });
   return project("FixFlags", { resources: [web, worker, recovery] });

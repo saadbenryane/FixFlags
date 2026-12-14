@@ -13,7 +13,7 @@ railway link --project c7d6f183-1385-4803-b2db-94eb663eb147 --environment produc
 railway config plan
 ```
 
-Every existing service variable is represented by `preserve()`. Values remain
+Existing provider-managed variables use `preserve()`. Values remain
 in Railway. Add an existing variable to this inventory before applying a future
 configuration change. Omitting a variable schedules its deletion. Routine runtime
 changes must preserve variables, source connections, domains and data resources.
@@ -93,7 +93,11 @@ and a zero-change `railway config plan`.
 ## Worker standby operations
 
 The worker owns a dedicated random 32-byte or longer WORKER_WAKE_SECRET.
-Provision it through Railway stdin before applying the reference variables.
+Provision it through Railway stdin. Both producers reference
+`${{FixFlags Worker.WORKER_WAKE_SECRET}}`. The recovery job also references
+`${{FixFlags Worker.DATABASE_URL}}` and `${{FixFlags Worker.REDIS_URL}}`.
+Railway masks those four references when planning. Preserve their live
+values and verify equality without printing credentials.
 The web and recovery job use that key only for short-lived signed requests
 to WORKER_WAKE_ORIGIN. The worker never receives a target URL or job payload
 from this endpoint. Admission and paid access remain in the application.
