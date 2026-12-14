@@ -1,3 +1,4 @@
+import { signalWorker } from '@/lib/queue/wake'
 import { queueWeeklyReceipt } from '@/lib/email/weekly-receipt'
 import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import type { Prisma } from '@prisma/client'
@@ -115,5 +116,10 @@ export async function setProjectWatch(input: { projectId: string; userId: string
     }
     return action ? { ok: true, interval, everyMinutes: everyMinutes ?? null } : { ok: true }
   }
-  return dependencies.tx ? apply(dependencies.tx) : prisma.$transaction(apply)
+  // The admin transaction already runs on the worker. Wake only after an
+  // owner's activation commits and the paid entitlement check has succeeded.
+  if (dependencies.tx) return apply(dependencies.tx)
+  const result = await prisma.$transaction(apply)
+  if (result.ok && (action === 'resume' || !action && requested?.success && requested.data.interval)) await signalWorker()
+  return result
 }

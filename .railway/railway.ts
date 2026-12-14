@@ -11,6 +11,10 @@ export default defineRailway(ctx => {
     deploy: { restartPolicyMaxRetries: 3 },
   };
   const repository = github("saadbenryane/FixFlags", { checkSuites: false });
+  const wake = {
+    WORKER_WAKE_ORIGIN: "https://fixflags-worker-production.up.railway.app",
+    WORKER_WAKE_SECRET: "${{FixFlags Worker.WORKER_WAKE_SECRET}}",
+  };
   const web = service("FixFlags", {
     ...runtime,
     // Incoming HTTP requests can wake the web service. Redis jobs cannot wake the worker.
@@ -20,6 +24,7 @@ export default defineRailway(ctx => {
     domains: ["fixflags.com", "www.fixflags.com"],
     networking: { privateNetworkEndpoint: "qewos" },
     env: {
+      ...wake,
       ACCOUNT_CHECKS_ENABLED: preserve(),
       ACCOUNT_CHECKS_LIFECYCLE_VERIFIED: preserve(),
       ACCOUNT_TEST_EMAIL: preserve(),
@@ -74,6 +79,7 @@ export default defineRailway(ctx => {
   const worker = service("FixFlags Worker", {
     ...runtime,
     source: repository,
+    deploy: { ...runtime.deploy, sleepApplication: true },
     start: "node scripts/runtime-start.mjs worker",
     replicas: { "us-west2": 1 },
     networking: { privateNetworkEndpoint: "fixflags-worker" },
@@ -89,6 +95,7 @@ export default defineRailway(ctx => {
       CRON_SECRET: preserve(),
       DATABASE_URL: preserve(),
       FIXFLAGS_PROCESS_ROLE: preserve(),
+      WORKER_WAKE_SECRET: preserve(),
       GA4_PROPERTY_ID: preserve(),
       GITHUB_CLIENT_ID: preserve(),
       GITHUB_CLIENT_SECRET: preserve(),
@@ -124,5 +131,19 @@ export default defineRailway(ctx => {
       TRIAGE_MAX_TOKENS: preserve(),
     },
   });
-  return project("FixFlags", { resources: [web, worker] });
+  const recovery = service("FixFlags Recovery", {
+    source: repository,
+    build: runtime.build,
+    start: "node dist/worker/recovery.js",
+    replicas: { "us-west2": 1 },
+    deploy: { cronSchedule: "*/5 * * * *", restartPolicyType: "NEVER" },
+    env: {
+      ...wake,
+      NODE_ENV: "production",
+      FIXFLAGS_PROCESS_ROLE: "recovery",
+      DATABASE_URL: "${{FixFlags Worker.DATABASE_URL}}",
+      REDIS_URL: "${{FixFlags Worker.REDIS_URL}}",
+    },
+  });
+  return project("FixFlags", { resources: [web, worker, recovery] });
 });

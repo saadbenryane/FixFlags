@@ -86,6 +86,8 @@ COPY --from=builder /app/lib/runtime/environment.mjs ./lib/runtime/environment.m
 COPY --from=builder /app/lib/runtime/migration-coordination.mjs ./lib/runtime/migration-coordination.mjs
 COPY --from=builder /app/lib/runtime/worker-health.mjs ./lib/runtime/worker-health.mjs
 COPY --from=builder /app/lib/runtime/worker-browser.mjs ./lib/runtime/worker-browser.mjs
+COPY --from=builder /app/lib/runtime/worker-supervisor.mjs ./lib/runtime/worker-supervisor.mjs
+COPY --from=builder /app/lib/runtime/worker-wake.mjs ./lib/runtime/worker-wake.mjs
 COPY --from=builder /app/package.json ./package.json
 
 EXPOSE 8080

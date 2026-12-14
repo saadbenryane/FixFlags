@@ -1,3 +1,4 @@
+import { ensureWorkerAwake } from '@/lib/queue/wake'
 import { randomUUID } from 'node:crypto'
 import { Prisma, type AdminOperation } from '@prisma/client'
 import { prisma } from '@/lib/db'
@@ -26,6 +27,7 @@ export async function dispatchAdminOperation(id: string) {
   })
   if (!operation || operation.status !== 'QUEUED') return
   try {
+    await ensureWorkerAwake()
     await producer.get().add(
       'execute',
       { operationId: id },

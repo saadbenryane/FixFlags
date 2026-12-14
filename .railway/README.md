@@ -1,6 +1,6 @@
 # Production runtime configuration
 
-`railway.ts` manages the production web and audit worker through the named
+`railway.ts` manages the production web, audit worker and recovery job through the named
 `fixflags-runtime` partial. Databases, Redis, volumes and buckets retain their
 existing ownership. The isolated validation services already use explicit
 platform settings and bounded manual deployment controls.
@@ -33,7 +33,7 @@ and Railway Wait for CI remain disabled; infrastructure changes are applied
 through this local workflow.
 
 Railway does not read this authoring file during a Git deployment. Apply the
-reviewed settings before deploying code that relies on them. Both services use
+reviewed settings before deploying code that relies on them. Web and worker use
 the root Dockerfile, `/api/health/ready`, a 300-second readiness window and three
 failure restarts. The worker explicitly starts `node scripts/runtime-start.mjs
 worker`; the Docker image starts the web runtime. The shared launcher owns process
@@ -60,10 +60,13 @@ and a zero-change `railway config plan`.
    commitment. Keep prior observations available. The pre-change snapshot had
    six active schedules, 864 uptime observations and five Watch requests over
    24 hours.
-3. Release Chromium when the worker goes idle. Keep one worker replica for
-   on-demand audits and durable queue recovery. Railway Serverless relies on
-   network inactivity, while this worker maintains Redis connections and
-   publishes heartbeats.
+3. Let the worker sleep after its final drain. The supervisor starts a fresh
+   child for each deployment. Only a signed POST can request intake from
+   standby. A web visit or health probe never submits a wake. Before parking,
+   verify the independent recovery schedule, browser and uptime health, paid
+   schedules, live BullMQ jobs and outstanding database work. Recheck work
+   after draining the consumers and scheduler. Keep continuous intake if
+   automatic account checks are enabled or demand cannot be determined.
 4. Let the web service sleep between visits. Railway applies this setting on
    the next deployment. Incoming requests wake the service, so a first visit
    may take longer. Background traffic can prevent sleep. Avoid a keepalive
@@ -85,3 +88,28 @@ and a zero-change `railway config plan`.
    uptime probes alongside spend. Investigate PostgreSQL memory and retained
    data next if it remains the largest share of cost. Establish an alert
    threshold from the resulting baseline before changing workspace-wide limits.
+
+
+## Worker standby operations
+
+The worker owns a dedicated random 32-byte or longer WORKER_WAKE_SECRET.
+Provision it through Railway stdin before applying the reference variables.
+The web and recovery job use that key only for short-lived signed requests
+to WORKER_WAKE_ORIGIN. The worker never receives a target URL or job payload
+from this endpoint. Admission and paid access remain in the application.
+Deploy the supervisor before activating producers. Verify that an unsigned
+POST to /internal/wake returns 403.
+
+FixFlags Recovery runs node dist/worker/recovery.js every five minutes, then
+disconnects and exits. It has only the database, Redis, worker origin, wake
+key and process settings. It wakes the worker for outstanding demand or when
+its six-hour standby receipt expires for maintenance. If recovery misses
+three sweeps, standby is no longer accepted. The free readiness response
+reports standby explicitly. Monitoring and commercial checks require a live
+worker. A successful wake requires HTTP 204 and check admission still reads
+the worker heartbeat. A 202 response means startup or draining is in progress.
+
+For a continuous-worker rollback, first remove the web wake settings and
+disable the recovery schedule, then remove the worker key and turn off
+worker sleep in the reviewed configuration. Redeploy and verify live
+readiness. Preserve Redis, all database records and deployment ownership.

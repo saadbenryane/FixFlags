@@ -8,7 +8,7 @@ import { validateAuthEnv } from '@/lib/auth/env'
 import { checkoutReadiness } from '@/lib/billing/checkout-readiness'
 import { productWatchReadiness } from '@/lib/sites/application/monitoring-settings'
 import { createQueueRedis } from '@/lib/queue/redis'
-import { readWorkerHeartbeat, type WorkerHeartbeatStatus } from '@/lib/queue/worker-heartbeat'
+import { confirmedStandby, readWorkerHeartbeat, type WorkerHeartbeatStatus } from '@/lib/queue/worker-heartbeat'
 import { checkR2Connection } from '@/lib/storage/r2'
 
 export type ReadinessSubsystemName =
@@ -287,11 +287,21 @@ export async function readLaunchReadiness(
   const names = Object.keys(activeDependencies) as ReadinessSubsystemName[]
   const values = await Promise.all(names.map((name) => safeCheck(activeDependencies[name])))
   const subsystems = Object.fromEntries(names.map((name, index) => [name, values[index]])) as LaunchReadiness['subsystems']
+  // A clean handoff and a recent independent recovery sweep permit free web
+  // traffic. Never describe a parked process as live or grant paid readiness.
+  const standby = !dependencies && profile === 'free-launch' && !subsystems.worker.ok &&
+    await confirmedStandby().catch(() => false)
+  if (standby) {
+    for (const name of ['worker', 'browser', 'uptime'] as const) {
+      subsystems[name] = { ok: false, enabled: false, detail: 'On standby. Checked again when execution starts.' }
+    }
+  }
   const required = profile === 'commercial'
     ? names
     : names.filter((name) => (profile === 'monitoring' || name !== 'billing') &&
       !(name === 'automaticAccounts' && subsystems[name].enabled === false))
-  const missing = required.filter((name) => !subsystems[name].ok)
+  const missing = required.filter((name) => !subsystems[name].ok &&
+    !(standby && ['worker', 'browser', 'uptime'].includes(name)))
   const value = { ok: missing.length === 0, profile, checkedAt: new Date().toISOString(), missing, subsystems }
   if (useCache) cached = { expiresAt: Date.now() + CACHE_MS, value }
   return value

@@ -1,3 +1,4 @@
+import { ensureWorkerAwake } from '@/lib/queue/wake'
 import { TASK_RECOVERY_EXPIRED_EVENT, taskRecoveryEndsAt } from './recovery-window'
 import { randomUUID } from 'node:crypto'
 import { Prisma, type AuditExecutionTask } from '@prisma/client'
@@ -153,6 +154,7 @@ export async function dispatchTask(taskId: string, canPublish?: () => boolean): 
   const { task, input, resource, lease } = delivery
   const dispatchOwner = { id: taskId, workState: 'READY' as const, workGeneration: task.workGeneration, workDispatchLeaseUntil: lease }
   try {
+    await ensureWorkerAwake()
     if (resource === 'browser' && !getBrowserDiagnostics().connected && !(await readWorkerHeartbeat().catch(() => null))?.browserOk) {
       await executionTransaction(async tx => {
         await tx.$queryRaw`SELECT "id" FROM "audits" WHERE "id" = ${task.auditId} FOR UPDATE`

@@ -1,4 +1,5 @@
 import './load-env'
+import { standbyController } from './standby'
 import { validateWorkerEnv } from '../lib/env'
 import { startWorker } from '../lib/queue/worker'
 import { startRecoveryScheduler } from '../lib/queue/recovery-scheduler'
@@ -21,10 +22,14 @@ import { acquireLocalWorkerLease, localWorkerOwner } from '../lib/runtime/local-
 let localLease: Awaited<ReturnType<typeof acquireLocalWorkerLease>> | null = null
 let localRedis: ReturnType<typeof createQueueRedis> | null = null
 
+const standby = process.env.WORKER_WAKE_SECRET && process.env.FIXFLAGS_SUPERVISED_BROWSER === 'true'
+  ? standbyController(() => { void runtime.shutdown() }) : null
+
 const runtime = createWorkerRuntime({
   publishState: publishWorkerState,
   validateEnvironment: validateWorkerEnv,
   preflight: async () => {
+    await standby?.start()
     await prisma.$queryRaw`SELECT 1`
     const redis = createQueueRedis()
     try {
@@ -56,7 +61,10 @@ const runtime = createWorkerRuntime({
   startWorker,
   startScheduler: startRecoveryScheduler,
   closeBrowser,
-  exit: (code) => process.exit(code),
+  exit: (code) => {
+    if (!standby || code !== 0) process.exit(code)
+    void standby.finish(code).then(() => process.exit(code), () => process.exit(1))
+  },
   logger,
 })
 

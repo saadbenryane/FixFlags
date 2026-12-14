@@ -92,8 +92,10 @@ test('Railway configuration requires strict readiness rather than liveness', () 
 
 test('runtime migration preserves secrets, source policy and explicit worker admission', () => {
   const configuration = railwayRuntime({ environment: 'production' })
-  assert.deepEqual(configuration.resources.map(resource => resource.name), ['FixFlags', 'FixFlags Worker'])
-  for (const resource of configuration.resources) {
+  assert.deepEqual(configuration.resources.map(resource => resource.name), ['FixFlags', 'FixFlags Worker', 'FixFlags Recovery'])
+  const [web, worker, recovery] = configuration.resources
+  for (const resource of [web, worker]) {
+    assert.equal(resource.deploy.sleepApplication, true)
     assert.deepEqual(resource.build, { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' })
     assert.equal(resource.deploy.healthcheckTimeout, 300)
     assert.equal(resource.deploy.restartPolicyType, undefined, 'Use the canonical omitted ON_FAILURE default')
@@ -102,9 +104,22 @@ test('runtime migration preserves secrets, source policy and explicit worker adm
     for (const name of ['DATABASE_URL', 'REDIS_URL', 'BETTER_AUTH_SECRET', 'TOKEN_ENCRYPTION_KEY', 'ACCOUNT_CHECKS_ENABLED', 'RESEND_API_KEY']) {
       assert.equal(resource.variables[name]?.type, 'preserve', `${resource.name}.${name}`)
     }
-    assert.ok(Object.values(resource.variables).every(value => value.type === 'preserve'))
+    for (const [key, value] of Object.entries(resource.variables)) {
+      if (resource === web && ['WORKER_WAKE_SECRET', 'WORKER_WAKE_ORIGIN'].includes(key)) continue
+      assert.equal(value.type, 'preserve', key)
+    }
   }
-  assert.equal(configuration.resources[1].deploy.startCommand, 'node scripts/runtime-start.mjs worker')
+  assert.equal(worker.variables.WORKER_WAKE_SECRET.type, 'preserve')
+  for (const resource of [web, recovery]) {
+    assert.equal(resource.variables.WORKER_WAKE_SECRET.value, '${{FixFlags Worker.WORKER_WAKE_SECRET}}')
+    assert.equal(resource.variables.WORKER_WAKE_ORIGIN.value, 'https://fixflags-worker-production.up.railway.app')
+  }
+  assert.equal(recovery.deploy.cronSchedule, '*/5 * * * *')
+  assert.equal(recovery.deploy.startCommand, 'node dist/worker/recovery.js')
+  assert.equal(recovery.deploy.restartPolicyType, 'NEVER')
+  assert.deepEqual(Object.keys(recovery.variables).sort(), ['DATABASE_URL', 'FIXFLAGS_PROCESS_ROLE', 'NODE_ENV', 'REDIS_URL', 'WORKER_WAKE_ORIGIN', 'WORKER_WAKE_SECRET'])
+  for (const name of ['DATABASE_URL', 'REDIS_URL']) assert.equal(recovery.variables[name].value, '${{FixFlags Worker.' + name + '}}')
+  assert.equal(worker.deploy.startCommand, 'node scripts/runtime-start.mjs worker')
   assert.throws(() => railwayRuntime({ environment: 'public-validation' }), /production only/)
 })
 

@@ -1,3 +1,4 @@
+import { signalWorker } from '@/lib/queue/wake'
 import { prisma } from '@/lib/db'
 import { uptimeProjectWhere } from '@/lib/uptime/eligibility'
 import { releaseConfig } from './release-app'
@@ -21,5 +22,8 @@ export async function recordReleaseEvent(event: Report, now: Date, bindingId?: s
     select: { id: true, userId: true, project: { select: { url: true, userId: true } } } })
   const rows = bindings.filter(b => b.userId === b.project.userId && new URL(b.project.url).origin === event.origin)
     .map(b => ({ bindingId: b.id, deploymentId: event.deploymentId, reportedAt: event.at, revision: event.sha }))
-  if (rows.length) await prisma.releaseCheck.createMany({ data: rows, skipDuplicates: true })
+  if (rows.length) {
+    const inserted = await prisma.releaseCheck.createMany({ data: rows, skipDuplicates: true })
+    if (inserted?.count) await signalWorker()
+  }
 }

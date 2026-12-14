@@ -23,3 +23,8 @@ await build({
   platform: 'node', format: 'cjs', target: 'node22', packages: 'external', sourcemap: true,
   tsconfig: 'tsconfig.json', logLevel: 'info',
 })
+
+await build({
+  entryPoints: ['worker/recovery.ts'], outfile: 'dist/worker/recovery.js', bundle: true,
+  platform: 'node', format: 'cjs', target: 'node22', packages: 'external', tsconfig: 'tsconfig.json',
+})

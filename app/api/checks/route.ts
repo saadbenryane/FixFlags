@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
       hostLimit.exceeded ? hostLimit.retryAfterSeconds : 0
     )
 
-    const queueInfo = computeEnqueueDelay(
+    let queueInfo = computeEnqueueDelay(
       rateLimitRetryAfter,
       workerEstimate
     )
@@ -192,6 +192,12 @@ export async function POST(req: NextRequest) {
       scanAccess,
     })
 
+    // The first estimate preceded a cold wake. Do not present stale outage
+    // information after the worker has accepted this check.
+    if (process.env.WORKER_WAKE_ORIGIN && !workerEstimate.workerAvailable && !outcome.reused) {
+      const refreshed = await getWorkerQueueEstimate().catch(() => null)
+      if (refreshed) queueInfo = computeEnqueueDelay(rateLimitRetryAfter, refreshed)
+    }
     return NextResponse.json(
       {
         reportId: outcome.reportId,

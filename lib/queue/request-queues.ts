@@ -1,3 +1,4 @@
+import { ensureWorkerAwake } from './wake'
 import { createRedisSession } from '@/lib/runtime/redis-session'
 import * as queues from './client'
 
@@ -8,7 +9,8 @@ export function withRequestQueues<T>(run: (clients: Clients) => Promise<T>) {
   return process.env.FIXFLAGS_PROCESS_ROLE === 'web' ? webQueues(run) : run(queues)
 }
 
-export function addAuditJob(...args: Parameters<ReturnType<typeof queues.getAuditQueue>['add']>) {
+export async function addAuditJob(...args: Parameters<ReturnType<typeof queues.getAuditQueue>['add']>) {
+  await ensureWorkerAwake()
   return withRequestQueues(clients => clients.getAuditQueue().add(...args))
 }
 

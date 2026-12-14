@@ -1,3 +1,4 @@
+import { RECOVERY_KEY, STANDBY_KEY } from '@/lib/runtime/worker-wake.mjs'
 import { createRedisSession } from '@/lib/runtime/redis-session'
 import { accountInfrastructureReady } from '@/lib/sites/accounts/contracts'
 import { accountConfigurationFingerprint } from '@/lib/sites/accounts/configuration'
@@ -142,6 +143,17 @@ export async function recordStalledJob(): Promise<void> {
 }
 
 const withDiagnostics = createRedisSession(() => createQueueRedis())
+
+export async function confirmedStandby() {
+  if (!process.env.WORKER_WAKE_ORIGIN || !process.env.WORKER_WAKE_SECRET) return false
+  const [parked, recovery] = await withDiagnostics(client => client.mget(STANDBY_KEY, RECOVERY_KEY))
+  return Boolean(parked && recovery)
+}
+
+export function canConfirmStandby() {
+  return process.env.ACCOUNT_CHECKS_ENABLED === 'false' && publishedHeartbeat?.browserOk && uptimeSweepIsFresh(publishedHeartbeat, Date.now()) &&
+    heartbeatIsFresh(publishedHeartbeat, Date.now()) && !draining && runtimeReady
+}
 
 export async function readStalledJobCount(): Promise<number> {
   const value = await withDiagnostics(client => client.get(STALLED_COUNT_KEY))

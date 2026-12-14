@@ -1,3 +1,4 @@
+import { requireExecutionReady } from '@/lib/queue/execution-readiness'
 import { SiteNotFound } from '@/lib/sites/domain/site-errors'
 import { productTransaction } from '@/lib/billing/product-transaction'
 import { loadRunRequestByKey } from '@/lib/sites/application/run-request-keys'
@@ -319,6 +320,9 @@ export async function createAndEnqueueAudit(
   // This marker describes admission, so it cannot be inherited from a prior run.
   delete executionSpec.publicPreviewRetry
   if (executionSpec.targetUrl !== url) throw new ParentAuditError('Execution target does not match admission', 400)
+
+  if (process.env.WORKER_WAKE_ORIGIN && !['CATEGORY', 'ACCOUNT_CHECKS', 'FIXTURE_SETUP'].includes(executionSpec.scope))
+    await requireExecutionReady(executionSpec.scope)
 
   const data = {
     url,
