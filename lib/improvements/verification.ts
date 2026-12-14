@@ -291,7 +291,9 @@ export async function reconcileImprovementVerification(input: {
         : assessment?.state === 'FLAG' || verificationVerdict === 'failed' || linkedFailure
           ? linkedFailure?.status === 'REGRESSED' ? 'REGRESSED' : 'UNCHANGED'
           : 'IMPROVED'
-      let status: ImprovementStatus = outcome === 'IMPROVED' ? 'VERIFIED' : 'UNVERIFIED'
+      // A confirmed failure still needs a fix. Only incomplete evidence needs review.
+      let status: ImprovementStatus = outcome === 'IMPROVED' ? 'VERIFIED'
+        : outcome === 'INCONCLUSIVE' ? 'UNVERIFIED' : 'PROPOSED'
       // The selected attempt can settle or acquire another verification while
       // evidence is assessed. The advisory lock serializes commits, but only
       // this comparison prevents a stale snapshot from replacing newer facts.

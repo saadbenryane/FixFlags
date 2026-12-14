@@ -177,6 +177,8 @@ describe('scope completion in monitoring history', () => {
         kind: 'DIAGNOSTIC', checkId: 'page-http-error', pageUrl: 'https://example.com/billing', parentAuditId: 'before', attemptId: 'attempt',
       } })
     const audit = { ...row(null), parentId: 'before', executionSpec: spec, runRequests: [], flags: [finding], verificationAttempts: [attempt] }
+    const pricing = { ...source, problem: 'Pricing nav link does not reach a pricing section or page', checkId: 'flow-pricing-nav-broken' }
+    expect(projectHistory(audit as never, [], [pricing]).flags).toEqual([{ id: 'original', title: 'The pricing link doesn’t reach pricing' }])
     const history = projectHistory(audit as never, [], [source])
     expect(history).toMatchObject({ result: 'FLAG', flags: [{ id: 'original', title: source.problem }] })
     const view = siteViewFixture(); view.monitoringHistory = [history]

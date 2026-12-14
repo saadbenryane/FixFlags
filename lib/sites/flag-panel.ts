@@ -19,6 +19,11 @@ export const siteFlagPanelSchema = z.object({
     activeVerificationAuditId: z.string().min(1).nullable().optional(),
     verificationFeedback: z.object({ result: z.enum(FLAG_VERIFICATION_FEEDBACK_RESULTS), checkedAt: z.string().datetime().nullable() }).nullable().optional(),
   }),
+  missingPage: z.object({
+    path: z.string(), status: z.number().int(),
+    lastPassedAt: z.string().datetime().optional(), detectedAt: z.string().datetime().optional(),
+  }).optional(),
+  fromRelease: z.boolean().optional(),
   capture: z.object({ url: z.string(), recordedAt: z.string() }).nullable(),
 })
 export type SiteFlagPanelData = z.infer<typeof siteFlagPanelSchema>

@@ -31,7 +31,7 @@
 .rowTitle svg { flex-shrink: 0; }
 .rowTitleButton { display: inline-flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; margin: -8px 0; overflow-wrap: anywhere; border-radius: 8px; font-size: var(--text-sm); font-weight: 550; text-align: left; }
 .rowTitleButton svg { flex-shrink: 0; }
-.rowTitleButton:hover { color: hsl(var(--brand)); }
+.rowTitleButton:hover { text-decoration: underline; text-underline-offset: .2em; }
 .rowTitleButton:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
 .rowResultAction { display: grid; grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 44px; padding: 5px 8px 5px 0; border-radius: 9px; color: inherit; text-align: left; text-decoration: none; }
 .rowResultAction:hover { background: hsl(var(--muted) / .6); }

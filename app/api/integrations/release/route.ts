@@ -63,4 +63,6 @@ async function handle(req: NextRequest) {
 async function route(req: NextRequest) {
   try { return await handle(req) } catch (error) { return handleRouteError(error) }
 }
-export { route as GET, route as POST, route as DELETE }
+export const GET = route
+export const POST = route
+export const DELETE = route

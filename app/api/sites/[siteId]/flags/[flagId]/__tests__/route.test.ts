@@ -74,3 +74,18 @@ describe('dashboard Flag evidence access', () => {
     expect(JSON.stringify(body)).not.toContain('private-user')
   })
 })
+
+it.each(['owner', 'member'])('returns recorded timing to a %s and reserves release context for the owner', async role => {
+  const site = { siteId: 'resolved' }
+  mocks.access.mockResolvedValue({ ok: true, decision: { role, site } })
+  const detail = await mocks.flag()
+  const detectedAt = new Date('2026-12-03T12:00:00Z')
+  mocks.flag.mockResolvedValue({ ...detail, fromRelease: true,
+    flag: { ...detail.flag, checkId: 'broken-internal-links' },
+    missingPage: { path: '/quote', status: 404, detectedAt, lastPassedAt: new Date('2026-12-01T12:00:00Z'), private: true } })
+  const response = await GET(new Request('https://fixflags.com'), context)
+  expect(mocks.flag).toHaveBeenLastCalledWith(site.siteId, 'flag-1', site, role)
+  const data = await response.json()
+  expect(data.missingPage).toEqual({ path: '/quote', status: 404, detectedAt: detectedAt.toISOString(), lastPassedAt: '2026-12-01T12:00:00.000Z' })
+  expect(data.fromRelease).toBe(role === 'owner' ? true : undefined)
+})

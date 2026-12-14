@@ -20,9 +20,11 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
       return NextResponse.json(flagVerificationStatusSchema.parse({ auditId: verification.auditId, verifying: verification.verifying }),
         { headers: { 'Cache-Control': 'private, no-store' } })
     }
-    const detail = await loadSiteBoardFlag(access.decision.site.siteId, flagId, access.decision.site)
+    const { role, site } = access.decision
+    const reader = role === 'owner' || role === 'member' ? role : undefined
+    const detail = await loadSiteBoardFlag(site.siteId, flagId, site, reader)
     if (!detail) return apiError('Flag not found', 404)
-    const { flag, capture } = detail
+    const { flag, capture, missingPage } = detail
     const payload = siteFlagPanelSchema.parse({ flag: {
       id: flag.id, sourceFlagId: flag.sourceFlagId ?? null, sourceAuditId: flag.sourceAuditId,
       checkId: flag.checkId,
@@ -34,8 +36,11 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
       verifying: flag.verifying, status: flag.status,
       activeVerificationAuditId: flag.activeVerificationAuditId ?? null,
       verificationFeedback: flag.verificationFeedback ?? null,
-    }, capture })
-    const site = access.decision.site
+    }, capture, ...(reader && missingPage ? {
+      missingPage: { path: missingPage.path, status: missingPage.status,
+        lastPassedAt: missingPage.lastPassedAt?.toISOString(), detectedAt: missingPage.detectedAt?.toISOString() },
+      ...(reader === 'owner' && detail.fromRelease ? { fromRelease: true } : {}),
+    } : {}) })
     if (site.projectId && site.userId) after(() => recordSiteEvidenceRead({ projectId: site.projectId!, userId: site.userId!,
       flagId: flag.id, auditId: flag.sourceAuditId, area: flag.area, severity: flag.severity }).catch(() => undefined))
     return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } })

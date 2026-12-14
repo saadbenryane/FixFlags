@@ -159,6 +159,8 @@ run('verification result custody under concurrent reconciliation', () => {
 
       expect(await reconcileImprovementVerification({ parentAuditId: sourceId, verificationAuditId: freshId }))
         .toEqual([expect.objectContaining({ attemptId, outcome: 'UNCHANGED', comparable: true })])
+      expect(await prisma.improvement.findUniqueOrThrow({ where: { id: improvementId } }))
+        .toMatchObject({ status: 'PROPOSED' })
       const expected = scenario === 'exact' ? exact!.id : null
       expect(await prisma.improvementAttempt.findUniqueOrThrow({ where: { id: attemptId } })).toMatchObject({
         evidenceReference: { beforeFlagId: flagId, afterAuditId: freshId, afterFlagId: expected },
@@ -250,7 +252,7 @@ run('verification result custody under concurrent reconciliation', () => {
     })
     expect(await reconcileImprovementVerification({ parentAuditId: sourceId, verificationAuditId: freshId }))
       .toEqual([expect.objectContaining({ attemptId, outcome: verdict,
-        comparable, status: verdict === 'IMPROVED' ? 'PROPOSED' : 'UNVERIFIED' })])
+        comparable, status: comparable ? 'PROPOSED' : 'UNVERIFIED' })])
     expect(await prisma.improvementAttempt.findUniqueOrThrow({ where: { id: attemptId } })).toMatchObject({
       evidenceReference: { beforeAuditId: sourceId, beforeFlagId: peer.id, beforeFlagIds: [peer.id],
         afterAuditId: freshId, afterFlagId: state === 'FLAG' ? matching.id : null },

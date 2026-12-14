@@ -11,14 +11,11 @@ import { SiteFlagActions } from './SiteFlagActions'
 import { SitePromptAccessActions } from './SiteActionContinuation'
 import { BoardDetails } from './BoardDetails'
 import { FlagVerificationNotice } from './FlagVerificationNotice'
-import { RecordedPageLink } from './RecordedPageLink'
+import { MissingPageObservation } from './MissingPageObservation'
+import { FLAG_PAGE_COPY } from '@/lib/marketing/copy/flag-page'
+import { RecordedPageLink, recordedPathLabel } from './RecordedPageLink'
 
 import type { useSiteFlagDetail } from '@/hooks/useSiteFlagDetail'
-
-/** A page reads as its path; the full address stays in the link. */
-function pagePath(url: string) {
-  try { const { pathname, search } = new URL(url); return `${pathname}${search}` } catch { return url }
-}
 
 export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
   siteId: string; flagId: string | null; view: SiteHomeView; seed?: SiteHomeView['flags'][number]; resource: ReturnType<typeof useSiteFlagDetail>;
@@ -35,6 +32,8 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
   const needsReview = current?.status === 'UNVERIFIED' && !verifying
   const sourceFlagId = current?.sourceFlagId ?? current?.id
   const activeVerificationAuditId = verifying && sourceFlagId === (flag?.sourceFlagId ?? flag?.id) ? flag?.activeVerificationAuditId : null
+  const observation = data?.missingPage
+  const showObservation = !!observation && !resolved && !dismissed && !stale && !failed
   const otherPaths = [...new Set(flag?.affectedPaths ?? [])].filter(path => path !== flag?.pageUrl)
   const repairActions = flag ? <>
       {view.actions.copy === 'available' && !resolved && !dismissed ? <SiteFlagActions compact evidenceFirst={needsReview} key={key}
@@ -51,16 +50,19 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
       {resolved && !stale && !failed && flag.checkId === 'broken-internal-links' && view.actions.ownership === 'owner'
         ? <p className="text-sm text-muted-foreground">{MONITORING_COPY.recoveryScope[view.watch.state]}</p> : null}
       {!resolved && !dismissed && !verifying && !stale && flag.verificationFeedback ? <FlagVerificationNotice feedback={flag.verificationFeedback} /> : null}
+      {showObservation && <MissingPageObservation observation={observation} siteId={siteId}
+        open={!needsReview && !verifying} fromRelease={data?.fromRelease} />}
       {!needsReview ? repairActions : null}
       {flag.pageUrl || otherPaths.length ? <div className="text-sm">
         <p className="text-xs font-medium text-muted-foreground">{C.seenOn}</p>
         <ul className="mt-1 flex flex-wrap gap-x-4">{[flag.pageUrl, ...otherPaths].filter((path): path is string => Boolean(path)).map(path => <li key={path} className="break-all"><RecordedPageLink url={path}
-          className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{pagePath(path)}</RecordedPageLink></li>)}</ul>
+          className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{recordedPathLabel(path)}</RecordedPageLink></li>)}</ul>
       </div> : null}
       <section className="space-y-4" aria-label={SITE_BOARD_COPY.flagEvidence}>
-          {data?.capture ? <BoardDetails image={{ src: data.capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={data.capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : <p className="text-xs text-muted-foreground">{C.captureMissing}</p>}
+          {data?.capture ? <BoardDetails image={{ src: data.capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={data.capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : observation ? null : <p className="text-xs text-muted-foreground">{C.captureMissing}</p>}
           <div className="space-y-3">
-            <FlagEvidenceDetails observed={flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
+            <FlagEvidenceDetails hideObservation={showObservation}
+              observed={observation ? FLAG_PAGE_COPY.response(observation.path, observation.status) : flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
               factsClassName="grid gap-3 text-sm sm:grid-cols-2 [&>div]:rounded-control [&>div]:bg-muted/30 [&>div]:p-4"
               observedLabel={resolved ? C.previousObservation : undefined}
               supportingObservations={flag.supportingObservations.map(item => ({ ...item, references: item.references.map(reference => ({ ...reference, selector: reference.selector })) }))} supportingEvidenceUnreadable={flag.supportingEvidenceUnreadable} />

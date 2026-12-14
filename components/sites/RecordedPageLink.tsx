@@ -3,6 +3,16 @@ import { ExternalLink } from 'lucide-react'
 import { SITE_DASHBOARD_COPY as C } from '@/lib/marketing/copy/site-dashboard'
 import { parseWebsiteAddress } from '@/lib/utils/website-address'
 
+export function recordedPathLabel(url: string): string {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname
+    return path === '/' ? parsed.host : path
+  } catch {
+    return url
+  }
+}
+
 /** Visit the recorded address. Its live page remains separate from saved evidence. */
 export function RecordedPageLink({ url, children = url, className }: { url: string; children?: ReactNode; className?: string }) {
   const address = parseWebsiteAddress(url)

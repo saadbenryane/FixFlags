@@ -6,7 +6,8 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import { notFound } from 'next/navigation'
 import { CheckCircle2, ChevronLeft, CircleAlert, CircleDashed, History } from 'lucide-react'
-import { RecordedPageLink } from '@/components/sites/RecordedPageLink'
+import { MissingPageObservation } from '@/components/sites/MissingPageObservation'
+import { RecordedPageLink, recordedPathLabel } from '@/components/sites/RecordedPageLink'
 import { loadSiteBoardFlag, loadSiteHome } from '@/lib/sites/application/queries'
 import { requireSiteResultsPage } from '@/lib/sites/page-access'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,7 @@ import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { FLAG_PAGE_COPY, flagDeviceLabel } from '@/lib/marketing/copy/flag-page'
 import { SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
-import { siteDetailContextHref, siteDetailReturnDestination, siteWorkspaceHref, type SiteDetailOriginParams } from '@/lib/sites/workspace-location'
+import { siteDetailContextHref, siteDetailReturnDestination, type SiteDetailOriginParams } from '@/lib/sites/workspace-location'
 import { customerAttemptSource } from '@/lib/sites/flag-label'
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -33,16 +34,6 @@ import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { FlagEvidenceDetails } from '@/components/sites/FlagEvidenceDetails'
 import { SitePromptAccessActions } from '@/components/sites/SiteActionContinuation'
 import styles from './FlagDetailPage.module.css'
-
-function recordedPathLabel(url: string): string {
-  try {
-    const parsed = new URL(url)
-    const path = parsed.pathname
-    return path === '/' ? parsed.host : path
-  } catch {
-    return url
-  }
-}
 
 function attemptLabel(attempt: Parameters<typeof verificationResult>[0]): string {
   return verificationResultLabel(verificationResult(attempt))
@@ -77,7 +68,6 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
 
   const { site, flag, capture, missingPage } = detail
   const timing = missingPage?.lastPassedAt && missingPage.detectedAt
-    ? [ [FLAG_PAGE_COPY.lastPassed, missingPage.lastPassedAt], [FLAG_PAGE_COPY.detected, missingPage.detectedAt] ] as const : null
   const returnDestination = siteDetailReturnDestination(resolvedId, flag.area, origin)
   const actionFlagId = flag.sourceFlagId ?? flag.id
   const repairGuidance = flag.repairGuidance ?? repairGuidanceState(flag)
@@ -187,22 +177,8 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
 
           <div className={`${styles.evidenceGrid} ${showActions && !needsReview ? styles.withActions : ''}`}>
             {missingPage && resolution.kind !== 'proven' ? (
-              <section className={`${styles.observation} space-y-3 rounded-board-panel bg-muted/50 p-5 text-sm sm:p-6`} aria-label={FLAG_PAGE_COPY.observed}>
-                <p className="break-words font-medium">{FLAG_PAGE_COPY.response(missingPage.path, missingPage.status)}</p>
-                {timing ? <>
-                  <dl className="flex flex-wrap gap-x-10 gap-y-3">
-                    {timing.map(([label, when]) => <div key={label}>
-                      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-                      <dd className="mt-1 font-medium tabular-nums"><time dateTime={when.toISOString()}>{formatEvidenceTimestamp(when.toISOString())}</time></dd>
-                    </div>)}
-                  </dl>
-                  <p className="text-muted-foreground">{FLAG_PAGE_COPY.observationWindow}</p>
-                </> : null}
-                {resolution.kind === 'open' && <p>{FLAG_PAGE_COPY.nextStep}</p>}
-                {detail.fromRelease && resolution.kind === 'open' && <Link className={linkClass} href={siteWorkspaceHref(resolvedId, 'timeline') as Route}>
-                  {FLAG_PAGE_COPY.reviewReleases}
-                </Link>}
-              </section>
+              <MissingPageObservation observation={missingPage} className={styles.observation} siteId={resolvedId}
+                open={resolution.kind === 'open'} fromRelease={detail.fromRelease} />
             ) : null}
             {/* Confirmed open problems lead with repair; uncertain ones lead with their evidence. */}
             {showActions && !needsReview ? (

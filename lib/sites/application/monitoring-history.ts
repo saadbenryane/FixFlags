@@ -100,7 +100,7 @@ function repairSource(audit: HistoryAuditRow) {
   return { id: attempt.handoffReference.slice(5), auditId: attempt.sourceAuditId }
 }
 
-export function projectHistory(audit: HistoryAudit, legacyIds: string[], proofFlags: Array<{ id: string; problem: string; auditId: string }> = [], accountTaskResult?: unknown): MonitoringHistoryEntry {
+export function projectHistory(audit: HistoryAudit, legacyIds: string[], proofFlags: Array<{ id: string; problem: string; auditId: string; checkId?: string | null }> = [], accountTaskResult?: unknown): MonitoringHistoryEntry {
   const flags = audit.flags.filter(isCustomerFlag)
   const selected = audit.runRequests.find(run => run.projectId === audit.projectId)
   const executionSpec = audit.executionSpec ?? selected?.executionSpec
@@ -219,7 +219,7 @@ async function loadHistoryEvidence(scope: Prisma.AuditWhereInput, timelineAudits
   const [executions, proofs, accountTasks] = await Promise.all([
     loadHistoryExecutions(audits),
     sourceIds.length ? prisma.flag.findMany({ where: { id: { in: sourceIds }, audit: scope },
-      select: { id: true, problem: true, auditId: true } }) : [],
+      select: { id: true, problem: true, auditId: true, checkId: true } }) : [],
     accountAuditIds.length ? prisma.auditExecutionTask.findMany({
       where: { auditId: { in: accountAuditIds }, targetKey: 'task:automatic-accounts', workKind: 'automatic-accounts', workState: 'COMPLETED' },
       select: { auditId: true, workResult: true },

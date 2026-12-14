@@ -306,3 +306,17 @@ it.each(['IGNORED', 'DISMISSED'])('keeps repair actions closed for a %s Flag', a
   expect(screen.queryByRole('button', { name: 'Check recorded fix' })).not.toBeInTheDocument()
   expect(screen.queryByText(C.flagResolved)).not.toBeInTheDocument()
 })
+
+it('shows one recorded response and its window before the repair, with a link to the associated release', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    ...payload({ checkId: 'broken-internal-links', pageUrl: 'https://example.com/shop?ref=test' }),
+    missingPage: { path: '/quote', status: 404, lastPassedAt: '2026-12-01T10:00:00Z', detectedAt: '2026-12-02T12:00:00Z' },
+    fromRelease: true,
+  })))
+  render(panel(viewFixture()), { wrapper })
+  expect(await screen.findByText('/quote returned HTTP 404 (page not found).')).toBeVisible()
+  expect(screen.getByText('Last passed').parentElement?.querySelector('time')).toHaveAttribute('datetime', '2026-12-01T10:00:00Z')
+  expect(screen.getByText('Failure observed').parentElement?.querySelector('time')).toHaveAttribute('datetime', '2026-12-02T12:00:00Z')
+  expect(screen.getByRole('link', { name: 'Review the deployment in Timeline' })).toBeVisible()
+  expect(screen.getByText('/shop')).toBeVisible()
+})

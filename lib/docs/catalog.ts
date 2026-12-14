@@ -168,6 +168,7 @@ export const DOCS_PAGE_DEFINITIONS: readonly DocsPageDefinition[] = [
       { id: 'permissions-and-data', title: 'Permissions and data' },
       { id: 'reconnect-or-disconnect', title: 'Reconnect or disconnect' },
       { id: 'troubleshooting', title: 'Troubleshooting' },
+      ...(integration.key === 'github' ? [{ id: 'optional-production-releases', title: 'Optional production releases' }] : []),
       { id: 'get-help', title: 'Get help' },
     ],
   })),
