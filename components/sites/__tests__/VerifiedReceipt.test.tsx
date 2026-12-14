@@ -22,6 +22,8 @@ describe('Verified receipt', () => {
     expect(screen.getByLabelText(C.label)).toHaveTextContent(C.stamp)
     expect(screen.getByText('/products/tote')).toBeVisible()
     expect(screen.getByText('14 minutes')).toBeVisible()
+    expect(screen.getByText('Observed')).toBeVisible()
+    expect(screen.getByText('Until verified')).toBeVisible()
     expect(screen.getByText(C.independent)).toBeVisible()
     expect(screen.getByText(proof.observation)).toBeVisible()
   })

@@ -3,7 +3,8 @@ import { PrismaClient } from '@prisma/client'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { loadEnvConfig } from '@next/env'
-import { CARE_HOME } from '../lib/marketing/copy/care-homepage'
+import { PUBLIC_SITE_COPY } from '../lib/marketing/copy/public-site'
+import { MONITORING_COPY } from '../lib/marketing/copy/monitoring'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { SITE_RESULTS_GATE as PREVIEW } from '../lib/marketing/copy/site-results-gate'
 import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
@@ -14,7 +15,7 @@ import { AGENT_HANDOFF_COPY } from '../lib/marketing/copy/agent-handoff'
 import { SITE_SETTINGS_COPY } from '../lib/marketing/copy/site-settings'
 import { verifyClaimSignup } from './support/verify-claim-signup'
 
-test.use({ actionTimeout: 15_000 })
+test.use({ actionTimeout: 15_000, navigationTimeout: 45_000 })
 
 test('anonymous evidence survives ordinary signup and becomes private owner evidence after verification', async ({ page, browser, baseURL }) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Explicit isolated local proof only')
@@ -26,7 +27,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
   const runtime = JSON.parse(await readFile('.cache/customer-reliability-runtime.json', 'utf8'))
   const db = new PrismaClient()
   const nonce = randomBytes(8).toString('hex')
-  const email = `reliability-${nonce}@example.invalid`
+  const email = `reliability-${nonce}@${runtime.reliabilityEmailDomain}`
   const password = `Ff1!${randomBytes(18).toString('base64url')}`
   try {
     const configured = await page.request.post(`${runtime.fixtureOrigin}/control`, {
@@ -38,10 +39,10 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.allow, exact: true })
     if (await consent.isVisible()) await consent.click()
     await page.getByRole('button', { name: 'Open menu' }).click()
-    await page.getByRole('dialog').getByRole('link', { name: 'Check for free' }).click()
+    await page.getByRole('dialog').getByRole('link', { name: PUBLIC_SITE_COPY.analyze, exact: true }).click()
     await page.waitForURL(url => url.pathname === '/new' && !url.search)
     await page.getByLabel('Website URL').first().fill(`https://example.com${runtime.prefix}/search-excluded`)
-    await page.getByRole('button', { name: CARE_HOME.hero.cta, exact: true }).first().click()
+    await page.getByRole('button', { name: PUBLIC_SITE_COPY.analyze, exact: true }).first().click()
     await page.waitForURL(/\/sites\//)
     const siteId = new URL(page.url()).pathname.split('/').filter(Boolean).at(-1)!
     // Native browser fetch retains the Secure creator cookie on trusted loopback.
@@ -114,12 +115,15 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
     expect(await db.runRequest.count({ where: { projectId, source: 'WATCH' } })).toBe(0)
     await page.goto(`/sites/${projectId}/settings`)
-    await expect(page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true })).toBeVisible()
+    const monitoring = page.locator('#watch')
+    await expect(monitoring.getByRole('heading', { name: MONITORING_COPY.paidTitle })).toBeVisible()
+    await expect(monitoring.getByRole('link', { name: MONITORING_COPY.paidLink })).toHaveAttribute('href', MONITORING_COPY.paidHref)
+    await expect(page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true })).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: SITE_SETTINGS_COPY.checkAddress.label })).toHaveValue(original.url)
     const availability = await db.siteOutcome.findUniqueOrThrow({ where: { projectId_slug: { projectId, slug: 'page-loads' } } })
-    const priorityChecks = page.getByRole('region', { name: SITE_SETTINGS_COPY.priorityChecks })
-    await expect(priorityChecks.getByRole('link', { name: availability.name, exact: true })).toHaveAttribute(
-      'href', `/sites/${projectId}/outcomes/${availability.id}`)
+    const outcome = await page.request.get(`/sites/${projectId}/outcomes/${availability.id}`)
+    expect(outcome.ok()).toBe(true)
+    expect(new URL(outcome.url()).pathname).toBe(`/sites/${projectId}/outcomes/${availability.id}`)
     const copiedCount = () => db.improvementCycleEvent.count({ where: { cycle: { projectId }, type: 'HANDOFF_COPIED' } })
     const beforeCopy = await copiedCount()
     const beforeAttempts = await db.improvementAttempt.count({ where: { improvement: { projectId } } })
