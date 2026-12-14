@@ -9,11 +9,14 @@ test('connection budgets preserve credentials, private networking and smaller po
     const url = new URL(budgetDatabaseUrl(source, role))
     assert.equal(url.searchParams.get('connection_limit'), limit)
     assert.equal(url.searchParams.get('pool_timeout'), '10')
+    assert.equal(url.searchParams.get('max_idle_connection_lifetime'), '60')
     assert.equal(url.hostname, 'db.railway.internal'); assert.equal(url.password, 'secret')
     assert.equal(url.searchParams.get('sslmode'), 'require')
   }
   assert.equal(new URL(budgetDatabaseUrl(source + '&connection_limit=2&pool_timeout=20')).searchParams.get('connection_limit'), '2')
   assert.equal(new URL(budgetDatabaseUrl(source + '&pool_timeout=20')).searchParams.get('pool_timeout'), '20')
+  const explicit = new URL(budgetDatabaseUrl(source + '&max_idle_connection_lifetime=20'))
+  assert.deepEqual(explicit.searchParams.getAll('max_idle_connection_lifetime'), ['20'])
 })
 test('memory samples expose only fixed numeric fields and stop cleanly', async () => {
   const samples = []

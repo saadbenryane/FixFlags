@@ -20,14 +20,19 @@ function recoveryEligibility(kind: RecoveryKind, dueAt: Date) {
     )) OR EXISTS (${tasks} AND t."workKind" = 'prescription' AND ${unfinished}))`
 }
 
-/** Skip busy Audits before applying the bound. The claim rechecks eligibility
- * and yields if a lock arrives after this short selection. */
-export function selectProgressiveRecovery(kind: RecoveryKind, dueAt: Date, limit: number) {
-  return prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+/** Keep the terminal-audit predicates aligned with audit_pending_graph_recovery_idx. */
+export function progressiveRecoveryQuery(kind: RecoveryKind, dueAt: Date, limit: number) {
+  return Prisma.sql`
     SELECT a.id FROM audits a
     WHERE a."dispatchNextAt" <= ${dueAt} AND (${recoveryEligibility(kind, dueAt)})
     ORDER BY a."dispatchNextAt", a.id LIMIT ${Math.min(100, Math.max(1, limit))}
-    FOR NO KEY UPDATE OF a SKIP LOCKED`)
+    FOR NO KEY UPDATE OF a SKIP LOCKED`
+}
+
+/** Skip busy Audits before applying the bound. The claim rechecks eligibility
+ * and yields if a lock arrives after this short selection. */
+export function selectProgressiveRecovery(kind: RecoveryKind, dueAt: Date, limit: number) {
+  return prisma.$queryRaw<Array<{ id: string }>>(progressiveRecoveryQuery(kind, dueAt, limit))
 }
 
 export async function claimProgressiveRecovery(kind: RecoveryKind, dueAt: Date, auditId: string) {

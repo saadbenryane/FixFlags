@@ -12,6 +12,7 @@ import { httpArtifactSchema } from '../snapshots'
 import { readArtifact, taskKindSchema } from '../contracts'
 import { TASK_QUEUES, taskDeliveryWindow, queueForTask, deliveryResourceSql } from '../queues'
 import { reservedDeliveryQuery } from '../delivery-window'
+import { progressiveRecoveryQuery } from '../recovery-claim'
 import { openDeliveryRecoverySql, taskRecoveryEndsAt } from '../recovery-window'
 
 const run = process.env.PROGRESSIVE_EXECUTION_DB_REQUIRED === 'true' ? describe : describe.skip
@@ -114,6 +115,38 @@ run('bounded progressive graph admission across independent resource queues', ()
       ORDER BY test.position`
     expect(rows.map(row => row.open)).toEqual(cases.map(({ audit, task }) => taskRecoveryEndsAt(audit, task) > now.getTime()))
     expect(rows.map(row => row.open)).toEqual([false, false, false, true, true, false, true])
+  })
+
+  it('recovers both kinds of unfinished work without scanning historical tasks', async () => {
+    const finished = await createAudit()
+    const finalizing = await createAudit()
+    const prescribing = await createAudit()
+    await prisma.audit.updateMany({ where: { id: { in: audits } }, data: { status: 'COMPLETED', startedAt: new Date() } })
+    await prisma.$executeRaw`INSERT INTO audit_execution_tasks
+      (id, "auditId", "targetKey", source, status, "workKind", "workState", "updatedAt")
+      SELECT ${finished.id} || '-' || n, ${finished.id}, 'task:' || n, 'EXECUTION', 'COMPLETED',
+        CASE n % 3 WHEN 0 THEN 'finalize' WHEN 1 THEN 'prescription' ELSE 'http' END,
+        (ARRAY['COMPLETED','BLOCKED','EXHAUSTED'])[1 + (n / 3) % 3]::"AuditWorkState", now()
+      FROM generate_series(1, 16000) n`
+    await prisma.auditExecutionTask.createMany({ data: [
+      { auditId: finished.id, workKind: 'http', targetKey: 'task:http' },
+      { auditId: finalizing.id, workKind: 'finalize', targetKey: 'task:finalize' },
+      { auditId: prescribing.id, workKind: 'prescription', targetKey: 'task:prescription' },
+    ].map(task => ({ ...task, source: 'EXECUTION', status: 'PENDING' as const, workState: 'READY' as const })) })
+    await prisma.$executeRaw`ANALYZE audit_execution_tasks`
+    const query = progressiveRecoveryQuery('graph', new Date(), 25)
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>(query)
+    expect(rows.map(row => row.id).sort()).toEqual([finalizing.id, prescribing.id].sort())
+    type Plan = {
+      'Node Type': string; 'Actual Loops': number; 'Index Name'?: string; 'Relation Name'?: string; Plans?: Plan[]
+    }
+    const [result] = await prisma.$queryRaw<Array<{ 'QUERY PLAN': Array<{ Plan: Plan }> }>>(
+      Prisma.sql`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`)
+    const executed = (node: Plan): Plan[] => node['Actual Loops'] > 0
+      ? [node, ...(node.Plans ?? []).flatMap(executed)] : []
+    const steps = executed(result['QUERY PLAN'][0].Plan)
+    expect(steps.filter(step => step['Index Name'] === 'audit_pending_graph_recovery_idx').length).toBeGreaterThanOrEqual(2)
+    expect(steps.filter(step => step['Node Type'] === 'Seq Scan' && step['Relation Name'] === 'audit_execution_tasks')).toEqual([])
   })
 
   it('keeps reservation lookup independent of a large unclaimed and historical task backlog', async () => {
