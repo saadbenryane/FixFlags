@@ -335,6 +335,7 @@ async function readSiteResolvedFlags(site: SiteRecord): Promise<SiteFlagSeed[]> 
 export type SiteFlagAttemptView = {
   id: string
   createdAt: string
+  checkedAt?: string | null
   builder: string
   outcome: string | null
   comparable: boolean | null
@@ -528,6 +529,11 @@ async function readSiteFlagDetail(site: SiteRecord, flagId: string, page?: { obs
     attempts: attempts.map((attempt) => ({
       id: attempt.id,
       createdAt: attempt.createdAt.toISOString(),
+      // Timeline dates a result by collection completion. A repair draft can predate it by days.
+      checkedAt: attempt.outcome && attempt.verificationAudit?.status === 'COMPLETED' &&
+        attempt.verificationAudit.id === attempt.verificationAuditId && attempt.verificationAudit.projectId === site.projectId &&
+        attempt.verificationAudit.parentId === attempt.sourceAuditId
+        ? attempt.verificationAudit.completedAt?.toISOString() ?? null : null,
       builder: attempt.builder,
       outcome: attempt.outcome,
       comparable: attempt.comparable,

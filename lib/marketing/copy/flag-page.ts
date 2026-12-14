@@ -22,6 +22,8 @@ export const FLAG_PAGE_COPY = {
   connectedTitle: 'Connected context',
   connectedBody: 'These numbers come from an account connected to this Site. They sit beside the Flag.',
   affects: 'Affects',
+  rechecked: 'Rechecked',
+  attemptSaved: 'Attempt recorded',
   timeNotRecorded: 'Time not recorded',
   lighthouse: (version: string) => `Lighthouse ${version}`,
 } as const

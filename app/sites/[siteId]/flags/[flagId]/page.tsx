@@ -255,14 +255,15 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
                 </div>
                 <ol className="mt-5 space-y-5">
                   {flag.attempts.map((attempt) => {
-                    const when = formatEvidenceTimestamp(attempt.createdAt)
+                    const timestamp = attempt.checkedAt ?? attempt.createdAt
+                    const when = formatEvidenceTimestamp(timestamp)
                     return (
                       <li id={`attempt-${attempt.id}`} key={attempt.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-3">
                         <AttemptIcon attempt={attempt} />
                         <div className="min-w-0">
                           <p className="font-medium">{attemptLabel(attempt)}</p>
                           <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                            {when ? <time dateTime={attempt.createdAt}>{when}</time> : <span>{FLAG_PAGE_COPY.timeNotRecorded}</span>}
+                            {when ? <span>{attempt.checkedAt ? FLAG_PAGE_COPY.rechecked : FLAG_PAGE_COPY.attemptSaved} <time dateTime={timestamp}>{when}</time></span> : <span>{FLAG_PAGE_COPY.timeNotRecorded}</span>}
                             <span>{customerAttemptSource(attempt.builder)}</span>
                           </p>
                           {attempt.changeSummary?.trim() ? <p className="mt-2 text-sm text-muted-foreground">{attempt.changeSummary}</p> : null}

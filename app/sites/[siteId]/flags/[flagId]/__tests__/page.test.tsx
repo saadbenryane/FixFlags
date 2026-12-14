@@ -182,6 +182,16 @@ describe('Flag verification attempts', () => {
     expect(screen.getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', '/sites/site-1/outcomes/checkout?view=pages')
   })
 
+  it('dates a completed recheck by its result while labeling earlier draft times separately', async () => {
+    const detail = await mocks.loadSiteBoardFlag()
+    const checkedAt = '2026-09-24T14:06:00.000Z'
+    mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag,
+      attempts: [{ ...attempt('done', 'site', 'UNCHANGED'), checkedAt }, attempt('draft', 'copy', null)] } })
+    render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
+    expect(screen.getByText('Rechecked').querySelector('time')).toHaveAttribute('datetime', checkedAt)
+    expect(screen.getByText('Attempt recorded').querySelector('time')).toHaveAttribute('datetime', ATTEMPTED)
+  })
+
   it('names how the attempt was recorded and uses the shared UTC evidence clock', async () => {
     const clock = formatEvidenceTimestamp(ATTEMPTED)
     render(
