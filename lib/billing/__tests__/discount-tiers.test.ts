@@ -1,5 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
+const retrieve = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/stripe', () => ({ getStripe: () => ({ promotionCodes: { retrieve } }) }))
 const prismaMock = vi.hoisted(() => ({
   paidPlanWaitlistEntry: { findUnique: vi.fn() },
 }))
@@ -8,7 +10,7 @@ vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenServer: vi.fn(() => true) }))
 
 import {
-  addMonths,
+  addMonths, discountedInvoices,
   TIER_1_CAP,
   TIER_2_CAP,
   TIER_PERCENT,
@@ -105,8 +107,14 @@ describe('tier promotion env lookup', () => {
 })
 
 describe('tierCheckoutDiscounts', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
   beforeEach(() => {
-    // Release date in the past so the window is active at test time.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z'))
+    retrieve.mockImplementation(async (id: string) => ({
+      active: true, expires_at: tierPromoRedeemBy(), restrictions: {},
+      coupon: { valid: true, duration: 'repeating', duration_in_months: 7, percent_off: id.includes('t1') ? 25 : 15 },
+    }))
     process.env.PLAN_RELEASE_DATE = '2026-07-01T00:00:00.000Z'
     process.env.STRIPE_TIER1_PRO_PROMOTION_ID = 'promo_t1_pro'
     process.env.STRIPE_TIER2_PRO_PROMOTION_ID = 'promo_t2_pro'
@@ -119,7 +127,7 @@ describe('tierCheckoutDiscounts', () => {
     })
     expect(await tierCheckoutDiscounts('BUILDER', 'user-1')).toEqual({
       tier: 1,
-      promotion_code: 'promo_t1_pro',
+      promotion_code: 'promo_t1_pro', invoices: 7, expiresAt: Date.parse('2026-12-14T14:00:00Z') / 1000, deadline: tierPromoRedeemBy(),
     })
 
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({
@@ -128,8 +136,31 @@ describe('tierCheckoutDiscounts', () => {
     })
     expect(await tierCheckoutDiscounts('BUILDER', 'user-2')).toEqual({
       tier: 2,
-      promotion_code: 'promo_t2_pro',
+      promotion_code: 'promo_t2_pro', invoices: 7, expiresAt: Date.parse('2026-12-14T14:00:00Z') / 1000, deadline: tierPromoRedeemBy(),
     })
+  })
+
+  it('counts only monthly charges strictly before the anniversary, including month ends', () => {
+    expect(discountedInvoices(new Date('2027-01-31'), new Date('2027-02-28'))).toBe(1)
+    expect(discountedInvoices(new Date('2027-01-31'), new Date('2027-03-01'))).toBe(2)
+    expect(discountedInvoices(new Date('2027-07-01'), new Date('2027-07-01'))).toBe(0)
+  })
+
+  it.each([1, 2])('protects late tier %i buyers from a new year of discounts or a wrong percentage', async tier => {
+    prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({ discountTier: tier })
+    vi.setSystemTime(new Date('2027-06-15T12:00:00Z'))
+    expect(await tierCheckoutDiscounts('BUILDER', 'owner')).toEqual({ tier, promotion_code: null })
+    vi.stubEnv(`STRIPE_TIER${tier}_PRO_PROMOTION_ID_1M`, 'promo_late')
+    const once = { active: true, expires_at: tierPromoRedeemBy(), restrictions: {},
+      coupon: { valid: true, percent_off: tier === 1 ? 25 : 15, duration: 'once' } }
+    retrieve.mockResolvedValueOnce({ ...once, coupon: { ...once.coupon, percent_off: 10 } })
+    expect(await tierCheckoutDiscounts('BUILDER', 'owner')).toEqual({ tier, promotion_code: null })
+    retrieve.mockResolvedValueOnce(once)
+    expect(await tierCheckoutDiscounts('BUILDER', 'owner')).toMatchObject({ tier, promotion_code: 'promo_late', invoices: 1 })
+    vi.setSystemTime(new Date('2027-06-30T23:45:00Z'))
+    expect(await tierCheckoutDiscounts('BUILDER', 'owner')).toEqual({ tier, promotion_code: null })
+    vi.setSystemTime(new Date('2027-07-01T00:00:00Z'))
+    expect(await tierCheckoutDiscounts('BUILDER', 'owner')).toBeNull()
   })
 
   it('returns null for waitlist members without a tier', async () => {

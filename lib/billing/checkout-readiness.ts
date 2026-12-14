@@ -8,7 +8,7 @@ import { isPaidOpenServer } from './paid-open'
 export function matchesProPrice(price: Stripe.Price) {
   const product = price.product
   return price.active && typeof product !== 'string' && !product.deleted && product.active &&
-    price.currency === 'usd' && price.unit_amount === PLANNED_PAID_PRICING.BUILDER.amountMinor &&
+    price.tax_behavior === 'exclusive' && price.currency === 'usd' && price.unit_amount === PLANNED_PAID_PRICING.BUILDER.amountMinor &&
     price.billing_scheme === 'per_unit' && !price.transform_quantity &&
     price.recurring?.interval === 'month' && price.recurring.interval_count === 1 &&
     price.recurring.usage_type === 'licensed'
@@ -40,6 +40,7 @@ async function verifyProvider(priceId: string): Promise<Result> {
   if (account && (!account.charges_enabled || !account.payouts_enabled))
     return { ok: false, detail: 'Live charges or payouts unavailable' }
   if (endpoints) {
+    if (endpoints.has_more) return { ok: false, detail: 'Incomplete Stripe webhook inventory' }
     const enabled = endpoints.data.filter(w => w.livemode && w.status === 'enabled' &&
       w.url === `${getAppUrl()}/api/webhooks/stripe`)
     if (enabled.length !== 1 || !events.every(name => enabled[0].enabled_events.some(e => e === '*' || e === name)))

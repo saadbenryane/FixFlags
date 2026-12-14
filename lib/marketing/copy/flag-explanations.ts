@@ -7,6 +7,10 @@ import { SITE_ACTION_COPY } from './site-actions'
  */
 export const FLAG_EXPLANATIONS: Readonly<Record<string, string>> = {
   // Visitor paths
+  "journey-checkout-failed-http_error": "Shoppers following this route may be unable to pay. Both attempts stopped before payment.",
+  "journey-checkout-failed-checkout_error": "Shoppers may reach checkout and see an error before they can pay. FixFlags stops before submitting payment.",
+  "journey-checkout-failed-add_to_cart_noop": "Shoppers may select a product and still find their cart empty when they try to check out.",
+  "journey-checkout-failed-buy_control_unclickable": "Shoppers may see the purchase button but be unable to use it to continue.",
   "journey-funnel-too-many-steps": "Visitors have to go through many pages to finish this task. Each extra step is another place to give up, so check whether every step is needed.",
   "journey-funnel-unclear-progress": "Visitors arrive on a page whose headline doesn’t say where they are or what to do. A short, specific headline helps them keep going.",
   "journey-funnel-missing-feedback": "Visitors reach a page with no clear next step. If the task isn’t finished here, they need an obvious button or link to continue.",

@@ -7,6 +7,7 @@ import { loadEnvConfig } from '@next/env'
 import AxeBuilder from '@axe-core/playwright'
 import { SITE_BOARD_COPY } from '../lib/marketing/copy/terminology'
 import { AUTH } from '../lib/marketing/copy/auth'
+import { FLAG_EXPLANATIONS } from '../lib/marketing/copy/flag-explanations'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { BOARD_PREVIEW_COPY } from '../lib/marketing/copy/board-preview'
 import { COPIED_HANDOFF_CLIENT } from '../lib/improvements/handoff-contract'
@@ -17,9 +18,15 @@ import { NOTIFICATIONS_COPY } from '../lib/marketing/copy/notifications'
 import { MONITORING_SCHEDULE_COPY } from '../lib/marketing/copy/monitoring'
 import type { SiteHomeView } from '../lib/sites/application/queries'
 import type { SiteResultsGateView } from '../lib/sites/results-gate-contract'
+import { establishMonitoringAccess, retireSandboxCustomer } from './support/monitoring-access'
 import { verifyClaimSignup } from './support/verify-claim-signup'
 
-test.use({ ignoreHTTPSErrors: true, actionTimeout: 15_000 })
+test.use({
+  ignoreHTTPSErrors: true, actionTimeout: 15_000, navigationTimeout: 45_000,
+  // Keep hosted payment URLs and provider responses out of debug artifacts.
+  ...(process.env.FIXFLAGS_LOCAL_STRIPE_BUYER === '1'
+    ? { trace: 'off' as const, video: 'off' as const, screenshot: 'off' as const } : {}),
+})
 
 test('controlled checkout Flag, native handoff, independent recovery and recurrence', async ({ page, browser, baseURL }, testInfo) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Explicit isolated local proof only')
@@ -82,7 +89,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     await page.getByRole('link', { name: PREVIEW.signUp }).click()
     await page.waitForURL(url => url.pathname === '/sign-up')
     const userId = await verifyClaimSignup({ page, db, email, password, origin: new URL(baseURL).origin,
-      surface: 'page',
+      surface: 'page', hostname: new URL(target).hostname,
       messages: async () => (await control()).messages,
       stillAnonymous: async () => { expect((await getSiteHome()).body).toMatchObject({ kind: 'results_gate', state: 'ready' }) },
     })
@@ -104,6 +111,12 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     const outcome = await db.siteOutcome.findFirstOrThrow({ where: { projectId, kind: 'CHECKOUT', slug: 'checkout' }, include: { bindings: true } })
     expect(outcome).toMatchObject({ id: originalCheckout.id, inferenceSource: 'browser', confirmedAt: expect.any(Date),
       bindings: [expect.objectContaining({ key: 'checkout-browser-v1', required: true, config: expect.objectContaining({ startUrl: target, safety: 'stop-at-checkout' }) })] })
+    const denied = await page.request.post(`/api/sites/${projectId}/watch`, { data: { interval: 'weekly' } })
+    expect(denied.status()).toBe(403)
+    expect((await denied.json()).code).toBe('INTERVAL_NOT_ALLOWED')
+    proof.entitlement = await establishMonitoringAccess({ db, userId, page, baseURL })
+    expect(await db.project.findUniqueOrThrow({ where: { id: projectId } })).toMatchObject({ watchInterval: null, watchNextRunAt: null })
+    expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
     const settings = await page.request.patch(`/api/sites/${projectId}/settings`, { data: { notificationLevel: 'FLAGS', notifyOnRecovery: true } })
     expect(settings.ok(), await settings.text()).toBe(true)
     proof.claim = { siteId, projectId, originalAuditId, outcomeId: outcome.id, signupVerified: true, monitoringOffBeforeConsent: true, checkoutInferred: true }
@@ -114,7 +127,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     await page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true }).click()
     const schedule = page.getByRole('dialog')
     await schedule.getByLabel(MONITORING_SCHEDULE_COPY.frequency).selectOption('weekly')
-    await schedule.getByRole('button', { name: MONITORING_SCHEDULE_COPY.save, exact: true }).click()
+    await schedule.getByRole('button', { name: MONITORING_SCHEDULE_COPY.enable, exact: true }).click()
     await expect(schedule).toBeHidden()
     const persisted = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { watchInterval: true, watchNextRunAt: true } })
     expect(persisted).toEqual({ watchInterval: 'WEEKLY', watchNextRunAt: expect.any(Date) })
@@ -249,6 +262,7 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     proof.failure = { runId: watch.runId, flagId, problem: flag.problem, evidence: flag.evidence, fix: flag.fix }
     await page.goto(`/sites/${projectId}/flags/${flagId}`, { waitUntil: 'networkidle' })
     await expect(page.getByText(flag.problem, { exact: false }).first()).toBeVisible()
+    await expect(page.getByText(FLAG_EXPLANATIONS['journey-checkout-failed-http_error'], { exact: true }).first()).toBeVisible()
     const evidenceImage = page.getByRole('img', { name: SITE_BOARD_COPY.flagCaptureAlt })
     await expect(evidenceImage).toBeVisible(); await expect.poll(() => evidenceImage.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true }); if (await consent.isVisible()) await consent.click()
@@ -279,7 +293,10 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
     proof.handoff = { eventId: copyEvent.id, previewMatchesClipboard: true, nativeReceipt: true }
     expect((await (await page.request.get(`/api/sites/${projectId}`)).json()).outcomes.find((item: { id: string }) => item.id === outcome.id).state).toBe('FLAG')
     await page.screenshot({ path: `${output}/desktop-flag.png`, fullPage: true })
-    await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: `${output}/mobile-flag.png`, fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+    const confirmation = page.getByRole('status').filter({ hasText: SITE_BOARD_COPY.useFixPrompt })
+    await expect(confirmation).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: `${output}/mobile-flag.png`, fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     await writeFile(`${output}/accessibility.json`, JSON.stringify(a11y.violations, null, 2)); expect(a11y.violations).toEqual([])
@@ -442,7 +459,10 @@ test('controlled checkout Flag, native handoff, independent recovery and recurre
   } finally {
     await writeFile(`${output}/run-${nonce}-proof.json`, JSON.stringify(proof, null, 2))
     if (proof.recovery || !proof.checkoutBaseline) await writeFile(`${output}/real-path-proof.json`, JSON.stringify(proof, null, 2))
-    // The isolated runner owns the database and removes it after stopping the worker.
-    await db.$disconnect()
+    try {
+      await retireSandboxCustomer({ db, email, baseURL })
+    } finally {
+      await db.$disconnect()
+    }
   }
 })

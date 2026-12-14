@@ -66,7 +66,7 @@ describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
     getSession.mockResolvedValue({ user: { id: 'user-1', email: 'a@example.com' } })
     getStripe.mockReturnValue(stripe)
     stripe.prices.retrieve.mockImplementation(async (id: string) => ({
-      active: true, product: { active: true }, billing_scheme: 'per_unit', currency: 'usd',
+      active: true, product: { active: true }, billing_scheme: 'per_unit', tax_behavior: 'exclusive', currency: 'usd',
       unit_amount: id === 'price_team' ? 14900 : 2900,
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
     }))

@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { requestPlanCheckout } from '@/lib/billing/client-checkout'
+import { requestPlanCheckout, type ReviewedOffer } from '@/lib/billing/client-checkout'
 import { BILLING_PAGE_COPY as copy } from '@/lib/marketing/copy/plans'
 
-export function ProCheckoutButton() {
+export function ProCheckoutButton({ reviewedOffer }: { reviewedOffer: ReviewedOffer }) {
   const offer = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!offer.current || typeof IntersectionObserver === 'undefined') return
@@ -33,7 +33,7 @@ export function ProCheckoutButton() {
     if (pending) return
     setPending(true)
     setError('')
-    const result = await requestPlanCheckout('BUILDER')
+    const result = await requestPlanCheckout('BUILDER', undefined, reviewedOffer)
     if (result.kind === 'redirect' && ['https://checkout.stripe.com', 'https://billing.stripe.com'].includes(new URL(result.url).origin)) {
       window.location.assign(result.url)
       return

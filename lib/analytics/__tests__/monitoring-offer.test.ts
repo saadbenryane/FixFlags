@@ -31,6 +31,15 @@ describe('one site monitoring economics', () => {
       expect(result.daily).toMatchObject({ cost: null, status: 'unknown' })
     }
   })
+  it('shows cost drivers and loss-making sites even when the overall margin passes', () => {
+    const result = monitoringMargin([{ ...site, netRevenueCents: 4000 }, { ...site, netRevenueCents: 0 }])
+    expect(result).toMatchObject({
+      revenue: 4000, spend: 760, withinTarget: true, sitesOverBudget: 1, lossMakingSites: 1,
+      byCategory: { executionCents: 420, infrastructureCents: 100, evidenceCents: 20,
+        paymentsCents: 140, emailCents: 20, supportCents: 60 },
+    })
+    expect(monitoringMargin([{ ...site, supportCents: Number.MAX_SAFE_INTEGER }])).toBeNull()
+  })
   it('checks all direct costs against realized revenue and retains the tail', () => {
     expect(monitoringMargin([site])).toMatchObject({ marginPercent: 80, withinTarget: true, spend: 380 })
     expect(monitoringMargin([site, { ...site, supportCents: 80, netRevenueCents: 1500 }])).toMatchObject({ p95: 430, withinTarget: false })

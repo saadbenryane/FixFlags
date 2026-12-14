@@ -27,13 +27,15 @@ function messageFrom(data: CheckoutResponse): string | null {
   return null
 }
 
-export async function requestPlanCheckout(plan: CheckoutPlan, signal?: AbortSignal): Promise<CheckoutOutcome> {
+export type ReviewedOffer = { tier: 1 | 2; invoices: number } | null
+
+export async function requestPlanCheckout(plan: CheckoutPlan, signal?: AbortSignal, reviewedOffer?: ReviewedOffer): Promise<CheckoutOutcome> {
   try {
     const { response, body } = await fetchJsonWithDeadline('/api/stripe/checkout', {
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan }),
+      body: JSON.stringify({ plan, reviewedOffer }),
     })
     const data = (body ?? {}) as CheckoutResponse
 

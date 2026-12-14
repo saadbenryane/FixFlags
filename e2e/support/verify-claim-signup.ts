@@ -7,7 +7,7 @@ type Message = { id: string; to: string | string[]; subject: string; text: strin
 
 export async function verifyClaimSignup(input: {
   page: Page; db: PrismaClient; email: string; password: string; origin: string
-  surface?: 'page'
+  surface?: 'page'; hostname: string
   messages: () => Promise<Message[]>; stillAnonymous: () => Promise<void>
 }) {
   const { page, db, email, password, origin } = input
@@ -47,5 +47,7 @@ export async function verifyClaimSignup(input: {
   const handoff = page.waitForURL(url => url.pathname === '/post-login')
   await page.goto(verificationUrl.href)
   await handoff
+  await expect(page.getByText(AUTH.postLogin.claimPrompt(input.hostname), { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: AUTH.postLogin.claimAdd, exact: true }).click()
   return user.id
 }

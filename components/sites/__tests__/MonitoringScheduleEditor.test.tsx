@@ -96,3 +96,16 @@ it.each(['interval', 'unit', 'cancel'] as const)('keeps intentional %s focus and
   fireEvent.click(screen.getByRole('button', { name: C.save }))
   expect(props.onSave).toHaveBeenCalledWith({ every: 5, unit: 'hours' })
 })
+
+it('requires explicit first activation and explains both monitoring frequencies before saving', () => {
+  const save = vi.fn()
+  render(<MonitoringScheduleEditor open schedule={null} availableIntervals={['weekly']} onOpenChange={vi.fn()} onSave={save} />)
+  const enable = screen.getByRole('button', { name: C.enable })
+  expect(enable).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent(C.setupOff)
+  fireEvent.change(screen.getByRole('combobox', { name: C.frequency }), { target: { value: 'weekly' } })
+  expect(screen.getByRole('status')).toHaveTextContent(C.weeklyReceipt)
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(enable)
+  expect(save).toHaveBeenCalledWith({ every: 1, unit: 'weeks' })
+})

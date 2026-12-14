@@ -167,10 +167,10 @@ export default async function BillingPage() {
         <Muted>{siteCount > 1 ? copy.proCapacity : copy.proBody}</Muted>
         {siteCount <= 1 && (eligible ? <>
           {discount && <p className="text-sm font-medium">
-            {discount.promotion_code ? copy.launchDiscount(TIER_PERCENT[discount.tier]) : copy.discountPending}
+            {discount.promotion_code ? copy.launchDiscount(TIER_PERCENT[discount.tier], discount.invoices) : copy.discountPending}
           </p>}
           <p className="text-sm">{copy.proTerms}</p>
-          {(!discount || discount.promotion_code) && <ProCheckoutButton />}
+          {(!discount || discount.promotion_code) && <ProCheckoutButton reviewedOffer={discount?.promotion_code ? { tier: discount.tier, invoices: discount.invoices } : null} />}
         </> : <Button asChild variant="outline"><Link href="/waitlist/pro">{copy.upgradeCta}</Link></Button>)}
       </Card>}
 

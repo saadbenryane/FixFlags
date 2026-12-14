@@ -7,7 +7,7 @@ import { readSiteEvidence } from './site-evidence-read'
 
 type Target = { id: string; auditId: string; improvementId?: string | null; createdAt?: Date }
 type CurrentVerification = { auditId: string; verifying: boolean; feedback: FlagVerificationFeedback | null }
-type Row = { flagId: string; outcome: string | null; comparable: boolean | null; verificationReason: string | null;
+type Row = { flagId: string; repeated: boolean; outcome: string | null; comparable: boolean | null; verificationReason: string | null;
   sourceAuditId: string; sourceFlagIds: string[]; handoffReference: string | null; verificationAuditId: string;
   projectId: string; parentId: string; status: string; createdAt: Date; completedAt: Date | null; finalizeState: string | null }
 
@@ -27,7 +27,7 @@ export async function loadCurrentFlagVerifications(projectId: string, targets: r
       JOIN flags captured ON captured.id = requested."flagId" AND captured."auditId" = requested."sourceAuditId"
       JOIN audits original ON original.id = captured."auditId" AND original."projectId" = ${projectId}
       JOIN LATERAL (
-        SELECT attempt.outcome, attempt.comparable, attempt."verificationReason", attempt."sourceAuditId",
+        SELECT proof.id = requested."sourceAuditId" AS repeated, attempt.outcome, attempt.comparable, attempt."verificationReason", attempt."sourceAuditId",
           CASE WHEN cardinality(attempt."sourceFlagIds") > 0 THEN ARRAY[requested."flagId"] ELSE '{}'::text[] END AS "sourceFlagIds",
           attempt."handoffReference", proof.id AS "verificationAuditId",
           proof."projectId", proof."parentId", proof.status, proof."createdAt", proof."completedAt",
@@ -43,13 +43,32 @@ export async function loadCurrentFlagVerifications(projectId: string, targets: r
           AND (cardinality(attempt."sourceFlagIds") > 0 AND requested."flagId" = ANY(attempt."sourceFlagIds")
             OR cardinality(attempt."sourceFlagIds") = 0 AND attempt."sourceAuditId" = requested."sourceAuditId"
               AND (attempt."handoffReference" IS NULL OR attempt."handoffReference" NOT LIKE 'flag:%'
-                OR attempt."handoffReference" = 'flag:' || requested."flagId"))
+                OR attempt."handoffReference" = 'flag:' || requested."flagId")
+            OR (proof.id = requested."sourceAuditId" AND proof.status = 'COMPLETED' AND proof."completedAt" IS NOT NULL
+              AND attempt.comparable AND attempt.outcome IN ('UNCHANGED', 'REGRESSED')
+              AND attempt."evidenceReference"->>'beforeAuditId' = proof."parentId"
+              AND attempt."evidenceReference"->>'afterAuditId' = proof.id
+              AND attempt."evidenceReference"->>'afterFlagId' = captured.id
+              AND EXISTS (SELECT 1 FROM improvement_occurrences occurrence
+                WHERE occurrence."improvementId" = incident.id AND occurrence."flagId" = captured.id
+                  AND occurrence."auditId" = proof.id AND occurrence.kind IN ('CONFIRMED', 'REGRESSED'))
+              AND EXISTS (SELECT 1 FROM audits parent WHERE parent.id = proof."parentId" AND parent."projectId" = incident."projectId")))
         ORDER BY proof."createdAt" DESC, proof.id DESC, attempt."createdAt" DESC, attempt.id DESC LIMIT 1
       ) current ON true`
     const byId = new Map(batch.map(target => [target.id, target]))
     for (const row of rows) {
       const target = byId.get(row.flagId)
       if (!target) continue
+      // The worker records a fresh occurrence after collection finishes. Its
+      // own timestamp can be later than the result that created it. Only the
+      // exact afterFlagId in the receipt can carry that result forward.
+      if (row.repeated) {
+        if (row.completedAt && (row.outcome === 'UNCHANGED' || row.outcome === 'REGRESSED')) {
+          states.set(row.flagId, { auditId: row.verificationAuditId, verifying: false,
+            feedback: { result: row.outcome === 'UNCHANGED' ? 'still_open' : 'regressed', checkedAt: row.completedAt.toISOString() } })
+        }
+        continue
+      }
       const attempt = { ...row, verificationAudit: { id: row.verificationAuditId, projectId: row.projectId,
         parentId: row.parentId, status: row.status, createdAt: row.createdAt, completedAt: row.completedAt,
         verifierExecutions: row.finalizeState ? [{ workKind: 'finalize', workState: row.finalizeState }] : [] } }

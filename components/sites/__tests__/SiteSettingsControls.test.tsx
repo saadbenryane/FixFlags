@@ -71,7 +71,7 @@ async function choose(label: 'Weekly' | 'Daily') {
   const frequency = await screen.findByRole('combobox', { name: 'Check frequency' })
   await waitFor(() => expect(frequency).toBeEnabled())
   fireEvent.change(frequency, { target: { value: label.toLowerCase() } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Turn on monitoring' }))
 }
 
 function mockOptions(save: (url: string, options?: RequestInit) => unknown) {

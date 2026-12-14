@@ -66,20 +66,32 @@ export type MonthlySiteCost = {
 // One reconciled row per site-month. Infrastructure excludes compute already in execution.
 export function monitoringMargin(sites: readonly MonthlySiteCost[]) {
   const totals: number[] = []
-  let revenue = 0
+  const byCategory = {
+    executionCents: 0, infrastructureCents: 0, evidenceCents: 0,
+    emailCents: 0, paymentsCents: 0, supportCents: 0,
+  } satisfies Omit<MonthlySiteCost, 'netRevenueCents'>
+  const categories = Object.keys(byCategory) as Array<keyof typeof byCategory>
+  let revenue = 0, sitesOverBudget = 0, lossMakingSites = 0
   for (const site of sites) {
-    const costs = [site.executionCents, site.infrastructureCents, site.evidenceCents, site.emailCents,
-      site.paymentsCents, site.supportCents]
-    if (![site.netRevenueCents, ...costs].every(n => Number.isSafeInteger(n) && n >= 0)) return null
+    if (!Number.isSafeInteger(site.netRevenueCents) || site.netRevenueCents < 0) return null
+    let total = 0
+    for (const key of categories) {
+      const cost = site[key]
+      if (!Number.isSafeInteger(cost) || cost < 0) return null
+      byCategory[key] += cost
+      total += cost
+    }
     revenue += site.netRevenueCents
-    totals.push(costs.reduce((a, b) => a + b, 0))
+    totals.push(total)
+    if (total * 100 > site.netRevenueCents * monitoringOffer.directCostPercent) sitesOverBudget++
+    if (total > site.netRevenueCents) lossMakingSites++
   }
   if (!revenue) return null
   totals.sort((a, b) => a - b)
   const spend = totals.reduce((a, b) => a + b, 0)
   if (!Number.isSafeInteger(spend * 100) || !Number.isSafeInteger(revenue * 100)) return null
   return {
-    sites: sites.length, revenue, spend, mean: spend / sites.length,
+    sites: sites.length, revenue, spend, byCategory, sitesOverBudget, lossMakingSites, mean: spend / sites.length,
     median: (totals[Math.floor((sites.length - 1) / 2)]! + totals[Math.floor(sites.length / 2)]!) / 2,
     p95: totals[Math.ceil(sites.length * 0.95) - 1]!, maximum: totals.at(-1)!,
     marginPercent: 100 * (revenue - spend) / revenue,

@@ -38,6 +38,10 @@ export function MonitoringScheduleEditor({ open, onOpenChange, schedule, availab
   const valid = !selected || (Number.isInteger(selected.every) && selected.every >= 1 && selected.every <= maximum)
   const interval = scheduleInterval(selected)
   const supported = sample || interval === null || availableIntervals.includes(interval)
+  const starting = !sample && !schedule
+  const canSave = valid && supported && !busy && !loading && !loadError && !(starting && !selected)
+  const preview = !selected ? starting || sample ? C.setupOff : C.scheduleOff
+    : interval === 'weekly' && !sample ? C.weeklyReceipt : C.checks(scheduleLabel(selected))
   const optionsKnown = !loading && !loadError
   useLayoutEffect(() => {
     if (recovering.current && optionsKnown && !busy) {
@@ -51,7 +55,7 @@ export function MonitoringScheduleEditor({ open, onOpenChange, schedule, availab
   return <ResponsiveDepth header={<DialogTitle>{C.title}</DialogTitle>} open={open} onOpenChange={value => { if (!busy) onOpenChange(value) }}>
     <DialogDescription>{C.description}</DialogDescription>
     {sample ? <p className="text-sm text-muted-foreground">{C.sample}</p> : null}
-    <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (valid && supported && !busy && !loading && !loadError) onSave(selected) }}>
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (canSave) onSave(selected) }}>
       <label className="grid gap-2 text-sm font-medium">{C.frequency}
         <InteractiveSelect ref={frequency} className={cn('min-h-11 rounded-control border border-border bg-background px-3', !sample && 'max-sm:text-base')} value={choice} disabled={busy || loading || Boolean(loadError)} onChange={event => setChoice(event.target.value as Choice)}>
           {(sample || availableIntervals.includes('daily') || choice === 'daily') && <option value="daily">{C.daily}</option>}
@@ -71,13 +75,13 @@ export function MonitoringScheduleEditor({ open, onOpenChange, schedule, availab
           </InteractiveSelect>
         </label>
       </div> : null}
-      {loading ? <p role="status" className="text-sm text-muted-foreground">{C.loading}</p> : loadError ? <div role="status"><p className="text-sm">{loadError}</p><Button type="button" variant="outline" className="mt-2" onClick={event => { recovering.current = { focused: document.activeElement, dialog: event.currentTarget.closest('[role="dialog"]') }; onRetry?.() }}>{C.retry}</Button></div> : !valid ? <p role="status" className="text-sm">{C.invalid(maximum)}</p> : !supported ? <p role="status" className="text-sm text-muted-foreground">{C.unavailable}</p> : <p className="text-sm text-muted-foreground">{selected ? C.checks(scheduleLabel(selected)) : C.scheduleOff}</p>}
+      {loading ? <p role="status" className="text-sm text-muted-foreground">{C.loading}</p> : loadError ? <div role="status"><p className="text-sm">{loadError}</p><Button type="button" variant="outline" className="mt-2" onClick={event => { recovering.current = { focused: document.activeElement, dialog: event.currentTarget.closest('[role="dialog"]') }; onRetry?.() }}>{C.retry}</Button></div> : !valid ? <p role="status" className="text-sm">{C.invalid(maximum)}</p> : !supported ? <p role="status" className="text-sm text-muted-foreground">{C.unavailable}</p> : <p role="status" className="rounded-control bg-muted/50 p-4 text-sm leading-relaxed">{preview}</p>}
       {message ? <p role="status" className="text-sm">{message}</p> : null}
       {!sample && optionsKnown && valid && (!supported || upgradeRequired) ? <Button asChild variant="outline"><a href="/pricing">{SCAN_LIMIT_GATE.upgrade.secondaryCta}</a></Button> : null}
       {signInHref ? <Button asChild variant="outline"><a href={signInHref}>{C.signIn}</a></Button> : null}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{C.cancel}</Button>
-        <Button type="submit" variant="brand" disabled={busy || loading || Boolean(loadError) || !valid || !supported}>{busy ? C.saving : sample ? C.updateSample : C.save}</Button>
+        <Button type="submit" variant="brand" disabled={!canSave}>{busy ? C.saving : sample ? C.updateSample : starting ? C.enable : C.save}</Button>
       </div>
     </form>
   </ResponsiveDepth>

@@ -81,7 +81,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     } finally { await stranger.close() }
     await page.getByRole('link', { name: PREVIEW.signUp }).click()
     await page.waitForURL(url => url.pathname === '/sign-up')
-    const userId = await verifyClaimSignup({ page, db, email, password, origin: new URL(baseURL).origin, surface: 'page',
+    const userId = await verifyClaimSignup({ page, db, email, password, origin: new URL(baseURL).origin, surface: 'page', hostname: 'example.com',
       stillAnonymous: async () => { expect((await home()).body).toMatchObject({ kind: 'results_gate' }) },
       messages: async () => {
         const response = await page.request.get(`${runtime.fixtureOrigin}/control`, { headers: { Authorization: `Bearer ${runtime.token}` } })

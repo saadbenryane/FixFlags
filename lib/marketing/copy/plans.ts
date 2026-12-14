@@ -128,7 +128,12 @@ export const BILLING_PAGE_COPY = {
   proBody: 'Weekly checks, uptime every 10 minutes and email alerts for one website. Includes five deploy or integration checks per billing month. Turn on monitoring in your website overview after checkout.',
   lastInvoice: (amount: string) => `Last paid invoice ${amount}`,
   standardPrice: (price: string) => `Standard price ${price}`,
-  launchDiscount: (percent: number) => `Your ${percent}% launch discount applies at checkout. Review the discounted amount before paying.`,
+  launchDiscount: (percent: number, invoices: number) => {
+    const price = PLANNED_PAID_PRICING.BUILDER
+    const amount = (price.amountMinor * (100 - percent) / 10000).toFixed(2)
+    return `Your ${percent}% launch discount brings Pro to $${amount} for ${invoices === 1 ? 'your first month' : `each of your first ${invoices} months`}. Then ${price.price} per month. Applicable tax is added at checkout.`
+  },
+  offerChanged: 'Your offer changed. Refresh Billing to review the current price before continuing.',
   discountPending: 'Your launch discount is reserved. Checkout will open once we can apply it.',
   proTerms: 'Renews monthly until canceled. Applicable tax is shown before payment.',
   proCapacity: 'Pro covers one website. Contact support about monitoring multiple websites.',

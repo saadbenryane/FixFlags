@@ -1,3 +1,5 @@
+import type Stripe from 'stripe'
+import { getStripe } from '@/lib/stripe'
 import { prisma } from '@/lib/db'
 import { isPaidOpenServer } from '@/lib/billing/paid-open'
 
@@ -104,6 +106,25 @@ export function tierLabel(tier: DiscountTier): string {
   return `${TIER_PERCENT[tier]}% off`
 }
 
+// Stripe counts monthly invoices from redemption. The Terms use one absolute
+// launch anniversary. Never use a fresh year of discounts for a late signup.
+export function discountedInvoices(start: Date, deadline: Date): number {
+  let count = 0
+  while (count < TIER_DURATION_MONTHS && addMonths(start, count) < deadline) count++
+  return count
+}
+
+export function matchesLaunchPromotion(promotion: Stripe.PromotionCode, tier: DiscountTier, invoices: number, deadline: number) {
+  const coupon = promotion.coupon
+  if (!promotion.active || !coupon?.valid || coupon.percent_off !== TIER_PERCENT[tier] ||
+      promotion.customer || promotion.restrictions.minimum_amount || promotion.restrictions.first_time_transaction) return false
+  const duration = coupon.duration === 'once' ? 1 : coupon.duration === 'repeating' ? coupon.duration_in_months : null
+  return duration === invoices && Math.min(promotion.expires_at ?? Infinity, coupon.redeem_by ?? Infinity) === deadline
+}
+
+type LaunchDiscount = { tier: DiscountTier; promotion_code: null } |
+  { tier: DiscountTier; promotion_code: string; invoices: number; deadline: number; expiresAt: number }
+
 /**
  * Auto-apply the tier discount at checkout. Eligibility:
  * paid is open, the discount window is active, the user has a waitlist entry
@@ -112,7 +133,7 @@ export function tierLabel(tier: DiscountTier): string {
 export async function tierCheckoutDiscounts(
   plan: TierCheckoutPlan,
   userId: string
-): Promise<{ tier: DiscountTier; promotion_code: string | null } | null> {
+): Promise<LaunchDiscount | null> {
   if (!isPaidOpenServer()) return null
   const release = getPlanReleaseDate()
   if (release && Date.now() >= addMonths(release, TIER_DURATION_MONTHS).getTime()) return null
@@ -122,7 +143,23 @@ export async function tierCheckoutDiscounts(
   })
   const tier = entry?.discountTier
   if (tier !== 1 && tier !== 2) return null
-  const promotionId = tierPromotionIdForPlan(tier, plan)
-  if (!isDiscountWindowActive() || !promotionId) return { tier, promotion_code: null }
-  return { tier, promotion_code: promotionId }
+  const pending = { tier, promotion_code: null } as const
+  const deadline = tierPromoRedeemBy()
+  const now = new Date()
+  if (!deadline || !isDiscountWindowActive(now)) return pending
+  const end = new Date(deadline * 1000)
+  const invoices = discountedInvoices(now, end)
+  // Use a stable expiry across retries and keep every possible redemption
+  // in the same invoice window. Stripe requires at least 30 minutes.
+  const expiresAt = Math.floor(now.getTime() / 3600000) * 3600 + 7200
+  let expiry = expiresAt
+  while (expiry > now.getTime() / 1000 + 31 * 60 && discountedInvoices(new Date(expiry * 1000), end) !== invoices) {
+    expiry -= 60
+  }
+  if (expiry <= now.getTime() / 1000 + 31 * 60) return pending
+  const promotionId = process.env[`${TIER_PROMOTION_ENV[tier][plan]}_${invoices}M`] ?? tierPromotionIdForPlan(tier, plan)
+  if (!promotionId) return pending
+  const promotion = await getStripe().promotionCodes.retrieve(promotionId).catch(() => null)
+  if (!promotion || !matchesLaunchPromotion(promotion, tier, invoices, deadline)) return pending
+  return { tier, promotion_code: promotionId, invoices, deadline, expiresAt: expiry }
 }

@@ -1,5 +1,7 @@
 # FixFlags incident and release evidence
 
+See the [latest acceptance evidence](incident-and-release-completion.md) for checkout, worker and inbox results since this review.
+
 14 December 2026. Local implementation on the working tree based on `1e9ad98a1`. The [plan](incident-and-release-plan.md) remains a record of the proposal. The [checklist](incident-and-release-checklist.csv) records all 35 decisions and outstanding evidence. The [route inventory](relaunch-routes.csv) covers 91 pages and 154 handlers. Source coverage alone does not establish visual acceptance.
 
 The [completion review](incident-and-release-review.md) records the follow-up research, browser findings and acceptance conditions for every checklist item.

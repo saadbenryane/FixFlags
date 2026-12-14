@@ -96,6 +96,31 @@ run('current admitted Flag verification', () => {
     expect(await prisma.improvementAttempt.count({ where: { improvementId } })).toBe(21)
   })
 
+  it('shows the settled result on its exact new occurrence without lending it to a sibling', async () => {
+    const { audit, attempt } = await check()
+    const completedAt = new Date('2026-11-02T00:01:00Z')
+    await prisma.audit.update({ where: { id: audit.id }, data: { status: 'COMPLETED', completedAt } })
+    const createdAt = new Date(completedAt.getTime() + 500)
+    const targets = []
+    for (const position of [0, 1]) {
+      const next = await prisma.flag.create({ data: { auditId: audit.id, checkId: 'title-missing', source: 'DETERMINISTIC',
+        rubric: 'REACH', severity: 'IMPORTANT', problem: 'Page title is missing', evidence: 'No title',
+        whyItMatters: 'Find this page', fix: 'Add a title', confidence: 1, position, createdAt } })
+      await prisma.improvementOccurrence.create({ data: { improvementId, flagId: next.id, auditId: audit.id, kind: 'CONFIRMED', createdAt } })
+      targets.push({ id: next.id, improvementId, auditId: audit.id, createdAt })
+    }
+    await prisma.improvementAttempt.update({ where: { id: attempt.id }, data: {
+      outcome: 'UNCHANGED', comparable: true, evidenceReference: {
+        beforeAuditId: sourceId, beforeFlagId: flagId, afterAuditId: audit.id, afterFlagId: targets[0].id,
+      },
+    } })
+    const current = await loadCurrentFlagVerifications(projectId, targets)
+    expect(current.get(targets[0].id)?.feedback).toEqual({ result: 'still_open', checkedAt: completedAt.toISOString() })
+    expect(current.has(targets[1].id)).toBe(false)
+    await prisma.improvementAttempt.update({ where: { id: attempt.id }, data: { comparable: false } })
+    expect((await loadCurrentFlagVerifications(projectId, targets)).size).toBe(0)
+  })
+
   it('orders actual checks independently of when their repair drafts were created', async () => {
     const earlier = await check(new Date('2026-11-02T00:00:00Z'))
     await prisma.audit.update({ where: { id: earlier.audit.id }, data: { status: 'FAILED', completedAt: new Date('2026-11-02T00:01:00Z') } })

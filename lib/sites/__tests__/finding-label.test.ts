@@ -5,6 +5,13 @@ import { FLAG_EXPLANATIONS, FLAG_EXPLANATION_FALLBACK } from '@/lib/marketing/co
 import { FINDING_LABEL_COPY } from '@/lib/marketing/copy/finding-labels'
 
 describe('plain-language finding presentation', () => {
+  it('explains a checkout failure on older reports without changing a custom observation', () => {
+    const checkId = 'journey-checkout-failed-http_error'
+    expect(customerFindingExplanation({ checkId, whyItMatters: FLAG_EXPLANATION_FALLBACK })).toContain('before payment')
+    const whyItMatters = 'Only the selected size was unavailable.'
+    expect(customerFindingExplanation({ checkId, whyItMatters })).toBe(whyItMatters)
+  })
+
   it('explains the photographed performance findings without exposing jargon in headlines', () => {
     const flag = { checkId: 'mobile-lcp-critical::page:abc', problem: 'Mobile LCP is critically slow (4.5s, target < 2.5s)' }
     expect(customerFindingLabel(flag)).toBe('Main content takes too long to appear on phones')

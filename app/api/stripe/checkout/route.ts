@@ -1,3 +1,4 @@
+import { BILLING_PAGE_COPY } from '@/lib/marketing/copy/plans'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getStripe } from '@/lib/stripe'
@@ -14,7 +15,13 @@ import { checkoutReadiness, matchesProPrice } from '@/lib/billing/checkout-readi
 import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
 import { tierCheckoutDiscounts } from '@/lib/billing/discount-tiers'
 
-const schema = z.object({ plan: z.enum(['BUILDER', 'TEAM']) })
+const schema = z.object({
+  plan: z.enum(['BUILDER', 'TEAM']),
+  reviewedOffer: z.object({
+    tier: z.union([z.literal(1), z.literal(2)]),
+    invoices: z.number().int().min(1).max(12),
+  }).nullable().optional(),
+})
 
 export async function POST(req: NextRequest) {
   try {
@@ -120,13 +127,23 @@ export async function POST(req: NextRequest) {
       return apiError('We could not apply your launch discount. No payment was taken.', 503,
         { code: 'DISCOUNT_NOT_READY' })
     }
+    const { reviewedOffer } = parsed.data
+    if (reviewedOffer !== undefined &&
+        (reviewedOffer?.tier !== tierDiscount?.tier || reviewedOffer?.invoices !== tierDiscount?.invoices)) {
+      return apiError(BILLING_PAGE_COPY.offerChanged, 409, { code: 'OFFER_CHANGED' })
+    }
     const metadata: Record<string, string> = {
       userId: session.user.id,
       plan,
       offer: ACCOUNT_OFFER_VERSION,
       licensed_site_quantity: String(offer.websites),
     }
-    if (tierDiscount) metadata.discount_tier = String(tierDiscount.tier)
+    if (tierDiscount) {
+      metadata.discount_tier = String(tierDiscount.tier)
+      metadata.discount_invoices = String(tierDiscount.invoices)
+      metadata.discount_deadline = String(tierDiscount.deadline)
+      metadata.promotion_id = tierDiscount.promotion_code
+    }
 
     // Repeated submissions and concurrent tabs must converge on one customer and session.
     const customerId = customer ?? (await stripe.customers.create({
@@ -139,15 +156,22 @@ export async function POST(req: NextRequest) {
       })
       if (!claimed.count) return apiError('Checkout is already starting. Please retry.', 409)
     }
+    metadata.priceId = priceId
+    const successUrl = `${appUrl}/dashboard?upgraded=1&plan=${plan}`
+    const cancelUrl = `${appUrl}/billing`
     const [last] = (await stripe.checkout.sessions.list({ customer: customerId, limit: 1 })).data
     if (last?.status === 'open' && last.mode === 'subscription') {
-      if (last.metadata?.userId === session.user.id && last.metadata?.priceId === priceId &&
-          last.metadata?.discount_tier === metadata.discount_tier && last.url) {
+      if (last.metadata?.userId !== session.user.id) {
+        return apiError(BILLING_PAGE_COPY.offerChanged, 409, { code: 'CHECKOUT_OWNER_MISMATCH' })
+      }
+      if (last.url && last.success_url === successUrl && last.cancel_url === cancelUrl &&
+          last.metadata.discount_tier === metadata.discount_tier &&
+          Object.entries(metadata).every(([key, value]) => last.metadata?.[key] === value) &&
+          (!tierDiscount || last.expires_at <= tierDiscount.expiresAt)) {
         return NextResponse.json({ url: last.url })
       }
       await stripe.checkout.sessions.expire(last.id)
     }
-    metadata.priceId = priceId
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: 'subscription',
       adaptive_pricing: { enabled: false },
@@ -157,10 +181,10 @@ export async function POST(req: NextRequest) {
       billing_address_collection: 'required',
       automatic_tax: { enabled: true },
       customer_update: { address: 'auto', name: 'auto' },
-      success_url: `${appUrl}/dashboard?upgraded=1&plan=${plan}`,
-      cancel_url: `${appUrl}/billing`,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
       ...(tierDiscount?.promotion_code
-        ? { discounts: [{ promotion_code: tierDiscount.promotion_code }] }
+        ? { discounts: [{ promotion_code: tierDiscount.promotion_code }], expires_at: tierDiscount.expiresAt }
         : {}),
       metadata,
       subscription_data: {

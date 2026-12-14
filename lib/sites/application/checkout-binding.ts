@@ -5,6 +5,7 @@ import { outcomeArtifactNamespace } from '@/lib/integrity/artifact-namespace'
 import { runPathProbe } from '@/lib/integrity/run-path-probe'
 import { checkoutAttemptObservation, checkoutProbeVerdict } from '@/lib/integrity/purchase'
 import { checkoutResultCopy } from '@/lib/sites/outcome-state'
+import { FLAG_EXPLANATIONS } from '@/lib/marketing/copy/flag-explanations'
 import { recordBindingEvidence, type BindingObservation } from './binding-evidence'
 import { checkoutDestinationKey } from './checkout-capture'
 
@@ -27,6 +28,7 @@ export async function runCheckoutBinding(input: {
   })
   const verdict = checkoutProbeVerdict(result)
   const copy = checkoutResultCopy(verdict.reason)
+  const checkId = `journey-checkout-failed-${verdict.reason}`
   const isFlag = verdict.isFlag
   const isClear = verdict.isClear
   const destinationKey = checkoutDestinationKey(result.steps.at(-1)?.destinationUrl, result.finalUrl)
@@ -53,7 +55,7 @@ export async function runCheckoutBinding(input: {
     findings: isFlag
       ? [
           {
-            checkId: `journey-checkout-failed-${verdict.reason}`,
+            checkId,
             stepNumber: Math.max(1, result.steps.length),
             url: result.finalUrl,
             rubric: 'EXPERIENCE',
@@ -61,7 +63,7 @@ export async function runCheckoutBinding(input: {
             impactTag: 'REVENUE',
             problem: copy.problem,
             evidence: copy.evidence,
-            whyItMatters: 'Customers can’t reach checkout while this problem persists.',
+            whyItMatters: FLAG_EXPLANATIONS[checkId] ?? copy.summary,
             fix: copy.fix,
             screenshotUrl: result.steps.at(-1)?.screenshotUrl ?? null,
             confidence: 0.95,

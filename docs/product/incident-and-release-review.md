@@ -1,5 +1,7 @@
 # FixFlags product review and completion plan
 
+See the [latest acceptance evidence](incident-and-release-completion.md) for checkout, worker and inbox results since this review.
+
 14 December 2026. This review updates the [original plan](incident-and-release-plan.md), [35-item checklist](incident-and-release-checklist.csv) and [verification record](incident-and-release-progress.md). The [route inventory](relaunch-routes.csv) matches all 91 page and 154 handler source paths. A route entry describes a check to perform. It cannot certify the screen.
 
 ## The decision

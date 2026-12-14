@@ -20,6 +20,7 @@ vi.mock('@/lib/security/rate-limit', () => ({
   RateLimitError: class RateLimitError extends Error { retryAfter = 60 },
 }))
 vi.mock('@/lib/stripe', () => ({ getStripe }))
+vi.mock('@/lib/get-app-url', () => ({ getAppUrl }))
 vi.mock('@/lib/billing/checkout-readiness', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/checkout-readiness')>(),
   checkoutReadiness: async () => ({ ok: true }),
@@ -43,7 +44,7 @@ describe('stripe checkout and portal routes', () => {
     prices: { retrieve: vi.fn() },
     customers: { create: vi.fn().mockResolvedValue({ id: 'cus_new' }) },
     subscriptions: { list: vi.fn().mockResolvedValue({ data: [] }) },
-    checkout: { sessions: { create: vi.fn(), list: vi.fn().mockResolvedValue({ data: [] }) } },
+    checkout: { sessions: { create: vi.fn(), expire: vi.fn(), list: vi.fn().mockResolvedValue({ data: [] }) } },
     billingPortal: { sessions: { create: vi.fn() } },
   }
 
@@ -53,7 +54,7 @@ describe('stripe checkout and portal routes', () => {
     getSession.mockResolvedValue({ user: { id: 'user-1', email: 'a@example.com' } })
     getStripe.mockReturnValue(stripe)
     stripe.prices.retrieve.mockImplementation(async (id: string) => ({
-      active: true, product: { active: true }, billing_scheme: 'per_unit', currency: 'usd',
+      active: true, product: { active: true }, billing_scheme: 'per_unit', tax_behavior: 'exclusive', currency: 'usd',
       unit_amount: id === 'price_team' ? 14900 : 2900,
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
     }))
@@ -129,7 +130,7 @@ describe('stripe checkout and portal routes', () => {
   it('auto-applies the tier promotion and tags metadata for tier holders', async () => {
     tierCheckoutDiscounts.mockResolvedValue({
       tier: 1,
-      promotion_code: 'promo_tier1_pro',
+      promotion_code: 'promo_tier1_pro', invoices: 3, deadline: 1800000000, expiresAt: 1799999999,
     })
     const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
       method: 'POST',
@@ -167,7 +168,8 @@ describe('stripe checkout and portal routes', () => {
   it('resumes the same checkout after cancellation without creating a duplicate', async () => {
     stripe.checkout.sessions.list.mockResolvedValueOnce({ data: [{
       status: 'open', mode: 'subscription', url: 'https://checkout.stripe.com/first',
-      metadata: { userId: 'user-1', priceId: 'price_builder' },
+      metadata: { userId: 'user-1', priceId: 'price_builder', offer: 'account-v1', plan: 'BUILDER', licensed_site_quantity: '1' },
+      success_url: 'http://localhost:3000/dashboard?upgraded=1&plan=BUILDER', cancel_url: 'http://localhost:3000/billing',
     }] })
     const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
       method: 'POST', body: JSON.stringify({ plan: 'BUILDER' }),
@@ -186,7 +188,38 @@ describe('stripe checkout and portal routes', () => {
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
   })
 
-  it.each([{ unit_amount: 4900 }, { active: false }, { currency: 'eur' }, { product: { active: false } },
+  it('rejects a changed tier with the same number of discounted invoices', async () => {
+    tierCheckoutDiscounts.mockResolvedValueOnce({ tier: 2, invoices: 3, promotion_code: 'promo_tier2' })
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan: 'BUILDER', reviewedOffer: { tier: 1, invoices: 3 } }),
+    }))
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('OFFER_CHANGED')
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it('requires a new price review if an earlier launch offer just expired', async () => {
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan: 'BUILDER', reviewedOffer: { tier: 1, invoices: 1 } }),
+    }))
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('OFFER_CHANGED')
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it('expires an obsolete offer before starting checkout for the same owner', async () => {
+    stripe.checkout.sessions.list.mockResolvedValueOnce({ data: [{
+      id: 'old', status: 'open', mode: 'subscription', url: 'https://checkout.stripe.com/old',
+      metadata: { userId: 'user-1', priceId: 'price_builder', offer: 'old' },
+    }] })
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan: 'BUILDER' }),
+    }))
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith('old')
+    expect(await response.json()).toEqual({ url: 'https://stripe.test/checkout' })
+  })
+
+  it.each([{ tax_behavior: 'inclusive' }, { tax_behavior: 'unspecified' }, { unit_amount: 4900 }, { active: false }, { currency: 'eur' }, { product: { active: false } },
     { recurring: { interval: 'year', interval_count: 1, usage_type: 'licensed' } },
     { recurring: null }, { transform_quantity: { divide_by: 2 } }])('refuses an incompatible Stripe price %o', async change => {
     const price = await stripe.prices.retrieve('price_builder')

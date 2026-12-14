@@ -18,7 +18,7 @@ beforeEach(() => {
   })) vi.stubEnv(key, value)
   provider.prices.retrieve.mockResolvedValue({
     product: { active: true }, active: true, livemode: true, currency: 'usd',
-    unit_amount: 2900, billing_scheme: 'per_unit', recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    unit_amount: 2900, billing_scheme: 'per_unit', tax_behavior: 'exclusive', recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
   })
   provider.tax.settings.retrieve.mockResolvedValue({ status: 'active' })
   provider.billingPortal.configurations.list.mockResolvedValue({ data: [{ features: {
@@ -44,6 +44,9 @@ it('checks provider capabilities, shares the probe and honors closure immediatel
     [provider.tax.settings.retrieve, { status: 'pending' }],
     [provider.billingPortal.configurations.list, { data: [] }],
     [provider.webhookEndpoints.list, { data: [] }],
+    [provider.webhookEndpoints.list, { has_more: true, data: [{
+      status: 'enabled', url: 'https://fixflags.com/api/webhooks/stripe', livemode: true, enabled_events: ['*'],
+    }] }],
   ] as const) {
     vi.advanceTimersByTime(61000)
     probe.mockResolvedValueOnce(value)
