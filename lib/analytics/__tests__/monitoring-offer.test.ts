@@ -9,20 +9,25 @@ const site = { netRevenueCents: 1900, executionCents: 210, infrastructureCents: 
 describe('one site monitoring economics', () => {
   it('includes failed work and never infers a passing margin from execution data', () => {
     expect(projectedMonitoringCost(sample)).toMatchObject({
-      days: 30, ceiling: 3.8, uptimeSlots: 4320,
+      offer: 'account-v1', included: { slots: 10, cost: 1 },
+      budgets: [{ revenueCents: 2900, ceilingCents: 580, remainingCents: 480 },
+        { revenueCents: 2175, ceilingCents: 435, remainingCents: 335 },
+        { revenueCents: 2465, ceilingCents: 493, remainingCents: 393 }],
+      days: 30, ceiling: 5.8, uptimeSlots: 4320,
       weekly: { slots: 5, cost: 0.5, status: 'needs-reconciliation' },
       daily: { slots: 30, cost: 3, status: 'needs-reconciliation' },
     })
     const higherCost = projectedMonitoringCost({ ...sample, recordedSpendUsd: 3 })
     expect(higherCost.daily.status).toBe('over-budget')
     expect(higherCost.weekly.status).toBe('needs-reconciliation')
-    expect(projectedMonitoringCost({ ...sample, recordedSpendUsd: 10 }).weekly.status).toBe('over-budget')
+    expect(projectedMonitoringCost({ ...sample, recordedSpendUsd: 12 }).weekly.status).toBe('over-budget')
   })
   it('never prices a cadence from incomplete cost data', () => {
     for (const partial of [{ settledRequestsWithoutExecution: 1 }, { spendByStatus: [] },
       { spendByStatus: [{ executions: 1, missingCostExecutions: 1 }] }, { recordedSpendUsd: NaN }]) {
       const result = projectedMonitoringCost({ ...sample, ...partial })
       expect(result.weekly).toMatchObject({ cost: null, status: 'unknown' })
+      expect(result.budgets.every(b => b.remainingCents === null)).toBe(true)
       expect(result.daily).toMatchObject({ cost: null, status: 'unknown' })
     }
   })

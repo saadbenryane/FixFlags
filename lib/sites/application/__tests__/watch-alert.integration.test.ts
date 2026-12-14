@@ -29,7 +29,7 @@ run('Site Watch delivery projection with migrated PostgreSQL', () => {
   beforeEach(async () => {
     uptimeQueue.enqueue.mockClear()
     userId = 'watch-view-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', preferredTools: [] } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', plan: 'BUILDER', subscriptionStatus: 'ACTIVE', preferredTools: [] } })
     projectId = (await prisma.project.create({ data: { userId, name: 'Watch projection fixture', url, canonicalHost: 'example.com' } })).id
   })
   afterEach(async () => {
@@ -38,6 +38,14 @@ run('Site Watch delivery projection with migrated PostgreSQL', () => {
     await prisma.user.delete({ where: { id: userId } })
   })
   afterAll(() => prisma.$disconnect())
+
+  it('excludes stale monitoring obligations for a free account', async () => {
+    const old = new Date(Date.now() - 3600_000)
+    await prisma.project.update({ where: { id: projectId }, data: { watchInterval: 'WEEKLY', watchNextRunAt: old, createdAt: old } })
+    expect((await readMonitoringHealth()).overdueSchedules).toBe(1)
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'FREE', subscriptionStatus: 'CANCELED' } })
+    expect(await readMonitoringHealth()).toMatchObject({ overdueSchedules: 0, overdueUptimeProbes: 0 })
+  })
 
   it('exposes unsettled account summaries consistently in operational health and operator queues', async () => {
     const now = new Date(), old = new Date(now.getTime() - 3600_000), future = new Date(now.getTime() + 3600_000)

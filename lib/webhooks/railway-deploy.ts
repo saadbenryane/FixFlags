@@ -22,8 +22,10 @@ const railwayWebhookSchema = z
         url: z.string().url().optional(),
       })
       .optional(),
+    environment: z.object({ name: z.string().optional() }).optional(),
     resource: z
       .object({
+        environment: z.object({ name: z.string().optional() }).optional(),
         service: z
           .object({
             url: z.string().url().optional(),
@@ -53,33 +55,12 @@ export function railwayDeploymentReference(payload: RailwayWebhookPayload): {
 
 /** True when Railway signals a successful deployment (ignore builds, failures, crashes). */
 export function isRailwayDeploySuccessEvent(payload: RailwayWebhookPayload): boolean {
-  const type = payload.type.trim()
-  const normalized = type.toLowerCase().replace(/\./g, '_')
-
-  if (
-    normalized.includes('fail') ||
-    normalized.includes('crash') ||
-    normalized.includes('removed') ||
-    normalized.includes('started') ||
-    normalized.includes('building') ||
-    normalized.includes('deploying') ||
-    normalized === 'deploy'
-  ) {
-    return false
-  }
-
-  if (
-    normalized.includes('success') ||
-    normalized.includes('succeeded') ||
-    normalized.includes('completed')
-  ) {
-    const status = (payload.details?.status ?? payload.deployment?.status ?? '').toUpperCase()
-    if (status && status !== 'SUCCESS') return false
-    return true
-  }
-
-  const status = (payload.details?.status ?? payload.deployment?.status ?? '').toUpperCase()
-  return status === 'SUCCESS'
+  const type = payload.type.trim().toLowerCase().replace(/[. -]/g, '_')
+  const statuses = [payload.details?.status, payload.deployment?.status].filter(value => value !== undefined)
+  const environments = [payload.environment?.name, payload.resource?.environment?.name]
+  if (environments.some(name => name !== undefined && name.trim().toLowerCase() !== 'production')) return false
+  return /^(deploy|deployment)_(success|succeeded|completed)$/.test(type) &&
+    statuses.every(status => status?.toUpperCase() === 'SUCCESS')
 }
 
 export function resolveRailwayCheckUrl(

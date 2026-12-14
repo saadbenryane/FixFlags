@@ -139,6 +139,23 @@ describe('isCheckoutEligible (batch gate matrix)', () => {
 })
 
 describe('hasPlanAccessGranted', () => {
+  it('limits live invitations to ten named owners with existing access', async () => {
+    vi.stubEnv('STRIPE_ENROLLMENT', 'invite')
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_fixture')
+    vi.stubEnv('STRIPE_PILOT_OWNER_IDS', '')
+    try {
+      prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({ accessGrantedAt: new Date(), batch: 1 })
+      expect(await hasPlanAccessGranted('one', 'BUILDER')).toBe(false)
+      vi.stubEnv('STRIPE_PILOT_OWNER_IDS', 'one,two')
+      expect(await hasPlanAccessGranted('one', 'BUILDER')).toBe(true)
+      expect(await hasPlanAccessGranted('another', 'BUILDER')).toBe(false)
+      vi.stubEnv('STRIPE_PILOT_OWNER_IDS', 'one,2,3,4,5,6,7,8,9,10,11')
+      expect(await hasPlanAccessGranted('one', 'BUILDER')).toBe(false)
+      vi.stubEnv('STRIPE_PILOT_OWNER_IDS', 'one')
+      prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
+      expect(await hasPlanAccessGranted('one', 'BUILDER')).toBe(false)
+    } finally { vi.unstubAllEnvs() }
+  })
   it('queries the member entry and applies the gate', async () => {
     process.env.WAITLIST_OPEN_BATCH = '1'
     prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({

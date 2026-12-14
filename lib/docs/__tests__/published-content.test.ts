@@ -16,7 +16,7 @@ describe('published documentation', () => {
     for (const key of ['home', 'getting-started', 'site-care'] as const) {
       const markdown = await readDocsMarkdown(getDocsPage(key))
       expect(markdown, key).toContain('**Set up monitoring**')
-      if (key !== 'home') expect(markdown, key).toContain('**First check pending**')
+      if (key !== 'home') expect(markdown, key).toContain('**First scheduled check pending**')
       expect(markdown, key).not.toMatch(/default monitoring schedule/i)
     }
   })

@@ -167,13 +167,11 @@
   .story { grid-template-columns: minmax(0, 1fr); padding: 0 16px 24px; }
   .stageWrap { grid-column: 1; grid-row: 1; z-index: 2; place-items: center; padding: 8px 0 12px; background: hsl(var(--canvas)); }
   .stage { --phone-h: calc(100% - 30px); height: min(50svh, 520px); max-width: 440px; }
-  .phone { right: auto; left: 50%; padding: 7px; border-radius: 36px; transform: translateX(-50%); }
-  .stage[data-step='fix'] .phone { transform: translateX(-50%) scale(.965); }
+  /* Center immediately on resize. Only the story motion uses the transform transition. */
+  .phone { right: auto; left: 50%; padding: 7px; border-radius: 36px; translate: -50% 0; }
   .screen { border-radius: 29px; }
   .caption { text-align: center; font-size: var(--text-xs); }
-  .layer, .layer[data-for] { top: 14px; left: 50%; width: min(92%, 340px); transform: translate(-50%, 16px) scale(.97); }
-  .stage[data-step='check'] .layer[data-for='check'], .stage[data-step='flag'] .layer[data-for='flag'],
-  .stage[data-step='fix'] .layer[data-for='fix'], .stage[data-step='verify'] .layer[data-for='verify'] { transform: translate(-50%, 0); }
+  .layer, .layer[data-for] { top: 14px; left: 50%; width: min(92%, 340px); translate: -50% 0; }
   .card { padding: 14px 16px; }
   .cardTitle { font-size: var(--text-base); }
   .log { gap: 8px; font-size: var(--text-caption); }

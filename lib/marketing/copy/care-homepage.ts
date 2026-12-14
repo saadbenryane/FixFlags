@@ -17,12 +17,18 @@ export const CARE_HOME = {
   hero: {
     category: PRODUCT_STORY.category,
     headline: PRODUCT_STORY.headline,
-    monitoring: 'Paid monitoring adds scheduled website checks, 10-minute uptime checks and email alerts.',
+    monitoring: 'Paid monitoring includes weekly website reviews, uptime checks every 10 minutes and email alerts.',
     example: {
       label: 'Example monitoring alert',
       status: 'Website online',
       issue: 'Signup link broken',
-      evidence: 'Get started on the pricing page opens /signup, which returns a 404.',
+      evidence: '“Get started” on the pricing page leads to /signup. Visitors see a 404 error.',
+      times: [
+        { label: 'Last passed', time: '09:15' },
+        { label: 'Failure observed', time: '10:30' },
+      ],
+      timeZone: 'UTC',
+      recovery: '10:47 UTC · FixFlags rechecked the link. The page opened without a missing-page message.',
       action: 'See how to fix it',
       fix: 'Restore /signup or update the button to open the right registration page. Publish your change, then recheck the link.',
       scope: 'A working link confirms the page opens. Completing signup requires a separate test.',

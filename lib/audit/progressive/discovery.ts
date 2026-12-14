@@ -1,6 +1,7 @@
+import { linkActions, type LinkAction } from '../checks/link-diagnosis'
 import { z } from 'zod'
-import { hasSuccessfulPublicGet, OPEN_CHECK_OUTCOMES, planOpenCheckDestinations, type OpenCheckObservation } from '../open-check'
-import { missingPublicLinkEvidence, publicLinkObservations, publicLinkUrls, type PageLinkInventory } from '../checks/public-links'
+import { openCheckDestination, hasSuccessfulPublicGet, OPEN_CHECK_OUTCOMES, planOpenCheckDestinations, type OpenCheckObservation } from '../open-check'
+import { missingPublicLinkEvidence, publicLinkObservations, publicLinkUrls, publicLinkInventory, type PageLinkInventory } from '../checks/public-links'
 import { checkReceiptSchema } from '../checks/receipt'
 import { publicLinkContext, PUBLIC_LINK_VERIFICATION_RULE } from '../checks/destination-evidence'
 import { recordedMatchingContexts } from '../recorded-targets'
@@ -64,6 +65,8 @@ const inventorySchema = z.object({ pageUrl: z.string().url(), urls: z.array(z.st
 export const discoveryMemberSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('inventory'), sources: z.array(inventorySchema).max(24) }).strict(),
   z.object({ kind: z.literal('destination'), url: z.string().url(), sources: z.array(z.string().url()).max(24),
+    confirmFailure: z.literal(true).optional(),
+    actions: z.array(z.object({ pageUrl: z.string().url(), action: z.enum(linkActions) }).strict()).max(24).optional(),
     extendedBody: z.literal(true).optional(), reused: reuseSchema.optional() }).strict(),
 ])
 export type DiscoveryMember = z.infer<typeof discoveryMemberSchema>
@@ -77,8 +80,9 @@ export function planDiscoveryObservations(input: {
   previousResponses?: ReadonlyMap<string, ReusedResponse>;
 }) {
   const sources = input.sources.map(source => {
-    const urls = source.navigation ? publicLinkUrls(source.url, source.navigation) : []
-    return { pageUrl: source.url, urls, selected: new Set<string>(), missing: !source.navigation,
+    const { urls, actions } = source.navigation ? publicLinkInventory(source.url, source.navigation)
+      : { urls: [], actions: new Map<string, LinkAction>() }
+    return { pageUrl: source.url, urls, actions, selected: new Set<string>(), missing: !source.navigation,
       complete: source.navigation?.complete !== false && Boolean(source.navigation) && urls.length <= MAX_DESTINATIONS_PER_SOURCE }
   })
   // Historical contexts can reserve budget only for declarations observed on
@@ -92,8 +96,10 @@ export function planDiscoveryObservations(input: {
     else declaringPages.set(url, [source])
   }
   // Apply the request ceiling after matching source ownership and reusable evidence.
-  const candidates = planOpenCheckDestinations([...retained, ...input.urls], { origin: input.origin, ceiling: Infinity }).urls
+  const important = input.urls.filter(url => declaringPages.get(url)?.some(page => page.actions.has(url)))
+  const candidates = planOpenCheckDestinations([...retained, ...important, ...input.urls], { origin: input.origin, ceiling: Infinity }).urls
   const destinations: DiscoveryMember[] = []
+  let confirmationReserved = false
   let freshRequests = 0
   let limitReached = false
   for (const url of candidates) {
@@ -110,7 +116,17 @@ export function planDiscoveryObservations(input: {
     }
     if (!reused) freshRequests++
     for (const page of pages) page.selected.add(url)
-    destinations.push({ kind: 'destination', url, sources: pages.map(source => source.pageUrl),
+    const actions = pages.flatMap(page => {
+      const action = page.actions.get(url)
+      return action ? [{ pageUrl: page.pageUrl, action }] : []
+    })
+    // Reserve at most one retry inside the existing request ceiling. Older
+    // failed targets take priority over any new confirmation work.
+    const confirmFailure = !reused && !confirmationReserved && actions.length > 0 &&
+      freshRequests < input.ceiling && retained.size < input.ceiling
+    if (confirmFailure) { confirmationReserved = true; freshRequests++ }
+    destinations.push({ kind: 'destination', ...(confirmFailure ? { confirmFailure: true as const } : {}), url, sources: pages.map(source => source.pageUrl),
+      ...(actions.length ? { actions } : {}),
       ...(extendedBody ? { extendedBody: true } : {}), ...(reused ? { reused } : {}) })
   }
   const members: DiscoveryMember[] = [{ kind: 'inventory', sources: sources.map(({ pageUrl, urls, selected, complete, missing }) => ({
@@ -119,6 +135,21 @@ export function planDiscoveryObservations(input: {
   const sourceIncomplete = input.sources.some(source => source.navigation?.complete !== true)
   const truncated = sourceIncomplete || sources.some(source => source.selected.size < source.urls.length)
   return { members, limitReached, sourceIncomplete, truncated }
+}
+
+export async function confirmActionFailure(members: readonly DiscoveryMember[], results: readonly OpenCheckObservation[],
+  options: { origin: string; deadline: number }, open: typeof openCheckDestination = openCheckDestination) {
+  const target = members.find(member => member.kind === 'destination' && member.confirmFailure && !member.reused)
+  if (!target || target.kind !== 'destination') return { results, attempts: 0 }
+  const first = results.find(row => row.url === target.url)
+  if (!first?.shouldFlagDead) return { results, attempts: 0 }
+  const second = await open(target.url, { ...options, extendedBody: target.extendedBody })
+  const agrees = second.shouldFlagDead && second.outcome === first.outcome && second.status === first.status
+  const combined: OpenCheckObservation = {
+    url: first.url, status: agrees ? first.status : null, shouldFlagDead: agrees, outcome: agrees ? first.outcome : 'unknown',
+    repeat: { initial: first.outcome, initialStatus: first.status, outcome: second.outcome, status: second.status },
+  }
+  return { results: results.map(row => row === first ? combined : row), attempts: 1 }
 }
 
 /** Reuse historical responsibility without transferring whole Flags or keeping
@@ -136,9 +167,9 @@ export async function planRecordedDiscoveryObservations(input: Parameters<typeof
  * stale unknown assertions after their independent observations later complete. */
 export function discoveryObservations(members: readonly DiscoveryMember[], results: readonly OpenCheckObservation[],
   execution: { auditId: string; taskId: string; collectedAt: string }) {
-  const pages = new Map<string, { urls: Set<string>; complete: boolean; missing: boolean; collectedAt: string }>()
+  const pages = new Map<string, { urls: Set<string>; actions: Map<string, LinkAction>; complete: boolean; missing: boolean; collectedAt: string }>()
   const page = (url: string) => {
-    if (!pages.has(url)) pages.set(url, { urls: new Set(), complete: true, missing: false, collectedAt: execution.collectedAt })
+    if (!pages.has(url)) pages.set(url, { urls: new Set(), actions: new Map(), complete: true, missing: false, collectedAt: execution.collectedAt })
     return pages.get(url)!
   }
   for (const member of members) {
@@ -151,6 +182,8 @@ export function discoveryObservations(members: readonly DiscoveryMember[], resul
     else for (const source of member.sources) {
       const owned = page(source)
       owned.urls.add(member.url)
+      const action = member.actions?.find(item => item.pageUrl === source)?.action
+      if (action) owned.actions.set(member.url, action)
       if (member.reused && Date.parse(member.reused.collectedAt) < Date.parse(owned.collectedAt)) owned.collectedAt = member.reused.collectedAt
     }
   }
@@ -158,7 +191,7 @@ export function discoveryObservations(members: readonly DiscoveryMember[], resul
     ? [{ url: member.url, ...member.reused.result }] : [])]
   return [...pages].map(([pageUrl, owned]) => {
     const checked = owned.missing ? missingPublicLinkEvidence()
-      : publicLinkObservations(pageUrl, [...owned.urls], combined, owned.complete)
+      : publicLinkObservations(pageUrl, [...owned.urls], combined, owned.complete, owned.actions)
     return { ...checked, receipt: checkReceiptSchema.parse({ kind: 'site-module-check', version: 1, module: 'seo', pageUrl,
       applicable: true, passed: checked.complete && checked.flags.length === 0,
       assertions: checked.assertions, complete: checked.complete, limitation: checked.limitation,

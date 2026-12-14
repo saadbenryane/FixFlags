@@ -1,3 +1,6 @@
+import { latestReleaseCheckedAudit } from '@/lib/integrations/release-observations'
+import { releaseConfig } from '@/lib/integrations/release-app'
+import { missingPageObservation } from './link-timing'
 import { monitoringAccess } from '@/lib/billing/monitoring-access'
 import { monitoringAccountSelect } from '@/lib/billing/monitoring-query'
 import type { Audit } from '@prisma/client'
@@ -370,14 +373,15 @@ function emptyConnection(provider: PublicConnection['provider']): PublicConnecti
   }
 }
 
-export async function loadSiteBoardFlag(siteId: string, flagId: string, resolvedSite?: SiteRecord) {
+type FlagReader = 'owner' | 'member' | undefined
+export async function loadSiteBoardFlag(siteId: string, flagId: string, resolvedSite?: SiteRecord, reader?: FlagReader) {
   const site = resolvedSite ?? await loadSiteRecord(siteId)
   if (site && site.siteId !== siteId) throw new Error('Site query identity mismatch')
   if (!site) return null
-  return readSiteEvidence(site, () => readSiteBoardFlag(site, flagId))
+  return readSiteEvidence(site, () => readSiteBoardFlag(site, flagId, reader))
 }
 
-async function readSiteBoardFlag(site: SiteRecord, flagId: string) {
+async function readSiteBoardFlag(site: SiteRecord, flagId: string, reader: FlagReader) {
   const flag = await loadSiteFlagDetail(site, flagId)
   if (!flag) return null
   flag.performanceEvidenceSource = flag.evidenceContext?.source === 'DETERMINISTIC' ? performanceEvidenceSource(flag.checkId) : null
@@ -413,5 +417,20 @@ async function readSiteBoardFlag(site: SiteRecord, flagId: string) {
       if (capture) break
     }
   }
-  return { site, flag, capture }
+  let missingPage
+  let fromRelease = false
+  if (reader && site.projectId && site.userId && flag.checkId === 'broken-internal-links' &&
+      flag.sourceFlagIds?.length === 1 && !flag.supportingEvidenceUnreadable) {
+    const source = await prisma.flag.findFirst({
+      where: { id: flag.sourceFlagIds[0], auditId: flag.sourceAuditId, pageUrl: flag.pageUrl,
+        audit: { projectId: site.projectId, userId: site.userId, status: 'COMPLETED' } },
+      select: { source: true, checkId: true, evidence: true, pageUrl: true, auditId: true, verificationRule: true, evidenceTargets: true },
+    })
+    if (source) {
+      missingPage = await missingPageObservation(site.projectId, site.userId, source)
+      if (missingPage && reader === 'owner' && releaseConfig())
+        fromRelease = await latestReleaseCheckedAudit(site.projectId, site.userId, source.auditId)
+    }
+  }
+  return { site, flag, capture, missingPage, fromRelease }
 }

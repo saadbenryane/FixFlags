@@ -61,6 +61,8 @@ export function customerFindingLabel(input: { checkId?: string | null; problem: 
   const check = (input.checkId ?? '').split('::page:')[0]
   const mobile = check.startsWith('mobile-') && !check.startsWith('mobile-perf-')
   const base = mobile ? check.slice(7) : check
+  if (base === 'broken-internal-links' && /^(?:The “[^”]+” link|A public link) (?:leads to a (?:server error|redirect loop)|opens a missing page|did not load)$/.test(input.problem))
+    return input.problem
   const key = labelKey(base, input.problem)
   const label = key ? FINDING_LABEL_COPY[key] : undefined
   if (!label || diagnosticHeadlines[base] && !diagnosticHeadlines[base].test(input.problem)) return input.problem

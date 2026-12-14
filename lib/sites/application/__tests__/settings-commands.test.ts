@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeSite, saveSiteSettings } from '../settings-commands'
 import { siteSettingsWriteSchema } from '../../settings-contract'
-const db = vi.hoisted(() => ({ lock: vi.fn(), updateMany: vi.fn(), update: vi.fn(), accounts: vi.fn(), messages: vi.fn(), shops: vi.fn(), deleted: vi.fn(), runs: vi.fn(), audits: vi.fn(), cancelRuns: vi.fn(),
+const db = vi.hoisted(() => ({ lock: vi.fn(), updateMany: vi.fn(), update: vi.fn(), accounts: vi.fn(), messages: vi.fn(), shops: vi.fn(), releases: vi.fn(), deleted: vi.fn(), runs: vi.fn(), audits: vi.fn(), cancelRuns: vi.fn(),
   researchChoice: vi.fn(), researchEvent: vi.fn() }))
 vi.mock('@/lib/db', () => ({ prisma: { $transaction: (run: (tx: unknown) => unknown) => run({
   $queryRaw: db.lock, project: { updateMany: db.updateMany, update: db.update },
   siteTestAccount: { findMany: db.accounts, deleteMany: db.deleted }, siteAccountMessage: { deleteMany: db.messages }, shopifyShop: { updateMany: db.shops },
+  releaseBinding: { deleteMany: db.releases },
   runRequest: { findMany: db.runs, updateMany: db.cancelRuns }, audit: { findMany: db.audits },
   siteLifecycleEvent: { findFirst: db.researchChoice, create: db.researchEvent },
 }) } }))
@@ -45,6 +46,7 @@ describe('tenant-scoped Site lifecycle commands', () => {
     const remainingAccounts = [{ email: 'checks+1@example.com', state: 'ACTIVE' as const }]
     db.accounts.mockResolvedValue(remainingAccounts)
     expect(await removeSite(owner, { acknowledgeRemainingAccounts: true, remainingAccounts })).toEqual({ ok: true })
+    expect(db.releases).toHaveBeenCalledWith({ where: { projectId: owner.projectId } })
     expect(db.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       deletedAt: expect.any(Date), accountChecksEnabled: false, accountCheckRevision: { increment: 1 }, watchInterval: null,
     }) }))

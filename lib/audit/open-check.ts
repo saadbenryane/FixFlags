@@ -37,7 +37,9 @@ export type OpenCheckResult = {
   evidence: string
   shouldFlagDead: boolean
 }
-export type OpenCheckObservation = Pick<OpenCheckResult, 'url' | 'outcome' | 'status' | 'shouldFlagDead'>
+export type OpenCheckObservation = Pick<OpenCheckResult, 'url' | 'outcome' | 'status' | 'shouldFlagDead'> & {
+  repeat?: { initial: OpenCheckOutcome; initialStatus: number | null; outcome: OpenCheckOutcome; status: number | null }
+}
 
 /** Access restrictions cannot establish public destination recovery. An auth
  * entry or HTTP-only page check may explicitly accept the sign-in response. */

@@ -20,6 +20,7 @@ export const SITE_LIFECYCLE_EVENTS = [
   'verify_started',
   'verify_result',
   'watch_enabled',
+  'pro_offer_viewed',
   PAGE_WATCH_SAVED,
   'notification_sent',
   'notification_returned',

@@ -176,6 +176,12 @@ export async function hasPlanAccessGranted(
   userId: string,
   plan: Plan
 ): Promise<boolean> {
+  // A batch may contain hundreds of existing members. A live pilot can
+  // narrow eligibility, never create a checkout grant or change a discount.
+  if (process.env.STRIPE_ENROLLMENT === 'invite' && process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) {
+    const owners = new Set((process.env.STRIPE_PILOT_OWNER_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean))
+    if (owners.size > 10 || !owners.has(userId)) return false
+  }
   const entry = await prisma.paidPlanWaitlistEntry.findUnique({
     where: { userId_plan: { userId, plan } },
     select: { batch: true, accessGrantedAt: true },

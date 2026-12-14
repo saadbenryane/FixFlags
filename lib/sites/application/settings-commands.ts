@@ -99,6 +99,7 @@ export async function removeSite(owner: Owner, input: z.infer<typeof siteRemoval
       throw new SiteRunRefusal(C.removalChanged, 409, 'TEST_ACCOUNTS_CHANGED')
     await withdrawResearchConsentForSiteRemoval(tx, owner)
     await cancelSiteExecutions(tx, owner.projectId, new Date())
+    await tx.releaseBinding.deleteMany({ where: { projectId: owner.projectId } })
     await tx.shopifyShop.updateMany({ where: { projectId: owner.projectId }, data: { projectId: null, linkedAt: null } })
     await tx.project.update({ where: { id: owner.projectId }, data: {
       deletedAt: new Date(), isManaged: false,

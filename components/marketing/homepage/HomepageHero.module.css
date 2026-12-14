@@ -58,3 +58,8 @@
 .example h2 { font-family: var(--font-display), sans-serif; margin-top: 12px; font-size: 1.35rem; font-weight: 600; }
 .example p { margin-top: 6px; font-size: .94rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
 .example summary { cursor: pointer; font-size: .94rem; font-weight: 600; padding-block: 12px; }
+.observations { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-block: 16px 4px; }
+.observations div { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-caption); }
+.observations dt { color: hsl(var(--muted-foreground)); }
+.observations dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.example .recovery { margin-block: 14px; padding: 14px; background: hsl(var(--success) / .09); border-radius: var(--radius-control); color: hsl(var(--foreground)); }

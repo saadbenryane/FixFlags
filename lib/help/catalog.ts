@@ -92,7 +92,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     body: [
       { type: "p", text: PUBLIC_OFFER.free },
       { type: "p", text: PUBLIC_OFFER.setup },
-      { type: "steps", items: ["To choose a different schedule, open the website you saved.", "In Settings, select Set up monitoring or Edit schedule.", "Choose when to check your website and select Save schedule. A new schedule starts with First check pending."] },
+      { type: "steps", items: ["To choose a different schedule, open the website you saved.", "In Settings, select Set up monitoring or Edit schedule.", "Choose when to check your website and select Save schedule. A new schedule starts with First scheduled check pending."] },
       { type: "p", text: "You can pause or restart monitoring in Settings. A website you previously paused stays paused. Check again starts a check now without changing your schedule." },
       { type: "p", text: "Monitoring checks the supported areas for your website. Read any limits beside the results. Routine successful checks stay quiet; Settings shows delayed or failed scheduled checks." },
     ], related: ['notification-preferences', 'free-and-pro'], relatedDocs: ['site-care'],

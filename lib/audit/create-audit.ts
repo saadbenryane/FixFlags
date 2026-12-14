@@ -431,6 +431,17 @@ export async function createAndEnqueueAudit(
           assertScheduledClaim(ownedProject, options.scheduledClaim)
         }
         if (!ownedProject) throw new SiteNotFound()
+        if (['DEPLOYMENT', 'INTEGRATION'].includes(options.runRequestAdmission.source) &&
+          (!ownedProject.watchInterval || ownedProject.watchPausedAt))
+          throw new ParentAuditError('Turn on monitoring before sending automatic checks.', 403)
+        const release = options.runRequestAdmission.context as Prisma.InputJsonObject | undefined
+        if (options.runRequestAdmission.source === 'DEPLOYMENT' && typeof release?.releaseBinding === 'string') {
+          const active = await tx.releaseBinding.findFirst({
+            where: { id: release.releaseBinding, projectId: ownedProject.id, userId, origin: new URL(ownedProject.url).origin },
+            select: { id: true },
+          })
+          if (!active) throw new ParentAuditError('The release connection changed.', 403)
+        }
         watchTargetRevision = ownedProject.watchTargetRevision ?? 1
         if (!cleanup && canonicalProductHost(url) !== (ownedProject.canonicalHost ?? canonicalProductHost(ownedProject.url)))
           throw new ParentAuditError('Choose a page on the same Site as the original check.', 400)

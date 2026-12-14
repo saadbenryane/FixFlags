@@ -27,7 +27,7 @@ import { capturedPageLinks, publicLinkUrls, resolvedPageLinks } from '../checks/
 import { resolvedPublicLinkCoverageGaps } from '../checks/public-link-coverage'
 import { documentEvidenceWithheld } from '../browser/document-evidence'
 import { DISCOVERY_BATCH_SIZE, discoveryMemberSchema, planRecordedDiscoveryObservations, discoveryObservations,
-  discoveryResponses, discoveryResponsesSchema, previousDiscoveryResponses } from './discovery'
+  confirmActionFailure, discoveryResponses, discoveryResponsesSchema, previousDiscoveryResponses } from './discovery'
 import { renderedSearchSnapshotSchema } from '../search/rendered-snapshot'
 import { checkReceiptSchema } from '../checks/receipt'
 import { commitCheckReceipt } from './results'
@@ -463,11 +463,12 @@ export const lifecycleHandlers: TaskHandler[] = [
       const extendedBody = new Set(destinations.filter(member => member.extendedBody).map(member => member.url))
       const opened = await openCheckDestinations(destinations.map(member => member.url),
         { origin: spec.targetUrl, ceiling: DISCOVERY_BATCH_SIZE, deadline: context.deadline, extendedBody })
+      const confirmed = await confirmActionFailure(destinations, opened.results, { origin: spec.targetUrl, deadline: context.deadline })
       const execution = checkExecution(context, 'seo', 'http')
-      const observations = discoveryObservations(batch.members, opened.results, execution)
+      const observations = discoveryObservations(batch.members, confirmed.results, execution)
       return observationArtifact('discovery', discoveryCandidateSchema.parse({ pages: reviewPages,
-        openCheckCount: (previous?.openCheckCount ?? 0) + opened.results.length, truncated, plannedScope,
-        ...(firstPassCanBeReused ? { responses: discoveryResponses(opened.results, extendedBody), responseCollectedAt: execution.collectedAt } : {}),
+        openCheckCount: (previous?.openCheckCount ?? 0) + opened.results.length + confirmed.attempts, truncated, plannedScope,
+        ...(firstPassCanBeReused ? { responses: discoveryResponses(confirmed.results, extendedBody), responseCollectedAt: execution.collectedAt } : {}),
         flags: observations.flatMap(result => result.flags), receipts: observations.map(result => result.receipt) }), batch.progress)
     },
   },

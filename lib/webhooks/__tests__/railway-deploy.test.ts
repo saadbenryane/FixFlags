@@ -27,3 +27,9 @@ describe('railway-deploy webhook helpers', () => {
     expect(url).toBe('https://configured.example')
   })
 })
+
+it('does not interpret builds, previews or conflicting statuses as live releases', () => {
+  expect(isRailwayDeploySuccessEvent({ type: 'BUILD_SUCCESS' })).toBe(false)
+  expect(isRailwayDeploySuccessEvent({ type: 'DEPLOY_SUCCESS', resource: { environment: { name: 'Preview' } } })).toBe(false)
+  expect(isRailwayDeploySuccessEvent({ type: 'DEPLOY_SUCCESS', deployment: { status: 'FAILED' }, details: { status: 'SUCCESS' } })).toBe(false)
+})

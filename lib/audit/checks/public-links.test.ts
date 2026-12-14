@@ -194,3 +194,18 @@ describe('public link observations', () => {
     }, legacy)).toMatchObject({ links: legacy.links, complete: true })
   })
 })
+
+describe('enquiry link incident', () => {
+  const quote = page + 'request-quote'
+  const inventory = parseMetadataFromHtml('<a href="/request-quote">Get a quote</a>', page)
+  it('distinguishes a missing page, blocked observation and a real pass on the original link', async () => {
+    const run = (result: Partial<OpenCheckResult>) => checkPublicLinks(page, inventory, Date.now() + 5000,
+      async url => response(url, result), [publicLinkContext(page, quote)])
+    const failure = await run({ status: 404, outcome: 'not_found', shouldFlagDead: true })
+    expect(failure.flags[0].problem).toContain('“Get a quote”')
+    expect(failure.flags[0].fix).toContain(quote)
+    expect((await run({ status: 200, outcome: 'render_error', shouldFlagDead: true })).flags[0].fix).toContain('HTTP 200')
+    expect(await run({ status: 403, outcome: 'blocked' })).toMatchObject({ complete: false, flags: [] })
+    expect(await run({})).toMatchObject({ complete: true, flags: [], assertions: [{ passed: true }] })
+  })
+})

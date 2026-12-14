@@ -8,6 +8,7 @@ import { getOwnedRun } from '../run-queries'
 import { performAdminExternalAction } from '@/lib/admin/external-actions'
 import { adminDomainActorForOperation } from '@/lib/admin/domain-actor'
 import { FLAG_COMPARISON_TARGET } from '@/lib/audit/flag-comparison'
+import { DEFAULT_AVAILABILITY_EVALUATOR } from '@/lib/sites/domain/outcome-evaluation'
 import { getUserFacingAuditError } from '@/lib/audit/user-facing-errors'
 
 const run = process.env.OUTCOME_CONFIRMATION_DB_REQUIRED === 'true' ? describe : describe.skip
@@ -33,7 +34,7 @@ run('expired run evidence with migrated PostgreSQL', () => {
       source: 'WEB', idempotencyKey: randomUUID(), status: 'RUNNING', leaseUntil: new Date(0),
       selections: { create: { outcomeId: outcome.id } } } })
     await prisma.outcomeBindingExecution.create({ data: { auditId: audit.id, outcomeId: outcome.id, bindingKey: 'http', bindingVersion: 1,
-      mechanism: 'HTTP_AVAILABILITY', disposition: 'SUCCEEDED', reason: 'available', detail: { statusCode: 200 } } })
+      mechanism: 'HTTP_AVAILABILITY', disposition: 'SUCCEEDED', reason: 'available', detail: { statusCode: 200, evaluator: DEFAULT_AVAILABILITY_EVALUATOR } } })
     return { project, audit, request, outcome }
   }
   async function completed(requestId: string) {

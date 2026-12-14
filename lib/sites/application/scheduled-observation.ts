@@ -34,6 +34,13 @@ export function sharedWatchRunWhere(projectId?: string): Prisma.RunRequestWhereI
     context: { path: ['scheduled', 'version'], equals: 1 }, keys: { some: { source: 'WATCH' } } }
 }
 
+// Only the server-created deployment marker establishes a release alert duty.
+// The same predicate drives worker replay, operator retries and the owner's history.
+const releaseDutySql = Prisma.sql`duty.source = 'DEPLOYMENT' AND duty.environment = 'production'
+  AND duty."requestedByUserId" = p."userId" AND p."watchInterval" IS NOT NULL
+  AND duty.context->'releaseNotification' = '1'::jsonb
+  AND COALESCE(duty.context->'watchTargetRevision', '1'::jsonb) = to_jsonb(p."watchTargetRevision")`
+
 /** Start shared recovery at the selective committed-receipt index. Native
  * Watch executions use the existing notification index in their own branch. */
 const currentSharedWatchDutySql = Prisma.sql`duty.source <> 'WATCH' AND duty.environment = 'production'
@@ -44,7 +51,7 @@ const currentSharedWatchDutySql = Prisma.sql`duty.source <> 'WATCH' AND duty.env
       AND key."projectId" = duty."projectId" AND key.source = 'WATCH')`
 
 export const scheduledObservationAuditsSql = Prisma.sql`SELECT DISTINCT duty."auditId", duty."projectId"
-  FROM run_requests duty JOIN projects p ON p.id = duty."projectId" WHERE ${currentSharedWatchDutySql}`
+  FROM run_requests duty JOIN projects p ON p.id = duty."projectId" WHERE (${currentSharedWatchDutySql}) OR (${releaseDutySql})`
 
 /** Legacy native observations without a run row belong to the first target. */
 const nativeWatchDutySql = Prisma.sql`FROM run_requests duty
@@ -56,7 +63,7 @@ export const currentNativeWatchTargetSql = Prisma.sql`(EXISTS (SELECT 1 ${native
 /** Current Watch work requires the matching target and its native or shared duty. */
 export const currentWatchObservationSql = Prisma.sql`(CASE WHEN a."recheckTrigger" = 'WATCH'
   THEN ${currentNativeWatchTargetSql}
-  ELSE EXISTS (SELECT 1 FROM run_requests duty WHERE duty."auditId" = a.id AND duty."projectId" = p.id AND ${currentSharedWatchDutySql}) END)`
+  ELSE EXISTS (SELECT 1 FROM run_requests duty WHERE duty."auditId" = a.id AND duty."projectId" = p.id AND ((${currentSharedWatchDutySql}) OR (${releaseDutySql}))) END)`
 
 export const sameSiteWatchParentSql = Prisma.sql`(a."parentId" IS NULL OR EXISTS (SELECT 1 FROM audits parent
   WHERE parent.id = a."parentId" AND parent."projectId" = a."projectId"))`

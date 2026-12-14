@@ -9,6 +9,7 @@ datasource db {
 }
 
 model User {
+  releaseBindings ReleaseBinding[]
   id                       String                       @id @default(cuid())
   email                    String                       @unique
   name                     String?
@@ -677,6 +678,7 @@ model SiteConnectionFact {
 }
 
 model Project {
+  releaseBinding ReleaseBinding?
   uptimeMonitor UptimeMonitor?
   id                          String                @id @default(cuid())
   userId                      String
@@ -3153,6 +3155,7 @@ model UptimeIncident {
   monitorId     String
   version       Int
   targetUrl     String
+  lastPassedAt  DateTime?
   startedAt     DateTime
   confirmedAt   DateTime
   recoveredAt   DateTime?
@@ -3416,4 +3419,48 @@ model TeamInvitation {
   @@index([invitedByUserId])
   @@index([acceptedByUserId])
   @@map("team_invitations")
+}
+
+/// Explicit per-site GitHub App grant, separate from legacy account OAuth.
+model ReleaseBinding {
+  id             String   @id @default(cuid())
+  projectId      String   @unique
+  userId         String
+  installationId String
+  repositoryId   String
+  repository     String
+  origin         String
+  lastPushAt     DateTime?
+  lastPushSha    String?
+  acceptAfter    DateTime?
+  nextSyncAt     DateTime @default(now())
+  syncFailedAt   DateTime?
+  connectedAt    DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  releases       ReleaseCheck[]
+
+  @@index([installationId, repositoryId])
+  @@index([nextSyncAt])
+  @@map("release_bindings")
+}
+
+model ReleaseCheck {
+  id            String   @id @default(cuid())
+  bindingId     String
+  deploymentId  String
+  revision      String
+  reportedAt    DateTime
+  receivedAt    DateTime @default(now())
+  status        String   @default("pending")
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  runId         String?
+  binding       ReleaseBinding @relation(fields: [bindingId], references: [id], onDelete: Cascade)
+
+  @@unique([bindingId, deploymentId])
+  @@index([status, nextAttemptAt])
+  @@index([bindingId, reportedAt])
+  @@index([receivedAt])
+  @@map("release_checks")
 }

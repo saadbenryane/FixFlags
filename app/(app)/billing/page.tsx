@@ -1,3 +1,4 @@
+import { deployUsage } from '@/lib/billing/deploy-allowance'
 import { headers } from 'next/headers'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
@@ -35,6 +36,7 @@ export default async function BillingPage() {
       plan: true,
       role: true,
       accountPricedSubscription: true,
+      usagePeriodStart: true, usagePeriodEnd: true,
       stripeSubscriptionId: true,
       stripeCustomerId: true,
       stripeCurrentPeriodEnd: true,
@@ -63,6 +65,9 @@ export default async function BillingPage() {
   // the Stripe webhook - plan can lag behind until a separate subscription.updated event
   // resyncs it. Billing must show the true current state, not the stale plan field.
   const isPaid = accountState === 'active'
+  const pro = isPaid && user.plan === 'BUILDER' && user.accountPricedSubscription
+  const allowance = pro && user.usagePeriodStart && user.usagePeriodStart <= new Date() && user.usagePeriodEnd && user.usagePeriodEnd > new Date()
+    ? await deployUsage(prisma, user.id, user.usagePeriodStart) : null
   const subscription = isPaid && user.stripeSubscriptionId
     ? { userId: user.id, subscriptionId: user.stripeSubscriptionId }
     : null
@@ -137,6 +142,12 @@ export default async function BillingPage() {
           <div><dt className="text-xs text-muted-foreground">{copy.cadenceLabel}</dt><dd className="mt-1 font-medium">{isPaid ? user.accountPricedSubscription && user.plan === 'BUILDER' ? copy.proActive : MONITORING_COPY.heading('daily') : copy.betaCadence}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{copy.statusLabel}</dt><dd className="mt-1 font-medium">{copy.state[accountState]}</dd></div>
         </dl>
+        {pro && <div className="rounded-card bg-muted p-4 text-sm">
+          <strong>{copy.releaseChecks}</strong>
+          <p>{allowance && user.usagePeriodEnd ? copy.releaseUsage(allowance.used, allowance.limit, allowance.remaining,
+            user.usagePeriodEnd.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })) : copy.pendingPeriod}</p>
+          {allowance?.remaining === 0 ? <Muted>{copy.releaseLimit}</Muted> : null}
+        </div>}
         {user.stripeCurrentPeriodEnd && isPaid && (
           <p className="text-xs text-muted-foreground">
             {snapshot?.cancelAtPeriodEnd || snapshot?.cancelAt

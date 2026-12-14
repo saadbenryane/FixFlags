@@ -39,9 +39,15 @@ After publishing a fix, return to the Flag and select **Recheck**. FixFlags chec
 
 Copying a prompt or publishing a change does not close a Flag. FixFlags needs fresh comparable evidence for every original required scope. Unsuccessful attempts remain in history. A skipped page, changed target, or incomplete check cannot establish recovery.
 
-## Watch
+## Monitoring
 
-Open **Settings** and select **Set up monitoring**. Choose a check frequency and select **Save schedule**. A new schedule starts with **First check pending**. Settings shows the last completed check once a result is available. To restart a paused schedule, select **Resume monitoring**.
+Saving a website or paying for Pro leaves monitoring off until you turn it on. With monitoring on, Pro checks the monitored address every 10 minutes and reviews the website weekly. Pause monitoring to stop both schedules and automatic deployment checks. Manual verification stays available.
+
+An availability alert shows the first failed check and when a second check confirmed the failure. If a previous successful check is available, the problem began sometime between those observations. A recovery confirms that the monitored address responded again. Check your forms or checkout separately.
+
+A working homepage can still link to a missing page. Open the Flag to see the affected destination and suggested repair. After publishing, verify the same link. If a link is removed or its destination changes, check the new route separately.
+
+Open **Settings** and select **Set up monitoring**. Choose a check frequency and select **Save schedule**. A new schedule starts with **First scheduled check pending**. Settings shows the last completed check once a result is available. To restart a paused schedule, select **Resume monitoring**.
 
 Scheduled monitoring checks the areas FixFlags supports for your website. Read each area's results to see what was checked and what could not be checked.
 
@@ -49,9 +55,11 @@ Choose which Flag emails you want in Settings. You can also choose emails when a
 
 <!-- generated:public-offer -->
 
-## Check after every deploy
+## Check after a production deployment
 
-FixFlags can check your Site each time you ship. After a production deploy, send one request to FixFlags from your deploy pipeline. It checks the whole Site, including eligible Outcomes and open Flags.
+With monitoring enabled, Pro includes five automatic deployment and integration checks combined per billing month across the account. See **Billing** for the remaining allowance. When it runs out, weekly reviews and availability checks continue. You can still verify a fix manually.
+
+Send one request from your pipeline after a production deployment succeeds. The general deployment hook checks the website, including eligible Outcomes and open Flags. The Railway integration checks enabled Outcomes only. Use one trigger per release. Separate providers can assign different IDs to the same release.
 
 1. Open [API keys](/settings/api-keys) and create a key with **Run checks** permission. Store it as a secret in your CI or host, for example `FIXFLAGS_API_KEY`.
 2. Add a step that runs after your production deploy succeeds:

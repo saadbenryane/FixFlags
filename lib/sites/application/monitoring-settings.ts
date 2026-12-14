@@ -93,6 +93,9 @@ export async function setProjectWatch(input: { projectId: string; userId: string
       return current ? { ok: false, error: 'Monitoring settings changed. Refresh and try again.', code: 'WATCH_CHANGED' }
         : { ok: false, error: 'Site not found' }
     }
+    if (enabling && project.watchPausedAt) {
+      await tx.releaseBinding.updateMany({ where: { projectId: project.id, userId: input.userId }, data: { acceptAfter: now } })
+    }
     if (!enabling) await tx.uptimeMonitor.updateMany({ where: { projectId: project.id }, data: {
       enabled: false, state: 'paused', leaseUntil: null, leaseToken: null,
       pendingFailureAt: null, pendingSlotAt: null, confirmationDueAt: null,

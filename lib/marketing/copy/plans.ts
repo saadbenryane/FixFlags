@@ -132,6 +132,11 @@ export const BILLING_PAGE_COPY = {
   discountPending: 'Your launch discount is reserved. Checkout will open once we can apply it.',
   proTerms: 'Renews monthly until canceled. Applicable tax is shown before payment.',
   proCapacity: 'Pro covers one website. Contact support about monitoring multiple websites.',
+  releaseChecks: 'Deploy and integration checks',
+  releaseUsage: (used: number, limit: number, remaining: number, date: string) =>
+    `${used} of ${limit} used. ${remaining} remaining. Next reset on ${date} (UTC).`,
+  pendingPeriod: 'Waiting for confirmation of your billing period.',
+  releaseLimit: 'Automatic release checks are paused until the reset. You can still verify a fix manually. Scheduled checks continue if enabled.',
   proActive: 'Weekly checks and 10-minute uptime available',
   proSetup: 'Manage website monitoring',
   checkout: 'Continue to Stripe',

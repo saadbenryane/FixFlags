@@ -13,7 +13,7 @@ import {
   railwayDeploymentReference,
 } from '@/lib/webhooks/railway-deploy'
 import { recordProductReleaseForReview } from '@/lib/signals/product-signals'
-import { requestSiteRun } from '@/lib/sites/application/run-requests'
+import { DeployCheckRefusal, requestDeployCheck } from '@/lib/sites/application/deploy-check'
 import {
   resolveWebhookApiKey,
   resolveWebhookCheckUrl,
@@ -79,23 +79,18 @@ export async function POST(req: NextRequest) {
     if (outcomeIds.length === 0) {
       return apiError('Confirm an Outcome before a deployment can verify this Site.', 409)
     }
-    const started = await requestSiteRun({
-      projectId: project.id,
-      outcomeIds,
-      userId: authContext.user.id,
-      source: 'DEPLOYMENT',
-      idempotencyKey: `railway:${deployment.externalId}:${outcomeIds.join(',')}`,
-      url: normalized.url,
-      context: { deployment: deployment.externalId },
-    })
+    if (!payload.deployment?.id || !/^[\w.:/@-]{1,120}$/.test(deployment.externalId))
+      return apiError('A stable production deployment ID is required.', 400)
+    const started = await requestDeployCheck({ userId: authContext.user.id, url: normalized.url,
+      deployment: deployment.externalId, railway: { outcomeIds, projectId: project.id } })
     const auditId = started.auditId
-    if (auditId) {
+    if (auditId && !started.reused) {
       await recordProductReleaseForReview({
         auditId,
         source: 'railway',
         externalId: deployment.externalId,
-        commitRef: deployment.commitRef,
-        url: normalized.url,
+        commitRef: deployment.commitRef && /^[a-f0-9]{40}$/i.test(deployment.commitRef) ? deployment.commitRef : null,
+        url: new URL(normalized.url).origin,
       })
     }
 
@@ -110,9 +105,10 @@ export async function POST(req: NextRequest) {
       siteId: project.id,
       runId: 'runId' in started ? started.runId : null,
       auditId,
-      mode: outcomeIds.length > 0 ? 'outcomes' : 'diagnostics',
+      mode: started.mode, reused: started.reused,
     })
   } catch (err) {
+    if (err instanceof DeployCheckRefusal) return apiError(err.message, err.status)
     return handleRouteError(err)
   }
 }

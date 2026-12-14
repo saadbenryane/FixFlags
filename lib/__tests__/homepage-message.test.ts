@@ -23,7 +23,7 @@ describe('shared product story contracts', () => {
     expect(PUBLIC_SITE_COPY.howItWorks.steps[0].body).toMatch(/save your website.*paid plan adds scheduled checks/i)
     expect(SEO.home.description).toBe(PRODUCT_STORY.description)
     expect(SEO.home.description).toMatch(/scheduled checks/i)
-    expect(CARE_HOME.hero.body).toBe('Find broken links, downtime and SEO issues. Get clear fixes and check that they work.')
+    expect(CARE_HOME.hero.body).toBe('FixFlags checks your website for broken links, downtime and SEO issues. See the evidence, fix the problem and verify the result.')
     expect(CARE_HOME.hero.cta).toBe('Check my website free')
     expect(CARE_HOME.hero.placeholder).toBe('Enter your website URL')
     expect(CARE_HOME.hero.setup).toBe('No installation. No credit card.')

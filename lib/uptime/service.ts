@@ -269,7 +269,12 @@ export async function executeUptimeProbe(job: UptimeJob, observe: (url: string) 
         confirmed: observation.result === 'FAILED' && transition.state === 'offline' } })
       if (transition.event === 'opened') {
         const failureOrigin = observation.statusCode === null ? finalUrl : null
-        const opened = await tx.uptimeIncident.create({ data: { monitorId: monitor.id, version: job.version, targetUrl: monitor.targetUrl,
+        const previous = await tx.uptimeProbe.findFirst({
+          where: { monitorId: monitor.id, version: job.version, targetUrl: monitor.targetUrl,
+            result: 'ONLINE', observedAt: { lt: current.pendingFailureAt! } },
+          orderBy: { observedAt: 'desc' }, select: { observedAt: true },
+        })
+        const opened = await tx.uptimeIncident.create({ data: { lastPassedAt: previous?.observedAt ?? null, monitorId: monitor.id, version: job.version, targetUrl: monitor.targetUrl,
           startedAt: current.pendingFailureAt!, confirmedAt: observedAt, reason: observation.reason, failureOrigin,
           failureStatusCode: incidentHttpStatus(observation.statusCode) } })
         await tx.uptimeNotification.create({ data: { incidentId: opened.id, kind: 'DOWN' } })

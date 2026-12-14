@@ -643,7 +643,7 @@ run('compiled production ' + (webProof ? 'web API and worker' : 'worker') + ' ag
         expect(readScheduledContext(scheduled?.context).success, output).toBe(true)
       }, { timeout: 70_000, interval: 250 })
       const pending = await loadSiteHome(site.id, { ownerEvidence: true })
-      expect(pending?.watch).toMatchObject({ state: 'watching', label: 'First check pending', lastRunAt: null, nextRunAt: expect.any(String) })
+      expect(pending?.watch).toMatchObject({ state: 'watching', label: 'First scheduled check pending', lastRunAt: null, nextRunAt: expect.any(String) })
       expect(Date.parse(pending!.watch.nextRunAt!)).toBeGreaterThan(Date.now() + 6 * 86400_000)
     } finally {
       page.resolve()

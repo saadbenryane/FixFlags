@@ -524,10 +524,10 @@ describe('SiteBoard chrome', () => {
 
   it('does not present a future cadence slot as the first monitoring result', () => {
     const view = boardView()
-    view.watch = { ...view.watch, label: 'First check pending', state: 'watching', interval: 'weekly',
+    view.watch = { ...view.watch, label: 'First scheduled check pending', state: 'watching', interval: 'weekly',
       nextRunAt: '2099-10-11T09:00:00.000Z', lastRunAt: null }
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
-    const monitoring = screen.getByRole('button', { name: 'Monitoring: First check pending' })
+    const monitoring = screen.getByRole('button', { name: 'Monitoring: First scheduled check pending' })
     expect(monitoring).toHaveAttribute('data-state', 'unknown')
     fireEvent.click(monitoring)
     const panel = within(screen.getByRole('region', { name: 'Monitoring' }))

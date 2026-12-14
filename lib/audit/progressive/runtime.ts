@@ -1,3 +1,4 @@
+import { releaseConfig } from '@/lib/integrations/release-app'
 import { monitoringAccountWhere } from '@/lib/billing/monitoring-query'
 import { markOutcomeRunsCouldNotVerify } from '@/lib/sites/application/run-reconciliation'
 import { prisma } from '@/lib/db'
@@ -37,10 +38,23 @@ async function admitProgressiveGraph(auditId: string) {
       // The queue can outlive a grant. Check only the original automatic request,
       // never a manual check which a later scheduler tick happens to share.
       const now = new Date()
+      const [scope] = await tx.$queryRaw<{ denied: boolean }[]>`
+        SELECT true AS denied FROM run_requests r
+        JOIN projects p ON p.id = r."projectId"
+        LEFT JOIN release_bindings b ON b.id = r.context->>'releaseBinding'
+          AND b."projectId" = p.id AND b."userId" = p."userId"
+          AND (b."acceptAfter" IS NULL OR b."acceptAfter" <= r."requestedAt")
+        WHERE r."auditId" = ${auditId} AND r.source IN ('DEPLOYMENT','INTEGRATION','WATCH')
+          AND (r."requestedByUserId" IS DISTINCT FROM p."userId" OR
+            (r.context ? 'releaseBinding' AND (b.id IS NULL OR ${!releaseConfig()})))
+        LIMIT 1`
       const retired = await tx.audit.updateMany({
         where: { id: auditId, startedAt: null, status: { notIn: ['COMPLETED', 'FAILED'] },
-          OR: [{ recheckTrigger: 'WATCH' }, { runRequests: { some: { source: { in: ['WATCH', 'INTEGRATION', 'DEPLOYMENT'] } } } }],
-          NOT: { user: monitoringAccountWhere(now) } },
+          AND: [
+            { OR: [{ recheckTrigger: 'WATCH' }, { runRequests: { some: { source: { in: ['WATCH', 'INTEGRATION', 'DEPLOYMENT'] } } } }] },
+            { OR: [...(scope?.denied ? [{ id: auditId }] : []), { NOT: { user: monitoringAccountWhere(now) } }, { project: null },
+              { project: { OR: [{ deletedAt: { not: null } }, { watchPausedAt: { not: null } }, { watchInterval: null }] } }] },
+          ] },
         data: { status: 'FAILED', failureCode: 'MONITORING_ACCESS_ENDED', failureStage: 'admission',
           errorMsg: 'Monitoring access ended before this check started.', completedAt: now, dispatchState: 'FAILED', dispatchLeaseUntil: null },
       })

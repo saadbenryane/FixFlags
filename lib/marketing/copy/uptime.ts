@@ -4,6 +4,8 @@ import type { UptimeIncidentView } from '@/lib/uptime/domain'
 export const UPTIME_COPY = {
   checkDetails: 'Check details', probeDetails: 'Details', incidentDuration: (minutes: number) => `${minutes} min`,
   renderedVerification: 'Rendered-page verification', renderedLimitation: 'Existing page verification uses separate browser evidence. Availability probes do not verify or recover these Flags.',
+  lastPassed: 'Last successful check', firstFailed: 'First failed check',
+  causeUnknown: 'The response alone cannot identify the server fault.',
   confirmed: 'Confirmed', scheduled: 'Scheduled',
   off: 'Off', inactive: 'Automatic availability checks are off.',
   title: 'Uptime', details: 'Uptime details',

@@ -54,6 +54,17 @@ function customerFlag(id: string, improvementId: string | null) {
 }
 
 describe('Watch launch readiness', () => {
+  it('reports late and missing schedule evidence separately from complete comparable checks', () => {
+    const context = (lag: number) => ({ scheduled: { version: 1, targetHash: 'a'.repeat(64), interval: 'weekly',
+      everyMinutes: null, scheduledAt: 100, attemptedAt: 100 + lag, nextRunAt: 1_000_000, failures: 0 } })
+    const report = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: null, runs: [
+      run(1, { context: context(300000) }), run(2, { context: context(300001), assessments: [] }),
+      run(3, { audit: { ...run(3).audit!, reportCompleteness: 'PARTIAL' } }),
+    ] })
+    expect(report.metrics.scheduleQuality).toMatchObject({ onTime: 1, late: 1, missingTiming: 1,
+      onTimePercent: 33.33, fullComparable: 1, comparablePercent: 33.33 })
+  })
+
   it('passes only after the full sample and exercised reliability paths are evidenced', () => {
     const runs = Array.from({ length: 100 }, (_, index) => run(index))
     runs[0] = run(0, {

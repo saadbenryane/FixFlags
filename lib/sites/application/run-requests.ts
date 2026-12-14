@@ -69,9 +69,9 @@ export async function requestSiteRun(input: RunInput, options: { reuseOnly?: tru
   if (!(input.operator && input.scope === 'ACCOUNT_CHECKS' && input.accountMode === 'cleanup')) await requireActiveAccount(input.userId)
   if (input.operator) await assertAdminDomainActor(input.operator, input.userId, input.projectId)
   if ((input.source === 'DEPLOYMENT' || input.source === 'INTEGRATION') && !await prisma.project.findFirst({
-    where: { id: input.projectId, userId: input.userId, deletedAt: null, user: monitoringAccountWhere(new Date()) },
+    where: { id: input.projectId, userId: input.userId, deletedAt: null, watchInterval: { not: null }, watchPausedAt: null, user: monitoringAccountWhere(new Date()) },
     select: { id: true },
-  })) throw new SiteRunRefusal('Automatic monitoring requires a paid plan.', 403)
+  })) throw new SiteRunRefusal('Automatic monitoring requires a paid plan. Turn on monitoring for this website before sending deployment checks.', 403)
   const selection = validateRunSelection(input)
   const { scope, environment } = selection
   const requestedKey = input.idempotencyKey?.trim() || `${input.source.toLowerCase()}:${randomUUID()}`
@@ -116,6 +116,11 @@ export async function requestSiteRun(input: RunInput, options: { reuseOnly?: tru
     ? (run.selections ?? []).map(selection => selection.outcomeId).sort() : selectedIds
   const compatibleActive = (run: Parameters<typeof matchesIntent>[0] & { executionSpec?: unknown; context?: unknown }) => {
     if (!matchesIntent(run)) return false
+    // An in-flight check predating a new release cannot verify it.
+    if (input.source === 'DEPLOYMENT') {
+      if (!input.context?.deployment || !run.context || typeof run.context !== 'object' ||
+        !('deployment' in run.context) || run.context.deployment !== input.context.deployment) return false
+    }
     if (input.scheduledClaim && recordedWatchTargetRevision(run.context) !== (input.scheduledClaim.targetRevision ?? 1)) return false
     const admitted = readExecutionSpec(run.executionSpec)
     if (scope === 'CATEGORY' && (admitted?.category?.sourceAuditId !== executionSpec.category?.sourceAuditId ||
@@ -185,7 +190,8 @@ export async function requestSiteRun(input: RunInput, options: { reuseOnly?: tru
         requestedByUserId: input.operator?.actorId ?? input.userId,
         source: input.source,
         idempotencyKey: requestedKey,
-        context: { ...safeContext(input.context), outcomeAuthorization },
+        context: { ...safeContext(input.context), outcomeAuthorization,
+          ...(input.source === 'DEPLOYMENT' && environment === 'production' ? { releaseNotification: 1 } : {}) },
         executionSpec: executionSpec as Prisma.InputJsonValue,
         requestHash,
         verificationTarget: input.verificationTarget as Prisma.InputJsonValue | undefined,

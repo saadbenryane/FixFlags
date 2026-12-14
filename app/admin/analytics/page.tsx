@@ -18,6 +18,7 @@ import {
 } from '@/lib/analytics/improvement-value-metrics'
 import { SITE_LIFECYCLE_EVENTS } from '@/lib/analytics/site-events'
 import { loadSiteFirstValueFunnel } from '@/lib/analytics/site-first-value-funnel'
+import { proCohort } from '@/lib/analytics/pro-cohort'
 import { projectedMonitoringCost } from '@/lib/analytics/monitoring-offer'
 import { loadWatchLaunchReadiness } from '@/lib/analytics/watch-launch-readiness'
 import { loadWeeklyScoreboard, type ScoreboardStage } from '@/lib/analytics/weekly-scoreboard'
@@ -271,6 +272,7 @@ export default async function AdminAnalyticsPage() {
   )
   const paidUserCount = activePaidUsers.length
   const budget = providerBudgetConfiguration()
+  const cohort = await proCohort()
   const pilot = projectedMonitoringCost(watchLaunchReadiness.metrics)
   const preview = firstValueFunnel.publicPreview
   const hasCompleteLifecycleWindow =
@@ -455,11 +457,17 @@ export default async function AdminAnalyticsPage() {
             <CardTitle className="text-sm">{ADMIN_COPY.analytics.pilotCost.title}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
+            <p>{ADMIN_COPY.analytics.pilotCost.cohort(cohort)}</p>
             <p>{ADMIN_COPY.analytics.pilotCost.access(schedules)}</p>
             <p>{budget.configured && budget.mode === 'application' && 'runUsd' in budget
               ? ADMIN_COPY.analytics.pilotCost.limits(usd(budget.runUsd ?? null), usd(budget.siteDailyUsd ?? null), usd(budget.dailyUsd ?? null))
               : ADMIN_COPY.analytics.pilotCost.unconfirmed}</p>
             <p>{ADMIN_COPY.analytics.pilotCost.projected(pilot.days, usd(pilot.ceiling), pilot.uptimeSlots)}</p>
+            <p>{ADMIN_COPY.analytics.pilotCost.included(pilot.included.slots, usd(pilot.included.cost))}</p>
+            {pilot.budgets.map(b => (
+              <p key={b.discount}>{ADMIN_COPY.analytics.pilotCost.budget(b.discount, usd(b.revenueCents / 100),
+                usd(b.ceilingCents / 100), b.remainingCents === null ? null : usd(b.remainingCents / 100))}</p>
+            ))}
             {[pilot.weekly, pilot.daily].map(scenario => (
               <p key={scenario.interval}>
                 {ADMIN_COPY.analytics.pilotCost[scenario.interval](scenario.slots, usd(scenario.cost))}{' '}

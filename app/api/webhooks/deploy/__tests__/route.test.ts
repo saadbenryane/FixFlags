@@ -80,4 +80,15 @@ describe('POST /api/webhooks/deploy', () => {
     expect((await call()).status).toBe(404)
     expect(requestSiteRun).not.toHaveBeenCalled()
   })
+  it('reports the original scope when an outcomes-only host already checked this release', async () => {
+    findFirst.mockResolvedValue({ id: 'project-1' })
+    loadOwnedRunRequestByKey.mockResolvedValue({ id: 'run', auditId: 'audit', executionSpec: {
+      version: 1, engine: 'progressive-v1', scope: 'OUTCOMES', targetUrl: 'https://shop.example.com/',
+      environment: 'production', checks: {}, outcomes: [], verificationTarget: null,
+    } })
+    const response = await call()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ mode: 'outcomes', reused: true })
+    expect(requestSiteRun).not.toHaveBeenCalled()
+  })
 })

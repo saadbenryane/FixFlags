@@ -1,3 +1,4 @@
+import { missingPageObservation } from '@/lib/sites/application/link-timing'
 import { prisma } from '@/lib/db'
 import type { FlagDiffSummaryItem } from '@/lib/audit/flag-types'
 import { loadSiteRecord } from '@/lib/sites/ensure-site'
@@ -9,9 +10,9 @@ export async function loadEmailRepairFindings(projectId: string, userId: string,
   const ids = findings.slice(0, 8).flatMap(flag => flag.id ? [flag.id] : [])
   if (!ids.length) return findings
   const rows = await prisma.flag.findMany({ where: { id: { in: ids }, audit: {
-    projectId, project: { userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+    projectId, userId, project: { userId, deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
   } }, select: {
-    id: true, auditId: true, checkId: true, problem: true, pageUrl: true,
+    id: true, auditId: true, checkId: true, problem: true, pageUrl: true, source: true, evidence: true, verificationRule: true, evidenceTargets: true,
   } })
   const byId = new Map(rows.map(row => [row.id, row]))
   const site = rows.length ? await loadSiteRecord(projectId) : null
@@ -34,8 +35,9 @@ export async function loadEmailRepairFindings(projectId: string, userId: string,
     if (task.source.sourceAuditId !== row.auditId || task.source.checkId !== finding.checkId ||
       task.source.problem !== finding.problem || task.source.pageUrl !== (finding.pageUrl ?? null))
       throw new Error('Notification repair source changed during preparation')
+    const missing = await missingPageObservation(projectId, userId, row, findings.length === 1)
     result.push({ ...finding, repairPrompt: task.prompt, repairPromptHash: task.promptHash,
-      sourceAuditId: task.source.sourceAuditId })
+      missingPage: missing, sourceAuditId: task.source.sourceAuditId })
   }
   return result
 }

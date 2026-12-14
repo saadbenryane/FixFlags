@@ -17,7 +17,7 @@ import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
 import { FLAG_PAGE_COPY, flagDeviceLabel } from '@/lib/marketing/copy/flag-page'
 import { SITE_WORKSPACE_COPY } from '@/lib/marketing/copy/workspace'
-import { siteDetailContextHref, siteDetailReturnDestination, type SiteDetailOriginParams } from '@/lib/sites/workspace-location'
+import { siteDetailContextHref, siteDetailReturnDestination, siteWorkspaceHref, type SiteDetailOriginParams } from '@/lib/sites/workspace-location'
 import { customerAttemptSource } from '@/lib/sites/flag-label'
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -37,7 +37,7 @@ import styles from './FlagDetailPage.module.css'
 function recordedPathLabel(url: string): string {
   try {
     const parsed = new URL(url)
-    const path = `${parsed.pathname}${parsed.search}`
+    const path = parsed.pathname
     return path === '/' ? parsed.host : path
   } catch {
     return url
@@ -63,10 +63,11 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
 
   const resolvedId = access.decision.site.siteId
   // The owner and team members work on the Site; management stays with the owner.
-  const ownsSite = access.decision.role === 'owner' || access.decision.role === 'member'
+  const { role } = access.decision
+  const ownsSite = role === 'owner' || role === 'member'
   const connectionViewsPromise = access.decision.site.projectId ? loadSiteConnectionViews(access.decision.site.projectId) : Promise.resolve(null)
   void connectionViewsPromise.catch(() => undefined)
-  const detailPromise = loadSiteBoardFlag(resolvedId, flagId, access.decision.site)
+  const detailPromise = loadSiteBoardFlag(resolvedId, flagId, access.decision.site, ownsSite ? role : undefined)
   const homePromise = loadSiteHome(resolvedId, { ownerEvidence: ownsSite, viewerRole: access.decision.role, viewerAuthenticated: access.decision.authenticated, site: access.decision.site, connections: connectionViewsPromise })
   const detail = await detailPromise
   if (!detail) {
@@ -74,7 +75,9 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
     notFound()
   }
 
-  const { site, flag, capture } = detail
+  const { site, flag, capture, missingPage } = detail
+  const timing = missingPage?.lastPassedAt && missingPage.detectedAt
+    ? [ [FLAG_PAGE_COPY.lastPassed, missingPage.lastPassedAt], [FLAG_PAGE_COPY.detected, missingPage.detectedAt] ] as const : null
   const returnDestination = siteDetailReturnDestination(resolvedId, flag.area, origin)
   const actionFlagId = flag.sourceFlagId ?? flag.id
   const repairGuidance = flag.repairGuidance ?? repairGuidanceState(flag)
@@ -183,6 +186,24 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
           ) : null}
 
           <div className={`${styles.evidenceGrid} ${showActions && !needsReview ? styles.withActions : ''}`}>
+            {missingPage && resolution.kind !== 'proven' ? (
+              <section className={`${styles.observation} space-y-3 rounded-board-panel bg-muted/50 p-5 text-sm sm:p-6`} aria-label={FLAG_PAGE_COPY.observed}>
+                <p className="break-words font-medium">{FLAG_PAGE_COPY.response(missingPage.path, missingPage.status)}</p>
+                {timing ? <>
+                  <dl className="flex flex-wrap gap-x-10 gap-y-3">
+                    {timing.map(([label, when]) => <div key={label}>
+                      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+                      <dd className="mt-1 font-medium tabular-nums"><time dateTime={when.toISOString()}>{formatEvidenceTimestamp(when.toISOString())}</time></dd>
+                    </div>)}
+                  </dl>
+                  <p className="text-muted-foreground">{FLAG_PAGE_COPY.observationWindow}</p>
+                </> : null}
+                {resolution.kind === 'open' && <p>{FLAG_PAGE_COPY.nextStep}</p>}
+                {detail.fromRelease && resolution.kind === 'open' && <Link className={linkClass} href={siteWorkspaceHref(resolvedId, 'timeline') as Route}>
+                  {FLAG_PAGE_COPY.reviewReleases}
+                </Link>}
+              </section>
+            ) : null}
             {/* Confirmed open problems lead with repair; uncertain ones lead with their evidence. */}
             {showActions && !needsReview ? (
               <aside className={`rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6 lg:sticky lg:top-6 ${styles.actions}`} aria-labelledby="fix-and-verify-heading">
@@ -199,16 +220,17 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
             <div className={`space-y-6 ${styles.main}`}>
               <section className="rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6" aria-labelledby="flag-evidence-heading">
                 <h2 id="flag-evidence-heading" className="font-semibold">
-                  {resolution.kind === 'proven' ? SITE_BOARD_COPY.previousFailure : SITE_BOARD_COPY.flagEvidence}
+                  {resolution.kind === 'proven' ? SITE_BOARD_COPY.previousFailure : missingPage ? FLAG_PAGE_COPY.criteria : SITE_BOARD_COPY.flagEvidence}
                 </h2>
                 {resolution.kind === 'proven' ? <p className="mt-1 text-sm text-muted-foreground">{plainTitle}</p> : null}
                 <div className="mt-5 space-y-5">
-                  {capture ? <BoardDetails image={{ src: capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : <p className="text-sm text-muted-foreground">{SITE_DASHBOARD_COPY.captureMissing}</p>}
+                  {capture ? <BoardDetails image={{ src: capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : missingPage ? null : <p className="text-sm text-muted-foreground">{SITE_DASHBOARD_COPY.captureMissing}</p>}
                   {affectedPaths.length > 1 ? <details className="text-sm">
                     <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{FLAG_PAGE_COPY.viewAll(affectedPaths.length)}</summary>
                     <ul className="mt-2 space-y-1">{affectedPaths.map((path) => <li key={path}><RecordedPageLink url={path} className={linkClass}>{recordedPathLabel(path)}</RecordedPageLink></li>)}</ul>
                   </details> : null}
-                  <FlagEvidenceDetails observed={flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
+                  <FlagEvidenceDetails hideObservation={!!missingPage && resolution.kind !== 'proven'}
+                        observed={missingPage ? FLAG_PAGE_COPY.response(missingPage.path, missingPage.status) : flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
                         observedLabel={FLAG_PAGE_COPY.observed} expectedLabel={FLAG_PAGE_COPY.expected}
                         supportingObservations={flag.supportingObservations} supportingEvidenceUnreadable={flag.supportingEvidenceUnreadable} />
                   <details className="text-sm">
@@ -227,7 +249,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
                   </div> : null}
                       {flag.evidenceContext ? <dl className="space-y-3 text-xs text-muted-foreground">
                       <div><dt>{FLAG_PAGE_COPY.foundBy}</dt><dd className="text-foreground">{SITE_ACTION_COPY.flagEvidence.sources[flag.evidenceContext.source as keyof typeof SITE_ACTION_COPY.flagEvidence.sources] ?? SITE_ACTION_COPY.flagEvidence.unknown}</dd></div>
-                      {flag.evidenceContext.recordedAt ? <div><dt>{FLAG_PAGE_COPY.found}</dt><dd className="text-foreground"><time dateTime={flag.evidenceContext.recordedAt}>{formatEvidenceTimestamp(flag.evidenceContext.recordedAt)}</time></dd></div> : null}
+                      {flag.evidenceContext.recordedAt && (!timing || resolution.kind === 'proven') ? <div><dt>{FLAG_PAGE_COPY.found}</dt><dd className="text-foreground"><time dateTime={flag.evidenceContext.recordedAt}>{formatEvidenceTimestamp(flag.evidenceContext.recordedAt)}</time></dd></div> : null}
                       {flag.evidenceContext.references.length ? <div><dt>{FLAG_PAGE_COPY.elements}</dt><dd><ul className="mt-1 space-y-2">{flag.evidenceContext.references.map((reference, index) => <li key={index} className="break-words font-mono text-foreground">{[reference.label, reference.selector, reference.device].filter(Boolean).join(', ')}</li>)}</ul></dd></div> : null}
                       </dl> : null}
                     </div>

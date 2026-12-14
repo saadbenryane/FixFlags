@@ -27,9 +27,13 @@ export function HomepageHero() {
       </div>
       <h2>{C.hero.example.issue}</h2>
       <p>{C.hero.example.evidence}</p>
+      <dl className={s.observations}>
+        {C.hero.example.times.map(({ label, time }) => <div key={label}><dt>{label}</dt><dd>{time} {C.hero.example.timeZone}</dd></div>)}
+      </dl>
       <details>
         <summary>{C.hero.example.action}</summary>
         <p>{C.hero.example.fix}</p>
+        <p className={s.recovery}>{C.hero.example.recovery}</p>
         <p>{C.hero.example.scope}</p>
       </details>
     </aside>

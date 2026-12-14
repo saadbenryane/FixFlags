@@ -219,6 +219,18 @@ describe('Flag verification attempts', () => {
     expect(screen.getByRole('link', { name: C.open('https://shop.example/products/tote') })).toHaveAttribute('href', 'https://shop.example/products/tote')
   })
 
+  it('presents the measured window and the missing-page message even with a successful HTTP status', async () => {
+    const detail = await mocks.loadSiteBoardFlag()
+    const missingPage = { path: '/quote', status: 200, lastPassedAt: new Date('2026-12-12T10:00:00Z'), detectedAt: new Date('2026-12-13T11:00:00Z') }
+    mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, missingPage, flag: { ...detail.flag,
+      checkId: 'broken-internal-links', evidence: 'https://shop.example/quote (render_error 200)' } })
+    render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
+    expect(screen.getByText(/HTTP 200, but the page showed a missing-page message/)).toBeVisible()
+    expect(screen.queryByText(/render_error/)).toBeNull()
+    expect(screen.getByText('Last passed').parentElement?.querySelector('time')).toHaveAttribute('datetime', missingPage.lastPassedAt.toISOString())
+    expect(screen.getByText('Failure observed').parentElement?.querySelector('time')).toHaveAttribute('datetime', missingPage.detectedAt.toISOString())
+  })
+
   it.each(['still_open', 'could_not_verify', 'incomparable_scope'])('shows the recorded %s check in the full Flag view', async result => {
     const detail = await mocks.loadSiteBoardFlag()
     mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag,

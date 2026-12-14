@@ -1,3 +1,4 @@
+import { displayDestination } from '@/lib/audit/checks/destination-evidence'
 import { getAppUrl } from '@/lib/get-app-url'
 import { siteWorkspaceHref } from '@/lib/sites/workspace-location'
 import { brandLight } from '@/lib/design/brand-spec'
@@ -8,7 +9,7 @@ import { emailChangeBlock, emailNotificationHeading } from './notification-parts
 import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { MAX_NOTIFICATION_ATTACHMENTS, MAX_NOTIFICATION_ATTACHMENT_BYTES } from '@/lib/sites/repair-budgets'
 
-type Finding = { id?: string; status?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
+type Finding = { missingPage?: { path: string; status: number; lastPassedAt?: Date; detectedAt?: Date }; id?: string; status?: string; problem?: string; checkId?: string | null; sourceAuditId?: string;
   pageUrl?: string | null; evidence?: string; whyItMatters?: string; fix?: string;
   verificationRule?: string | null; affectedPaths?: string[]; supportingObservations?: unknown;
   supportingEvidenceUnreadable?: boolean; repairPrompt?: string; repairPromptHash?: string }
@@ -85,6 +86,8 @@ export function siteNotificationEmail(input: NotificationInput) {
   const checked = input.checkedAt ? C.checked(formatEmailDate(input.checkedAt)) : ''
   const { visibleRegressions, visibleRecoveries, repairFiles, recoveryFiles, extraRecoveries } = selectNotificationPreview(input, appUrl, href)
   const multipleUpdates = input.regressions.length + input.recoveries.length > 1
+  const missing = !multipleUpdates && visibleRegressions[0]?.checkId === 'broken-internal-links'
+    ? visibleRegressions[0].missingPage : undefined
   const preferencesUrl = `${appUrl}/sites/${encodeURIComponent(input.projectId)}/settings`
   const attachments: { filename: string; content: string; contentType: 'text/plain' }[] = []
   const regressions = visibleRegressions.map((flag, index) => {
@@ -93,13 +96,13 @@ export function siteNotificationEmail(input: NotificationInput) {
     const task = flag.repairPrompt
     const prompt = task || [
       `${C.repair.report}: ${report}`, `${C.repair.finding}: ${href(flag.id)}`,
-      `${flag.problem || ''}\nURL: ${flag.pageUrl || input.url}\n${C.repair.missing}`,
+      `${flag.problem || ''}\nURL: ${displayDestination(flag.pageUrl || input.url)}\n${C.repair.missing}`,
     ].filter(Boolean).join('\n\n')
     // Keep a short single fix copyable in the message. A list of problems
     // stays scannable while each prepared task remains complete in its file.
     const attached = Boolean(task && multipleUpdates) || Buffer.byteLength(escapeEmailHtml(prompt)) > 5000
     const filename = `fixflags-fix-${index + 1}.txt`
-    const finding = emailChangeBlock({ now: { label: flag.status === 'REGRESSED' ? C.regression : undefined, text: customerFindingLabel({ ...flag, problem }), href: href(flag.id),
+    const finding = missing ? '' : emailChangeBlock({ now: { label: flag.status === 'REGRESSED' ? C.regression : undefined, text: customerFindingLabel({ ...flag, problem }), href: href(flag.id),
       detail: attached && multipleUpdates ? C.repair.attachmentLabel(filename) : undefined } })
     if (attached) {
       attachments.push(textAttachment(filename, prompt))
@@ -128,17 +131,21 @@ export function siteNotificationEmail(input: NotificationInput) {
   const action = `<p style="margin:0 0 24px;"><a href="${escapeEmailHtml(href(leadFlag?.id))}" style="${emailButtonStyle}">${leadFlag?.id ? C.evidence : C.flags}</a></p>`
   const body = [
     `<p style="margin:0 0 24px;">${escapeEmailHtml(greeting)}</p>`,
-    emailNotificationHeading(host, heading),
+    emailNotificationHeading(host, missing ? customerFindingLabel({ ...visibleRegressions[0], problem: visibleRegressions[0].problem || C.missingProblem }) : heading),
+    missing ? `<p>${escapeEmailHtml(C.missingLink(missing.path, missing.status))}</p>` : '',
+    missing?.lastPassedAt && missing.detectedAt
+      ? `<p>${escapeEmailHtml(C.linkWindow(formatEmailDate(missing.lastPassedAt), formatEmailDate(missing.detectedAt)))}</p>`
+      : checked && missing ? `<p>${escapeEmailHtml(checked)}</p>` : '',
     action,
     attachmentIntro,
     mixed ? section(C.attention, regressions) + section(C.recovery, recoveries) : regressions + recoveries,
     ...repairFiles.map(file => `<p>${escapeEmailHtml(C.repair.remainingAttachment(file.filename))}</p>`),
     recoveryFiles.length ? `<p>${escapeEmailHtml(C.remainingRecoveries(extraRecoveries, recoveryFiles.map(file => file.filename)))}</p>` : '',
-    checked ? `<p style="font-size:13px;color:${brandLight.mutedForeground};">${escapeEmailHtml(checked)}</p>` : '',
+    checked && !missing ? `<p style="font-size:13px;color:${brandLight.mutedForeground};">${escapeEmailHtml(checked)}</p>` : '',
   ].join('')
   const html = emailLayout(body, { preview: heading, preferencesUrl })
   return {
-    subject: C.subject(host, input.regressions.length, input.recoveries.length),
+    subject: missing ? C.missingLinkSubject(host) : C.subject(host, input.regressions.length, input.recoveries.length),
     ...emailContent(html),
     ...(attachments.length ? { attachments } : {}),
   }

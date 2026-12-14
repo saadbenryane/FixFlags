@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { linkTiming } from '@/lib/sites/application/link-timing'
 import { lifecycleHandlers } from '../lifecycle'
-import { DISCOVERY_BATCH_SIZE, discoveryMemberSchema, planDiscoveryObservations, discoveryObservations, discoveryResponses } from '../discovery'
+import { confirmActionFailure, DISCOVERY_BATCH_SIZE, discoveryMemberSchema, planDiscoveryObservations, discoveryObservations, discoveryResponses } from '../discovery'
 import type { PageLinkInventory } from '../../checks/public-links'
 import type { OpenCheckObservation } from '../../open-check'
 import { scopedAssertionForTarget } from '../../checks/verification'
@@ -15,6 +16,52 @@ const response = (url: string, status = 200): OpenCheckObservation => ({ url, st
 const execution = { auditId: 'fresh', taskId: 'discovery', collectedAt: '2026-11-03T04:00:00Z' }
 
 describe('bounded public-link discovery', () => {
+  it('spends the last slot on a quote link and keeps the action attached to its source page', () => {
+    const urls = [root + 'team', root + 'request-quote']
+    const navigation = inventory(urls)
+    navigation.links[1].text = 'Get a quote'
+    const plan = planDiscoveryObservations({ origin: root, ceiling: 1, urls, sources: [{ url: root, navigation }] })
+    expect(plan.members.filter(m => m.kind === 'destination')).toMatchObject([
+      { url: urls[1], actions: [{ pageUrl: root, action: 'Get a quote' }] },
+    ])
+    const result = discoveryObservations(plan.members, [response(urls[1], 404)], execution)
+    expect(JSON.stringify(result[0].flags)).toContain('Get a quote')
+  })
+  it('reserves one bounded repeat and treats contradictory responses as inconclusive', async () => {
+    const urls = [root + 'quote', root + 'about']
+    const navigation = inventory(urls)
+    navigation.links[0].text = 'Get a quote'
+    const { members } = planDiscoveryObservations({ origin: root, ceiling: 2, urls, sources: [{ url: root, navigation }] })
+    expect(members.filter(m => m.kind === 'destination')).toHaveLength(1)
+    for (const code of [200, 404]) {
+      const checked = await confirmActionFailure(members, [response(urls[0], 404)], { origin: root, deadline: Date.now() + 1000 },
+        async url => ({ ...response(url, code), evidence: '', canonicalUrl: url, finalUrl: url }))
+      expect(checked.attempts).toBe(1)
+      const [result] = discoveryObservations(members, checked.results, execution)
+      expect(result.flags).toHaveLength(code === 404 ? 1 : 0)
+      expect(result.receipt.assertions.find(item => item.observed.includes('repeat GET'))).toMatchObject({
+        passed: false, complete: code === 404,
+      })
+    }
+  })
+  it('dates only a previous pass for the same public destination, including query identity', () => {
+    const check = (auditId: string, url: string, code: number) => {
+      const plan = planDiscoveryObservations({ origin: root, ceiling: 2, urls: [url],
+        sources: [{ url: root, navigation: inventory([url]) }] })
+      const collectedAt = auditId === 'parent' ? '2026-11-02T00:00:00Z' : execution.collectedAt
+      const [result] = discoveryObservations(plan.members, [response(url, code)], { ...execution, auditId, collectedAt })
+      return { ...result, auditId, taskId: execution.taskId, detail: result.receipt }
+    }
+    const failed = check('child', peer, 404)
+    const source = { auditId: 'child', pageUrl: root, verificationRule: failed.flags[0].verificationRule ?? null,
+      evidenceTargets: failed.flags[0].evidenceTargets }
+    const prior = check('parent', peer, 200)
+    expect(linkTiming([failed, prior], source, 'parent')).toEqual({
+      lastPassedAt: new Date('2026-11-02T00:00:00Z'), detectedAt: new Date(execution.collectedAt),
+    })
+    expect(linkTiming([failed, check('parent', peer + '?v=other', 200)], source, 'parent')).toBeUndefined()
+    expect(linkTiming([failed, prior, check('parent', peer, 404)], source, 'parent')).toBeUndefined()
+  })
   it('rechecks a repaired signup link within the same budget and detects its return without certifying a missing button', () => {
     const pricing = root + 'pricing', signup = root + 'signup', extra = root + 'about'
     function inspect(id: string, links: string[], status: number, retained = true) {

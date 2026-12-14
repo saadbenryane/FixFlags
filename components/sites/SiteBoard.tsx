@@ -58,6 +58,7 @@ import { SiteFlagPanel } from './SiteFlagPanel'
 import { SiteWorkspaceLocationProvider } from './SiteWorkspaceLocation'
 import type { SiteBoardView } from '@/lib/sites/workspace-location'
 
+const SiteReleases = dynamic(() => import('./SiteReleases').then(module => module.SiteReleases))
 const SiteIntegrationsControls = dynamic(() => import('./SiteIntegrationsControls').then(module => module.SiteIntegrationsControls), {
   loading: () => <p role="status" className="text-sm text-muted-foreground">{SITE_ACTION_COPY.loading}</p>,
 })
@@ -75,7 +76,7 @@ export function SiteBoard(props: Parameters<typeof SiteBoardContent>[0]) {
   return <SiteResourceBoundary siteId={props.siteId} initial={props.initial}><SiteBoardContent {...props} /></SiteResourceBoundary>
 }
 
-function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialCategory = null, initialFlag = null }: { siteId: string; initial: SiteHomeView; viewMode?: SiteBoardView; initialCategory?: SiteCardArea | null; initialFlag?: string | null }) {
+function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialViewMode = 'home', initialCategory = null, initialFlag = null }: { siteId: string; initial: SiteHomeView; releaseHistory?: boolean; viewMode?: SiteBoardView; initialCategory?: SiteCardArea | null; initialFlag?: string | null }) {
   const { user } = useMe()
   const signedIn = Boolean(user)
   const { view, refresh, disconnected: updatesDisconnected, readUnavailable } = useSharedSiteResource(siteId)
@@ -275,6 +276,7 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
 
       {viewMode === 'pages' ? <SitePages siteId={siteId} view={view} readUnavailable={currentReadUnavailable} refresh={refresh} onOpenFlag={openFlag} /> : null}
       {viewMode === 'timeline' ? <section id="timeline" aria-labelledby="timeline-heading"><h2 id="timeline-heading" className="sr-only">Timeline</h2>
+        {ownsSite && releaseHistory && <SiteReleases key={`releases:${siteId}`} siteId={siteId} timeline />}
         <SiteMonitoringHistory points={monitoringPoints} events={timelineEvents.map(event => ({ ...event,
           onOpenEvidence: 'evidenceHref' in event && event.evidenceHref === `/sites/${siteId}#category-uptime` ? () => openWorkspace('home', 'category-uptime') : undefined,
           flags: 'flags' in event ? event.flags.map(flag => ({ ...flag, onOpen: (trigger: HTMLElement) => openFlag(flag.id, trigger),
@@ -282,7 +284,7 @@ function SiteBoardContent({ siteId, viewMode: initialViewMode = 'home', initialC
             ? <SitePromptCopyButton siteId={siteId} flagId={flag.id} flagTitle={flag.title} availability={view.actions.copy} iconOnly preview={false} /> : null })) : undefined }))} emptyMessage={disconnected ? B.historyUnavailable : checking ? B.historyChecking : view.audit.id ? B.historyMissing : B.noHistory} />
       </section> : null}
 
-      {viewMode === 'integrations' ? <section id="integrations" aria-labelledby="integrations-heading"><div><h2 id="integrations-heading" className="sr-only">Integrations</h2><p className="mt-1 text-sm text-muted-foreground">{B.integrationsBody}</p></div><SiteIntegrationsControls key={siteId} siteId={siteId} initial={view.settings} onRefresh={refresh} /></section> : null}
+      {viewMode === 'integrations' ? <section id="integrations" aria-labelledby="integrations-heading"><div><h2 id="integrations-heading" className="sr-only">Integrations</h2><p className="mt-1 text-sm text-muted-foreground">{B.integrationsBody}</p></div>{ownsSite && <SiteReleases key={`releases:${siteId}`} siteId={siteId} />}<SiteIntegrationsControls key={siteId} siteId={siteId} initial={view.settings} onRefresh={refresh} /></section> : null}
 
       {selected ? <SiteCategoryDetails selected={selected} selectedFlags={selectedFlags} selectedRecommendations={selectedRecommendations}
         confirmedOutcomes={confirmedOutcomes} findingPages={findingPages} siteId={siteId} view={view} busy={busy}

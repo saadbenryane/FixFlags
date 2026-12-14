@@ -99,6 +99,7 @@ export async function deliverUptimeNotifications(now = new Date(), limit = 20, s
         } else {
           const message = uptimeNotificationEmail({ projectId: project.id, url: incident.targetUrl,
             kind: receipt.kind as 'DOWN' | 'RECOVERED', at: receipt.kind === 'DOWN' ? incident.confirmedAt : incident.recoveredAt!,
+            lastPassedAt: incident.lastPassedAt, firstFailedAt: incident.startedAt, confirmedAt: incident.confirmedAt,
             reason: incident.reason, failureOrigin: incident.failureOrigin, failureStatusCode: incident.failureStatusCode,
             recoveryStatusCode: incident.recoveryStatusCode })
           payload = uptimeEmailSchema.parse({ version: 1, ...scope,

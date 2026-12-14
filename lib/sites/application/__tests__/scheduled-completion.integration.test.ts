@@ -99,14 +99,14 @@ run('scheduled completion after cadence advancement', () => {
     }
     await expectMonitoring('Not monitored', null)
     await expect(setProjectWatch({ projectId, userId, interval: 'weekly' })).resolves.toEqual({ ok: true })
-    await expectMonitoring('First check pending', null)
+    await expectMonitoring('First scheduled check pending', null)
 
     const manual = await prisma.audit.create({ data: { projectId, userId, url: 'https://example.com/', status: 'COMPLETED', completedAt: new Date() } })
     await classifyWatchResult(manual.id)
     const request = await admit()
     expect((await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).watchNextRunAt!.getTime())
       .toBeGreaterThan(Date.now() + 6 * 86400_000)
-    await expectMonitoring('First check pending', null)
+    await expectMonitoring('First scheduled check pending', null)
 
     // Settle the admitted check through the production projection using controlled terminal evidence.
     const completedAt = new Date()
@@ -1398,6 +1398,8 @@ run('scheduled completion after cadence advancement', () => {
     await prisma.audit.update({ where: { id: manual.auditId! }, data: { improvementProjectedAt: new Date() } })
     await prisma.audit.createMany({ data: Array.from({ length: 10_000 }, () => ({ userId, projectId, url: 'https://example.com/',
       status: 'COMPLETED' as const, completedAt: new Date(), improvementProjectedAt: new Date() })) })
+    await prisma.audit.createMany({ data: Array.from({ length: 100 }, () => ({ userId, projectId, url: 'https://example.com/',
+      recheckTrigger: 'WATCH' as const, status: 'FAILED' as const, watchNotificationStatus: 'PENDING' as const })) })
     await prisma.$executeRaw`ANALYZE audits`
     await prisma.$executeRaw`ANALYZE run_requests`
     let selected: Prisma.Sql | undefined
@@ -1423,7 +1425,7 @@ run('scheduled completion after cadence advancement', () => {
     const inspected = visits(plan[0]['QUERY PLAN'][0].Plan)
     console.info('Shared Watch empty sweep audit visits:', inspected)
     expect(inspected).toBeLessThan(50)
-    expect(await prisma.audit.count({ where: { projectId } })).toBe(10_001)
+    expect(await prisma.audit.count({ where: { projectId } })).toBe(10_101)
   })
 
   it('retries an exhausted dispatch after the scheduler has already advanced its weekly clock', async () => {

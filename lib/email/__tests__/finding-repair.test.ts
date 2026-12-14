@@ -15,10 +15,19 @@ const row = { ...finding, auditId: 'source-audit', evidence: 'Image savings: 2MB
 beforeEach(() => { vi.resetAllMocks(); mocks.flags.mockResolvedValue([row]); mocks.site.mockResolvedValue({ siteId: 'project', projectId: 'project', userId: 'owner' }); mocks.task.mockResolvedValue({ prompt: 'Canonical revision-bound repair task', promptHash: 'a'.repeat(64), source: { sourceAuditId: 'source-audit', checkId: finding.checkId, problem: finding.problem, pageUrl: finding.pageUrl } }) })
 
 describe('notification repair evidence', () => {
+  it('prepares only the public path and HTTP code for a single missing destination', async () => {
+    const broken = { ...finding, checkId: 'broken-internal-links', problem: 'The “Get a quote” link opens a missing page' }
+    mocks.flags.mockResolvedValue([{ ...row, ...broken, source: 'DETERMINISTIC',
+      evidence: 'https://example.com/quote?key=private#value (not_found 404)' }])
+    mocks.task.mockResolvedValue({ prompt: 'Check the link', source: { ...broken, sourceAuditId: row.auditId } })
+    const [prepared] = await loadEmailRepairFindings('project', 'owner', [broken])
+    expect(prepared).toMatchObject({ missingPage: { path: '/quote', status: 404 } })
+    expect(JSON.stringify(prepared)).not.toContain('private')
+  })
   it('loads the exact selected finding under current ownership and projects only safe handoff fields', async () => {
     const [result] = await loadEmailRepairFindings('project', 'owner', [finding])
     expect(mocks.flags).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['original'] }, audit: {
-      projectId: 'project', project: { userId: 'owner', deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
+      projectId: 'project', userId: 'owner', project: { userId: 'owner', deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } },
     } } }))
     expect(result).toMatchObject({ sourceAuditId: 'source-audit', repairPrompt: 'Canonical revision-bound repair task', repairPromptHash: 'a'.repeat(64) })
     expect(result).not.toHaveProperty('fix')

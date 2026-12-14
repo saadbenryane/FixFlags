@@ -21,6 +21,7 @@ vi.mock('@/lib/signals/product-signals', () => ({
   recordProductReleaseForReview: mockRecordProductReleaseForReview,
 }))
 
+vi.mock('@/lib/sites/application/run-request-keys', () => ({ loadOwnedRunRequestByKey: vi.fn(async () => null) }))
 import { POST } from '@/app/api/webhooks/railway/route'
 
 function successPayload(type = 'DEPLOY_SUCCESS') {

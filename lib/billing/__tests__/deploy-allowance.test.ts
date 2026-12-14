@@ -10,7 +10,8 @@ describe('Pro automatic checks', () => {
     expect(await deployAllowanceReached(tx, account, 'DEPLOYMENT')).toBe(false)
     expect(await deployAllowanceReached(tx, account, 'INTEGRATION')).toBe(true)
     expect(count).toHaveBeenCalledWith({ where: { requestedByUserId: account.id,
-      source: { in: ['DEPLOYMENT', 'INTEGRATION'] }, requestedAt: { gte: account.usagePeriodStart } } })
+      source: { in: ['DEPLOYMENT', 'INTEGRATION'] }, requestedAt: { gte: account.usagePeriodStart },
+      OR: [{ errorCode: null }, { errorCode: { not: 'MONITORING_ACCESS_ENDED' } }] } })
   })
   it('preserves manual checks, scheduled monitoring and legacy terms', async () => {
     const tx = {} as never

@@ -1,3 +1,4 @@
+import { linkAction, linkDiagnosis, type LinkAction } from './link-diagnosis'
 import type { DeterministicFlag } from '../flag-types'
 import type { CheckAssertion } from './assertion'
 import { openCheckDestinations, deadDestinationFlags, hasSuccessfulPublicGet, type OpenCheckObservation } from '../open-check'
@@ -10,7 +11,7 @@ import type { DestinationCheckOptions } from './destination-evidence'
 import { documentEvidenceWithheld } from '../browser/document-evidence'
 import { PUBLIC_LINK_LIMITATION } from './public-link-coverage'
 
-export type PageLinkInventory = Pick<PageMetadata, 'links' | 'linkBaseUrl' | 'documentUrl'> & { complete?: boolean }
+export type PageLinkInventory = Pick<PageMetadata, 'links' | 'linkBaseUrl' | 'documentUrl'> & { complete?: boolean; labelsComplete?: boolean }
 type LinkCapture = {
   renderedSearchSnapshot?: { finalUrl?: string | null; documentBaseUrl?: string | null; sections: Pick<RenderedSearchSnapshot['sections'], 'links'> } | null
   collectionRestrictions?: readonly string[] | null
@@ -37,6 +38,7 @@ export function capturedPageLinks(capture: LinkCapture | null | undefined, metad
         // A clipped word can look like a complete action label. Other anchors
         // and href-based classification remain independently usable.
         text: options.requireLabels && (section.labelsComplete === undefined || $(anchor).is('[data-label-truncated]')) ? '' : $(anchor).text().trim(), rel: null })),
+      labelsComplete: !restricted && section.labelsComplete === true,
       complete: section.complete && !restricted && anchors.length <= 2000 && anchors.length === section.observed &&
         (!options.requireLabels || section.labelsComplete === true) }
   }
@@ -56,7 +58,7 @@ export function missingPublicLinkEvidence() {
 
 /** Detection and recovery consume the same observed GET, without another fetch.
  * A missing destination assertion cannot certify a removed or changed link. */
-export function publicLinkObservations(sourceUrl: string, urls: string[], results: readonly OpenCheckObservation[], inventoryComplete = true) {
+export function publicLinkObservations(sourceUrl: string, urls: string[], results: readonly OpenCheckObservation[], inventoryComplete = true, actions?: ReadonlyMap<string, LinkAction>) {
   const byDestination = new Map(results.map(result => [destinationContext(sourceUrl, result.url), result]))
   const observed: OpenCheckObservation[] = []
   const assertions: CheckAssertion[] = []
@@ -67,12 +69,19 @@ export function publicLinkObservations(sourceUrl: string, urls: string[], result
     const conclusive = passed || result?.shouldFlagDead === true
     if (!conclusive) complete = false
     if (result) observed.push(result)
+    const repeat = result?.repeat
+    const attempts = repeat ? `First GET ${repeat.initial} ${repeat.initialStatus ?? ''}, repeat GET ${repeat.outcome} ${repeat.status ?? ''}` : null
     assertions.push({ key: 'public-destination', name: 'Public link response',
       expected: PUBLIC_DESTINATION_EXPECTED,
-      observed: `${displayDestination(url)}: ${result ? result.status === null ? result.outcome : `GET HTTP ${result.status} (${result.outcome})` : 'not checked'}. Interactive behavior was not tested.`,
+      observed: `${displayDestination(url)}: ${attempts ?? (result ? result.status === null ? result.outcome : `GET HTTP ${result.status} (${result.outcome})` : 'not checked')}. Interactive behavior was not tested.`,
       passed, complete: conclusive, context: publicLinkContext(sourceUrl, url) })
   }
   const flags: DeterministicFlag[] = deadDestinationFlags(observed, sourceUrl)
+  const failed = observed.filter(item => item.shouldFlagDead)
+  if (flags.length === 1 && failed.length === 1) {
+    const failure = failed[0]
+    Object.assign(flags[0], linkDiagnosis(failure, actions?.get(failure.url)))
+  }
   return { flags, assertions, complete, limitation: inventoryComplete ? PUBLIC_LINK_LIMITATION
     : 'The captured link inventory is incomplete. ' + PUBLIC_LINK_LIMITATION }
 }
@@ -90,10 +99,11 @@ export function originalPublicLinkContexts(sources: PublicLinkSource[], pageUrl:
 export async function checkPublicLinks(sourceUrl: string, inventory: PageLinkInventory, deadline: number,
   openDestination?: DestinationCheckOptions['openDestination'], originalContexts?: readonly string[]) {
   const expected = originalContexts ? new Set(originalContexts) : null
-  const urls = publicLinkUrls(sourceUrl, inventory).filter(url => !expected || expected.has(publicLinkContext(sourceUrl, url)))
+  const { actions, urls: all } = publicLinkInventory(sourceUrl, inventory)
+  const urls = all.filter(url => !expected || expected.has(publicLinkContext(sourceUrl, url)))
   const opened = await openCheckDestinations(urls, { origin: sourceUrl, ceiling: 120, deadline: Math.min(deadline, Date.now() + 8000),
     extendedBody: Boolean(expected?.size), openDestination })
-  const checked = publicLinkObservations(sourceUrl, urls, opened.results, inventory.complete !== false)
+  const checked = publicLinkObservations(sourceUrl, urls, opened.results, inventory.complete !== false, actions)
   const present = new Set(urls.map(url => publicLinkContext(sourceUrl, url)))
   const missing = [...(expected ?? [])].filter(context => !present.has(context))
   if (!missing.length) return checked
@@ -120,5 +130,15 @@ export function resolvedPageLinks(sourceUrl: string, metadata: PageLinkInventory
 }
 
 export function publicLinkUrls(sourceUrl: string, metadata: PageLinkInventory) {
-  return collectEligibleDestinations(sourceUrl, resolvedPageLinks(sourceUrl, metadata), 'request').map(link => link.href)
+  return publicLinkInventory(sourceUrl, metadata).urls
+}
+
+export function publicLinkInventory(sourceUrl: string, metadata: PageLinkInventory) {
+  const links = collectEligibleDestinations(sourceUrl, resolvedPageLinks(sourceUrl, metadata), 'request')
+  const actions = new Map<string, LinkAction>()
+  if (metadata.complete !== false && metadata.labelsComplete !== false) for (const { href, text } of links) {
+    const action = linkAction(text)
+    if (action) actions.set(href, action)
+  }
+  return { urls: links.map(link => link.href), actions }
 }

@@ -57,3 +57,4 @@
 .probeDetails p { margin-block: 4px; overflow-wrap: anywhere; }
 .periods[open] > summary > svg { transform: rotate(180deg); }
 @media (max-width: 480px) { .incidentTimes { grid-template-columns: minmax(0, 1fr); } }
+.explanation { grid-column: 1 / -1; display: grid; gap: 6px; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.5; }

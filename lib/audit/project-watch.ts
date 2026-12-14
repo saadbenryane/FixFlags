@@ -277,7 +277,9 @@ async function prepareWatchNotification(childAuditId: string, delivery = false) 
       watchNotificationAttemptCeiling: true,
       watchNotificationLeaseUntil: true,
       watchNotificationPayload: true,
-      runRequests: { where: { source: 'WATCH' }, select: { id: true, projectId: true, context: true } },
+      runRequests: { where: { OR: [{ source: 'WATCH' }, { source: 'DEPLOYMENT', environment: 'production',
+        context: { path: ['releaseNotification'], equals: 1 } }] },
+        select: { id: true, projectId: true, context: true, source: true, requestedByUserId: true } },
       user: { select: { email: true, emailVerified: true, name: true, lifecycleStatus: true } },
       project: { select: { userId: true, deletedAt: true, watchInterval: true, watchPausedAt: true, watchTargetRevision: true, notificationLevel: true, notifyOnRecovery: true } },
     },
@@ -289,14 +291,20 @@ async function prepareWatchNotification(childAuditId: string, delivery = false) 
   const revision = child.project.watchTargetRevision ?? 1
   const proof = (runs: Array<{ id: string; context: Prisma.JsonValue | null }>) =>
     runs.map(run => ({ id: run.id, context: { equals: run.context ?? Prisma.AnyNull } }))
+  const release = child.runRequests?.find(run => run.source === 'DEPLOYMENT' && run.projectId === child.projectId &&
+    run.requestedByUserId === child.userId && recordedWatchTargetRevision(run.context) === revision)
   let monitoringSource: Prisma.AuditWhereInput
   if (child.recheckTrigger === 'WATCH') {
-    const native = (child.runRequests ?? []).filter(run => run.projectId === child.projectId)
+    const native = (child.runRequests ?? []).filter(run => run.source !== 'DEPLOYMENT' && run.projectId === child.projectId)
     const current = native.filter(run => recordedWatchTargetRevision(run.context) === revision)
     if (!current.length && (revision !== 1 || native.length)) return
     const duty = { source: 'WATCH' as const, projectId: child.projectId }
     monitoringSource = { recheckTrigger: 'WATCH', runRequests: current.length
       ? { some: { ...duty, OR: proof(current) } } : { none: duty } }
+  } else if (release) {
+    if (!child.project.watchInterval) return
+    monitoringSource = { runRequests: { some: { ...proof([release])[0], projectId: child.projectId,
+      requestedByUserId: child.userId, source: 'DEPLOYMENT', environment: 'production' } } }
   } else {
     const committed = await prisma.runRequest.findMany({ where: { auditId: child.id, ...sharedWatchRunWhere(child.projectId) },
       select: { id: true, context: true } })
@@ -327,9 +335,10 @@ async function prepareWatchNotification(childAuditId: string, delivery = false) 
     ...(child.parentId ? { parent: { projectId: child.projectId } } : {}),
     user: { ...monitoringAccountWhere(new Date()), email: child.user.email, emailVerified: child.user.emailVerified },
     project: { ...currentOwner, watchPausedAt: child.project.watchPausedAt ?? null,
+      ...(release ? { watchInterval: { not: null } } : {}),
       notificationLevel: child.project.notificationLevel, notifyOnRecovery: child.project.notifyOnRecovery },
   }
-  await prisma.project.updateMany({
+  if (!release) await prisma.project.updateMany({
     where: { id: child.projectId, ...currentOwner, audits: { some: completedSource },
       OR: [{ watchLastRunAt: null }, { watchLastRunAt: { lt: child.completedAt } }] },
     // Completion belongs to a dated observation of the current owner's Site.
@@ -598,7 +607,9 @@ export async function retryPendingWatchNotifications(limit = 20): Promise<number
     SELECT a.id, a."projectId", a."watchNotificationAttempts", a."watchNotificationStatus",
       a."watchNotificationLeaseUntil", a."watchNotificationNextAttemptAt"
     FROM (
-      SELECT due.* FROM due WHERE due."recheckTrigger" = 'WATCH' AND ${retryable}
+      SELECT due.* FROM due WHERE due."recheckTrigger" = 'WATCH'
+        AND due."projectId" IS NOT NULL AND due."userId" IS NOT NULL
+        AND due."watchNotificationStatus" IN ('PENDING', 'FAILED', 'SENDING') AND ${retryable}
       UNION ALL
       SELECT due.* FROM shared JOIN due ON due.id = shared."auditId" AND due."projectId" = shared."projectId"
       WHERE due."recheckTrigger" IS DISTINCT FROM 'WATCH' AND (${retryable}

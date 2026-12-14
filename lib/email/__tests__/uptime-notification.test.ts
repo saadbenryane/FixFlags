@@ -37,3 +37,10 @@ it('shows the recorded certificate failure and peer without inferring an HTTP re
   expect(email.text).toContain('Renew the certificate on the affected HTTPS endpoint')
   expect(email.text).not.toMatch(/HTTP \d{3}/)
 })
+
+it('bounds the incident by real observations and omits missing history', () => {
+  const timestamps = { firstFailedAt: new Date('2026-11-02T08:50:00Z'), confirmedAt: new Date('2026-11-02T08:51:00Z') }
+  const email = uptimeNotificationEmail({ ...input, ...timestamps, kind: 'RECOVERED', lastPassedAt: new Date('2026-11-02T08:40:00Z') })
+  expect(email.text).toMatch(/Last successful check.*8:40 AM UTC[\s\S]+First failed check.*8:50 AM UTC[\s\S]+Confirmed.*8:51 AM UTC[\s\S]+Back online.*9:00 AM UTC/)
+  expect(uptimeNotificationEmail({ ...input, ...timestamps, kind: 'DOWN' }).text).not.toContain('Last successful check')
+})

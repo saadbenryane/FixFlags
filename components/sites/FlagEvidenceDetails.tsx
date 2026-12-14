@@ -49,17 +49,17 @@ function ObservedFact({ text, diagnosis }: { text: string; diagnosis?: string })
 }
 
 /** Presentation is shared; sample actions and owner-authorized actions stay with their callers. */
-export function FlagEvidenceDetails({ observed, expected, diagnosis, supportingObservations = [], supportingEvidenceUnreadable = false, factsClassName,
+export function FlagEvidenceDetails({ hideObservation = false, observed, expected, diagnosis, supportingObservations = [], supportingEvidenceUnreadable = false, factsClassName,
   observedLabel = SITE_ACTION_COPY.flagEvidence.observed, expectedLabel = SITE_ACTION_COPY.expected, children }: {
-  observed: string | null; expected: string; diagnosis?: string; supportingObservations?: ReturnType<typeof publicSupportingObservations>;
+  hideObservation?: boolean; observed: string | null; expected: string; diagnosis?: string; supportingObservations?: ReturnType<typeof publicSupportingObservations>;
   supportingEvidenceUnreadable?: boolean; factsClassName?: string; observedLabel?: string; expectedLabel?: string; children?: ReactNode;
 }) {
   const hasSupportingDetail = supportingObservations.length > 1 || supportingObservations.some(item =>
     item.pageUrl || item.recordedAt || item.references.length || item.evidence !== observed)
   return <>
     <dl className={factsClassName ?? 'space-y-5 text-sm'}>
-      <div><dt className="text-xs font-medium text-muted-foreground">{observedLabel}</dt>
-        <dd className="mt-1">{observed ? <ObservedFact text={observed} diagnosis={diagnosis} /> : <p className="leading-relaxed">{SITE_ACTION_COPY.flagEvidence.missing}</p>}</dd></div>
+      {!hideObservation && <div><dt className="text-xs font-medium text-muted-foreground">{observedLabel}</dt>
+        <dd className="mt-1">{observed ? <ObservedFact text={observed} diagnosis={diagnosis} /> : <p className="leading-relaxed">{SITE_ACTION_COPY.flagEvidence.missing}</p>}</dd></div>}
       <div><dt className="text-xs font-medium text-muted-foreground">{expectedLabel}</dt>
         <dd className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{expected}</dd></div>
     </dl>

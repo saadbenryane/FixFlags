@@ -124,7 +124,7 @@ export const CHECK_ID_TO_RULE: Record<string, string> = {
   'sitemap-missing': 'Open /sitemap.xml; it should return 200 with valid XML.',
   'robots-txt-missing': 'Review the recorded robots.txt response; absence alone does not prevent crawling.',
   'broken-internal-links':
-    'Click or HEAD each flagged internal URL; all should return 200.',
+    'Each link should open its intended page without an error or a missing-page message. Recheck the original link after publishing.',
   'broken-page-anchors':
     'Click each flagged hash link; the target section should exist on the page.',
   'no-https': 'Open the site URL, address bar should show HTTPS with a valid certificate.',

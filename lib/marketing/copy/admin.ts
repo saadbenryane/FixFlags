@@ -8,7 +8,12 @@ export const ADMIN_COPY = {
   },
   analytics: {
     pilotCost: {
-      title: 'One-site pilot estimate',
+      title: 'Pro monitoring costs',
+      cohort: (counts: { exposed: number; mature: number; purchased: number; activated: number; refunded: number; repeatPayment: number }) =>
+        `First 50 eligible owners · ${counts.exposed} saw the live offer. Of ${counts.mature} with 14 days to decide, ${counts.purchased} paid, ${counts.activated} enabled monitoring, ${counts.refunded} had a refund and ${counts.repeatPayment} paid another invoice. Confirm renewals separately.`,
+      included: (slots: number, cost: string) => `Weekly reviews plus all included release checks, up to ${slots} runs at the observed mean, would cost ${cost} in execution alone.`,
+      budget: (discount: number, revenue: string, limit: string, remaining: string | null) =>
+        `${discount ? discount + '% off' : 'Standard'} · ${revenue} revenue · ${limit} total direct cost budget. ${remaining === null ? 'Execution spend unknown.' : remaining + ' remaining after estimated execution.'}`,
       access: (sites: { subscriptions: number; trials: number; grants: number; suspended: number; paused: number }) =>
         `Eligible websites by access type include ${sites.subscriptions} on active subscriptions, ${sites.trials} on trials and ${sites.grants} on temporary grants. ${sites.suspended} schedules lack paid access. Owners paused ${sites.paused}.`,
       limits: (run: string, site: string, daily: string) =>

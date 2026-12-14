@@ -38,7 +38,7 @@ describe('Site presentation', () => {
   it('keeps result, monitoring, coverage, and freshness independent', () => {
     expect(resultPresentation({ auditStatus: 'COMPLETED', healthState: 'problem', flagCount: 4, stale: false, hasCurrentEvidence: true })).toEqual({ state: 'flags', label: 'Flags found' })
     expect(monitoringPresentation('off', null)).toEqual({ state: 'not_monitored', label: 'Not monitored' })
-    expect(monitoringPresentation('watching', 'weekly', null, { firstCheckPending: true })).toEqual({ state: 'weekly', label: 'First check pending' })
+    expect(monitoringPresentation('watching', 'weekly', null, { firstCheckPending: true })).toEqual({ state: 'weekly', label: 'First scheduled check pending' })
     expect(monitoringPresentation('watching', 'weekly', null, { firstCheckPending: false })).toEqual({ state: 'weekly', label: 'Weekly' })
     expect(monitoringPresentation('delayed', 'weekly', null, { firstCheckPending: true, fullReviewDelayed: true })).toEqual({ state: 'delayed', label: 'Full review delayed' })
     expect(pageCoverageLabel(21, 24)).toBe('21 of 24 pages')

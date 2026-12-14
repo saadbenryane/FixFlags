@@ -187,6 +187,7 @@ async function analyticsTick(): Promise<void> {
 async function signalRetentionTick(): Promise<void> {
   if (!(await tryAcquireLock('product-signal-retention', SIGNAL_RETENTION_LOCK_TTL_MS))) return
   try {
+    await (await import('@/lib/integrations/release-worker')).expireReleaseHistory()
     const deleted = await deleteExpiredProductSignals()
     if (deleted > 0) logger.info('Expired Product Signals deleted', { deleted })
   } catch (err) {
@@ -252,6 +253,12 @@ export function startRecoveryScheduler() {
     [siteRunRecoveryTick, 17_000, RECOVERY_INTERVAL_MS],
     [projectWatchSetupTick, 4000, MONITORING_SWEEP_INTERVAL_MS],
     [projectWatchTick, 5000, MONITORING_SWEEP_INTERVAL_MS],
+    [async () => {
+      if (process.env.RELEASE_APP_ENABLED === 'true') await (await import('@/lib/integrations/release-worker')).dispatchReleases()
+    }, 7000, 30_000],
+    [async () => {
+      if (process.env.RELEASE_APP_ENABLED === 'true') await (await import('@/lib/integrations/release-worker')).reconcileReleases()
+    }, 20_000, 60_000],
     [projectWatchNotificationTick, 6000, MONITORING_SWEEP_INTERVAL_MS],
     [websiteSummaryTick, 8000, 60_000],
     [emailDeliveryTick, 9000, 60_000],

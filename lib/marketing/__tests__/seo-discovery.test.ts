@@ -8,7 +8,7 @@ const FEATURE_FLAG_INFRA = /feature[- ]flags? infra|openfeature/i
 describe('pre-publish brand discovery copy', () => {
   it('keeps FixFlags first on the official homepage snippet', () => {
     assert.match(SEO.home.title, /^FixFlags/)
-    assert.match(SEO.home.title, /Catch website issues before they cost you customers\./)
+    assert.match(SEO.home.title, /Know what broke\. Know how to fix it\./)
     assert.match(SEO.home.description, /Check your website for free/)
     assert.match(SEO.home.description, /scheduled checks/)
     assert.doesNotMatch(SEO.home.description, FEATURE_FLAG_INFRA)

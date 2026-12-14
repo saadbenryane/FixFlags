@@ -233,7 +233,7 @@ export const SITE_BOARD_COPY = {
  * render these facts; they do not translate storage or pipeline state.
  */
 export const SITE_PRESENTATION_COPY = {
-  firstWatchCheckPending: 'First check pending',
+  firstWatchCheckPending: 'First scheduled check pending',
   fullReviewDelayed: 'Full review delayed',
   result: {
     checking: 'Checking',

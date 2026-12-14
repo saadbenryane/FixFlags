@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation'
+import { releaseConfig } from '@/lib/integrations/release-app'
 import { loadSiteHome } from '@/lib/sites/application/queries'
 import { requireSitePageAccess } from '@/lib/sites/page-access'
 import { SiteBoard } from '@/components/sites/SiteBoard'
@@ -39,5 +40,5 @@ export default async function SiteDashboardPage({
   const paramsView = new URLSearchParams()
   for (const [key, value] of Object.entries({ view, category, flag })) if (typeof value === 'string') paramsView.set(key, value)
   const location = readWorkspaceLocation(paramsView)
-  return <SiteBoard siteId={resolvedId} initial={home} viewMode={location.viewMode} initialCategory={location.selectedCard} initialFlag={location.selectedFlag} />
+  return <SiteBoard siteId={resolvedId} initial={home} releaseHistory={access.decision.role === 'owner' && Boolean(releaseConfig())} viewMode={location.viewMode} initialCategory={location.selectedCard} initialFlag={location.selectedFlag} />
 }

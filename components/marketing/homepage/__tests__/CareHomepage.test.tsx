@@ -215,7 +215,7 @@ describe('comprehensive homepage experience', () => {
   })
   it('leads with the promise, two URL entries, and the sample story instead of the dashboard', () => {
     render(<CareHomepage />)
-    expect(screen.getByRole('heading', { level: 1, name: 'Catch website issues before they cost you customers.' })).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Know what broke. Know how to fix it.' })).toBeVisible()
     const example = screen.getByRole('complementary', { name: C.hero.example.label })
     expect(within(example).getByText(C.hero.example.issue)).toBeVisible()
     fireEvent.click(within(example).getByText(C.hero.example.action))

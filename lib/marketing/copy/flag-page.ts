@@ -5,7 +5,16 @@ export const FLAG_PAGE_COPY = {
   pages: (count: number) => `${count} pages`,
   viewAll: (count: number) => `See all ${count} pages`,
   observed: 'What happened',
+  response: (path: string, status: number) => status === 200
+    ? `${path} returned HTTP 200, but the page showed a missing-page message.`
+    : `${path} returned HTTP ${status} (${status === 410 ? 'gone' : 'page not found'}).`,
+  lastPassed: 'Last passed',
+  detected: 'Failure observed',
+  observationWindow: 'The link failed between these checks. The exact time and cause are unknown.',
+  nextStep: 'Check the address. If it’s correct, restore the page or redirect the link.',
   expected: 'What should happen',
+  reviewReleases: 'Review the deployment in Timeline',
+  criteria: 'How to verify the fix',
   details: 'Technical details',
   foundBy: 'Found by',
   found: 'Found',

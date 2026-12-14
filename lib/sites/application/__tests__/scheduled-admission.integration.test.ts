@@ -433,6 +433,90 @@ run('scheduled admission against the current monitoring claim', () => {
     await prisma.project.update({ where: { id: projectId }, data: { watchNextRunAt: scheduledAt, watchLeaseUntil: null } })
   }
 
+  it('admits only the fifth combined release, preserves replay and resets with the billing window', async () => {
+    const { requestDeployCheck } = await import('../deploy-check')
+    const { deployUsage } = await import('@/lib/billing/deploy-allowance')
+    const { calendarMonthUtc } = await import('@/lib/billing/usage-period')
+    const period = calendarMonthUtc(new Date())
+    await prisma.user.update({ where: { id: userId }, data: { accountPricedSubscription: true,
+      usagePeriodStart: period.start, usagePeriodEnd: period.end } })
+    await prisma.runRequest.createMany({ data: Array.from({ length: 4 }, (_, i) => ({
+      projectId, requestedByUserId: userId, source: i % 2 ? 'DEPLOYMENT' as const : 'INTEGRATION' as const,
+      idempotencyKey: randomUUID(), status: 'COMPLETED' as const,
+    })) })
+    const send = (deployment: string) => requestDeployCheck({ userId, url: 'https://example.com/', deployment })
+    const results = await Promise.allSettled([send('release-a'), send('release-b')])
+    expect(results.filter(row => row.status === 'fulfilled')).toHaveLength(1)
+    const fifth = results[0].status === 'fulfilled' ? 'release-a' : 'release-b'
+    expect(await send(fifth)).toMatchObject({ reused: true })
+    expect(await deployUsage(prisma, userId, period.start)).toMatchObject({ used: 5, remaining: 0 })
+    await prisma.runRequest.updateMany({ where: { projectId }, data: { status: 'COMPLETED' } })
+    await prisma.audit.updateMany({ where: { projectId }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    await expect(send('release-six')).rejects.toMatchObject({ status: 429 })
+    expect(await deployUsage(prisma, userId, period.end)).toMatchObject({ used: 0, remaining: 5 })
+    expect(queue.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks a signed production release once and stops queued work on disconnect', async () => {
+    const { createHmac } = await import('node:crypto')
+    const { NextRequest } = await import('next/server')
+    const { POST } = await import('@/app/api/webhooks/github/route')
+    const { dispatchReleases } = await import('@/lib/integrations/release-worker')
+    const { coordinateProgressiveAudit } = await import('@/lib/audit/progressive/runtime')
+    for (const key of ['ID', 'CLIENT_ID', 'CLIENT_SECRET', 'PRIVATE_KEY', 'SLUG', 'WEBHOOK_SECRET']) vi.stubEnv('RELEASE_APP_' + key, 'fixture')
+    vi.stubEnv('RELEASE_APP_ENABLED', 'true')
+    try {
+      const binding = await prisma.releaseBinding.create({ data: { projectId, userId, installationId: '12',
+        repositoryId: '20', repository: 'shop/store', origin: 'https://example.com', connectedAt: new Date(Date.now() - 60000) } })
+      const sha = 'a'.repeat(40)
+      const submit = (type: string, data: object) => {
+        const body = JSON.stringify({ installation: { id: 12 }, repository: { id: 20, full_name: 'shop/store',
+          pushed_at: Math.floor(Date.now() / 1000) }, ...data })
+        return POST(new NextRequest('http://localhost/api/webhooks/github', { method: 'POST', body, headers: {
+          'x-github-event': type, 'x-hub-signature-256': 'sha256=' + createHmac('sha256', 'fixture').update(body).digest('hex'),
+        } }))
+      }
+      await submit('push', { ref: 'refs/heads/main', after: sha, deleted: false })
+      expect(await prisma.releaseCheck.count({ where: { bindingId: binding.id } })).toBe(0)
+      const live = { deployment: { environment: 'production', id: 13, sha }, deployment_status: {
+        environment_url: 'https://example.com', state: 'success', created_at: new Date().toISOString() } }
+      await Promise.all([submit('deployment_status', live), submit('deployment_status', live)])
+      expect(await prisma.releaseCheck.count({ where: { bindingId: binding.id } })).toBe(1)
+      await Promise.all([dispatchReleases(), dispatchReleases()])
+      const runs = await prisma.runRequest.findMany({ where: { projectId } })
+      expect(runs).toHaveLength(1)
+      expect(runs[0].source).toBe('DEPLOYMENT')
+      const { observedReleases } = await import('@/lib/integrations/release-observations')
+      const receipt = await prisma.releaseCheck.findFirstOrThrow({ where: { bindingId: binding.id } })
+      expect((await observedReleases(binding.id, userId, [receipt.id])).size).toBe(0)
+      // Simulate losing the worker response and restarting after the admission window.
+      await prisma.releaseCheck.update({ where: { id: receipt.id }, data: { status: 'pending', runId: null } })
+      await dispatchReleases(new Date(receipt.reportedAt.getTime() + 2 * 3600_000))
+      expect(await prisma.releaseCheck.findUnique({ where: { id: receipt.id } })).toMatchObject({ status: 'admitted', runId: runs[0].id })
+      expect(await prisma.runRequest.count({ where: { projectId } })).toBe(1)
+      const { deployUsage } = await import('@/lib/billing/deploy-allowance')
+      expect((await deployUsage(prisma, userId, scheduledAt)).used).toBe(1)
+      await submit('installation_repositories', { action: 'removed', repositories_removed: [{ id: 20 }] })
+      expect(await prisma.releaseCheck.count({ where: { bindingId: binding.id } })).toBe(0)
+      await coordinateProgressiveAudit(runs[0].auditId!)
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: runs[0].auditId! } }))
+        .toMatchObject({ status: 'FAILED', failureCode: 'MONITORING_ACCESS_ENDED', startedAt: null })
+      expect((await deployUsage(prisma, userId, scheduledAt)).used).toBe(0)
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('refuses deployments and retires queued automatic work when an owner pauses', async () => {
+    const admitted = await requestScheduledSiteRun(input())
+    await prisma.project.update({ where: { id: projectId }, data: { watchPausedAt: new Date() } })
+    await expect(requestSiteRun({ projectId, userId, scope: 'SITE', source: 'DEPLOYMENT', outcomeIds: [] }))
+      .rejects.toMatchObject({ status: 403 })
+    const { coordinateProgressiveAudit } = await import('@/lib/audit/progressive/runtime')
+    await coordinateProgressiveAudit(admitted.auditId!)
+    expect(await prisma.audit.findUniqueOrThrow({ where: { id: admitted.auditId! } }))
+      .toMatchObject({ status: 'FAILED', failureCode: 'MONITORING_ACCESS_ENDED', startedAt: null })
+    expect(await prisma.auditExecutionTask.count({ where: { auditId: admitted.auditId! } })).toBe(0)
+  })
+
   it('retires a queued scheduled check before creating any tasks when payment ends', async () => {
     const admitted = await requestScheduledSiteRun(input())
     await prisma.user.update({ where: { id: userId }, data: { subscriptionStatus: 'CANCELED' } })

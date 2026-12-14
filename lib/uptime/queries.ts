@@ -18,10 +18,10 @@ const projectionSelect = { id: true, ...uptimeStatusMonitorSelect, project: { in
 const statusProjectSelect = { ...uptimeStatusProjectSelect, watchTargetRevision: true,
   uptimeMonitor: { select: { id: true, ...uptimeStatusMonitorSelect } } } as const
 const incidentSelect = { id: true, targetUrl: true, reason: true, failureOrigin: true, failureStatusCode: true, recoveryStatusCode: true,
-  startedAt: true, confirmedAt: true, recoveredAt: true, supersededAt: true } as const
+  lastPassedAt: true, startedAt: true, confirmedAt: true, recoveredAt: true, supersededAt: true } as const
 
 function incidentView(row: Pick<UptimeIncident, keyof typeof incidentSelect>): UptimeIncidentView {
-  return { ...row, startedAt: row.startedAt.toISOString(), confirmedAt: row.confirmedAt.toISOString(),
+  return { ...row, lastPassedAt: row.lastPassedAt?.toISOString() ?? null, startedAt: row.startedAt.toISOString(), confirmedAt: row.confirmedAt.toISOString(),
     recoveredAt: row.recoveredAt?.toISOString() ?? null, supersededAt: row.supersededAt?.toISOString() ?? null }
 }
 

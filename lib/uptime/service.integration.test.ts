@@ -602,6 +602,9 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
         ...await loadUptimeHistory(uptimeReadSite(project)), scope: UPTIME_COPY.scope, limitation: UPTIME_COPY.limitation,
       } })
     }
+    const prior = new Date(originTime.getTime() - UPTIME_INTERVAL_MS)
+    await db().uptimeProbe.create({ data: { monitorId: monitor.id, version: monitor.version, targetUrl: monitor.targetUrl,
+      scheduledAt: prior, observedAt: prior, attempt: 1, ...online } })
     await executeUptimeProbe(job, async () => failed)
     expect(await db().uptimeIncident.count()).toBe(0)
     await expectCurrentHealth('could_not_verify')
@@ -623,7 +626,7 @@ describe.skipIf(!databaseUrl)('Uptime persistence and scheduling', () => {
     const otherOwner = await mcpCall({ ...user, id: 'other-owner' }, MCP_TOOLS.listOutcomes.name, { siteId: project.id, uptimeWindow: '24h' })
     expect(otherOwner.isError).toBe(true)
     const originalIncident = await db().uptimeIncident.findFirstOrThrow()
-    expect(originalIncident).toMatchObject({ failureStatusCode: 503, recoveryStatusCode: null })
+    expect(originalIncident).toMatchObject({ lastPassedAt: prior, failureStatusCode: 503, recoveryStatusCode: null })
     const originalNotification = await db().uptimeNotification.findFirstOrThrow()
     vi.setSystemTime(new Date(originTime.getTime() + 5 * SLOT_MINUTE_MS))
     await executeUptimeProbe({ ...job, scheduledAt: new Date().toISOString() }, async () => ({ ...online, result: 'UNKNOWN', reason: 'access_blocked' }))

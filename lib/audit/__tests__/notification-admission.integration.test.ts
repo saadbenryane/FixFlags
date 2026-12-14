@@ -59,6 +59,19 @@ run('Watch notification admission through the database ledger', () => {
       intentExpiresAt: session.expiresAt, status, ...(status === 'RUNNING' ? { executionToken: randomUUID(), leaseUntil: session.expiresAt } : {}) } })
   }
 
+  it('delivers an admitted release failure once without advancing the scheduled clock', async () => {
+    const { owner, project, audit } = await fixture()
+    await prisma.audit.update({ where: { id: audit.id }, data: { recheckTrigger: null, watchRegressionCount: null,
+      watchRecoveryCount: null, watchNotificationStatus: 'NOT_APPLICABLE' } })
+    await prisma.runRequest.create({ data: { projectId: project.id, auditId: audit.id, source: 'DEPLOYMENT',
+      requestedByUserId: owner.id, idempotencyKey: randomUUID(), context: { releaseNotification: 1 }, status: 'COMPLETED' } })
+    // Simulate a worker loss before explicit classification.
+    await retryPendingWatchNotifications()
+    await retryPendingWatchNotifications()
+    expect(provider.send).toHaveBeenCalledTimes(1)
+    expect((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).watchLastRunAt).toBeNull()
+  })
+
   it('blocks pending monitoring alerts after paid access ends', async () => {
     const { owner, audit } = await fixture()
     await prisma.user.update({ where: { id: owner.id }, data: { subscriptionStatus: 'CANCELED' } })

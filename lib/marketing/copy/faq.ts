@@ -66,12 +66,12 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'Do I have to keep running checks?',
     answer: 'With a paid plan, turn on monitoring once and FixFlags runs checks on your schedule. Choose which new problems and confirmed fixes you’d like to hear about by email.',
-    learnMore: { href: '/docs/site-care#watch', label: 'Set up monitoring' },
+    learnMore: { href: '/docs/site-care#monitoring', label: 'Set up monitoring' },
   },
   {
     question: 'When does monitoring start?',
     answer: PUBLIC_OFFER.setup,
-    learnMore: { href: '/docs/site-care#watch', label: 'Understand monitoring' },
+    learnMore: { href: '/docs/site-care#monitoring', label: 'Understand monitoring' },
   },
   {
     question: 'Do you record my visitors?',

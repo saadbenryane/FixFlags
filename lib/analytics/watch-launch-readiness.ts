@@ -1,3 +1,5 @@
+import { readScheduledContext } from '@/lib/sites/application/scheduled-observation'
+import { MONITORING_OVERDUE_GRACE_MS } from '@/lib/sites/monitoring-freshness'
 import { Prisma, type ReportCompleteness } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { isCustomerFlag } from '@/lib/audit/attention'
@@ -34,6 +36,7 @@ type WatchFlagEvidence = {
 export type WatchRunEvidence = {
   id: string
   projectId: string
+  context?: unknown
   requestedAt: Date
   completedAt: Date | null
   status: string
@@ -71,6 +74,10 @@ export type WatchLaunchReadiness = {
     observationDays: number
     /** These two receipt keys measure request-level counts. */
     scheduledExecutions: number
+    scheduleQuality: {
+      onTime: number; late: number; missingTiming: number; onTimePercent: number | null
+      fullComparable: number; comparablePercent: number | null; graceMs: number
+    }
     settledExecutions: number
     settledRequestsWithoutExecution: number
     targetFailuresExcluded: number
@@ -166,6 +173,16 @@ export function calculateWatchLaunchReadiness(input: {
     (run) => run.requestedAt >= windowStart && run.requestedAt <= input.asOf,
   )
   const settled = runs.filter((run) => run.requestedAt <= settlementCutoff)
+  // Never count an old request without a schedule receipt as on time.
+  let onTime = 0, late = 0
+  for (const run of settled) {
+    const receipt = readScheduledContext(run.context)
+    if (!receipt.success) continue
+    const lag = receipt.data.attemptedAt - receipt.data.scheduledAt
+    if (lag < 0) continue
+    if (lag <= MONITORING_OVERDUE_GRACE_MS) onTime++
+    else late++
+  }
   const targetFailures = settled.filter(validTargetFailure)
   const comparableRuns = settled.filter((run) => !validTargetFailure(run))
   const completedRequests = comparableRuns.filter(
@@ -195,6 +212,7 @@ export function calculateWatchLaunchReadiness(input: {
   const outcomeCoverage = { allRecordedConclusive: 0, mixed: 0, inconclusiveOnly: 0, noAssessments: 0, missingSelectedAssessments: 0 }
   const analysisCoverage = { FULL: 0, PARTIAL: 0, UNKNOWN: 0 }
   for (const execution of completedExecutions) analysisCoverage[execution.reportCompleteness] += 1
+  let fullComparable = 0
   let unchangedClearRuns = 0
   let unclassifiedQuietRuns = 0
   let quietViolations = 0
@@ -204,11 +222,12 @@ export function calculateWatchLaunchReadiness(input: {
     const assessments = run.assessments.filter(({ auditId, outcomeId }) =>
       auditId === audit.id && (selected.size === 0 || selected.has(outcomeId)),
     )
-    if (assessments.length < selected.size) {
+    if (new Set(assessments.map(a => a.outcomeId)).size < selected.size) {
       outcomeCoverage.missingSelectedAssessments += 1
       continue
     }
     const conclusive = assessments.filter(({ state }) => state === 'CLEAR' || state === 'FLAG').length
+    if (audit.reportCompleteness === 'FULL' && assessments.length === conclusive) fullComparable++
     if (assessments.length === 0) outcomeCoverage.noAssessments += 1
     else if (conclusive === 0) outcomeCoverage.inconclusiveOnly += 1
     else if (conclusive < assessments.length) outcomeCoverage.mixed += 1
@@ -340,6 +359,9 @@ export function calculateWatchLaunchReadiness(input: {
       observationDays: OBSERVATION_DAYS,
       scheduledExecutions: runs.length,
       settledExecutions: settled.length,
+      scheduleQuality: { onTime, late, missingTiming: settled.length - onTime - late,
+        onTimePercent: percentage(onTime, settled.length), fullComparable,
+        comparablePercent: percentage(fullComparable, comparableRuns.length), graceMs: MONITORING_OVERDUE_GRACE_MS },
       settledRequestsWithoutExecution: settled.filter(run => !run.audit).length,
       targetFailuresExcluded: targetFailures.length,
       terminalCompletions,
@@ -393,6 +415,7 @@ export async function loadWatchLaunchReadiness(
         id: true,
         projectId: true,
         requestedAt: true,
+        context: true,
         completedAt: true,
         status: true,
         leaseUntil: true,

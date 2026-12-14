@@ -11,9 +11,14 @@ export async function deployAllowanceReached(
   if ((source !== 'DEPLOYMENT' && source !== 'INTEGRATION') ||
       account.plan !== 'BUILDER' || !account.accountPricedSubscription) return false
   if (!account.usagePeriodStart) return true
+  return (await deployUsage(tx, account.id, account.usagePeriodStart)).remaining === 0
+}
+
+export async function deployUsage(tx: Pick<Prisma.TransactionClient, 'runRequest'>, userId: string, start: Date) {
   const used = await tx.runRequest.count({ where: {
-    requestedByUserId: account.id, source: { in: ['DEPLOYMENT', 'INTEGRATION'] },
-    requestedAt: { gte: account.usagePeriodStart },
+    requestedByUserId: userId, source: { in: ['DEPLOYMENT', 'INTEGRATION'] },
+    requestedAt: { gte: start },
+    OR: [{ errorCode: null }, { errorCode: { not: 'MONITORING_ACCESS_ENDED' } }],
   } })
-  return used >= PRO_DEPLOY_CHECKS
+  return { used, limit: PRO_DEPLOY_CHECKS, remaining: Math.max(0, PRO_DEPLOY_CHECKS - used) }
 }

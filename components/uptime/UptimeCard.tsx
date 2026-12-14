@@ -124,13 +124,18 @@ export function UptimeCard({ siteId, inactive, summary, summaryReadAt, verificat
           {validHistory.incidents.length ? <ul className={styles.incidents}>{validHistory.incidents.map(incident => <li key={incident.id}>
             <strong>{incident.recoveredAt ? C.recovered : incident.supersededAt ? C.targetChanged : C.incidentOpen}</strong>
             {incident.recoveredAt ? <span className={styles.duration} title={C.observedDuration(Math.max(0, Math.round((Date.parse(incident.recoveredAt) - Date.parse(incident.startedAt)) / 60_000)))}>{C.incidentDuration(Math.max(0, Math.round((Date.parse(incident.recoveredAt) - Date.parse(incident.startedAt)) / 60_000)))}</span> : null}
-            <dl className={styles.incidentTimes}><div><dt>{C.confirmed}</dt><dd><time dateTime={incident.confirmedAt}>{formatEvidenceTimestamp(incident.confirmedAt)}</time></dd></div>
+            <dl className={styles.incidentTimes}>
+              {incident.lastPassedAt ? <div><dt>{C.lastPassed}</dt><dd><time dateTime={incident.lastPassedAt}>{formatEvidenceTimestamp(incident.lastPassedAt)}</time></dd></div> : null}
+              <div><dt>{C.firstFailed}</dt><dd><time dateTime={incident.startedAt}>{formatEvidenceTimestamp(incident.startedAt)}</time></dd></div>
+              <div><dt>{C.confirmed}</dt><dd><time dateTime={incident.confirmedAt}>{formatEvidenceTimestamp(incident.confirmedAt)}</time></dd></div>
               {incident.recoveredAt ? <div><dt>{C.recovered}</dt><dd><time dateTime={incident.recoveredAt}>{formatEvidenceTimestamp(incident.recoveredAt)}</time></dd></div> : null}</dl>
-            <details className={styles.probeDetails}><summary>{C.probeDetails}</summary><p>{incident.targetUrl}</p>
+            <div className={styles.explanation}>
               <p>{uptimeFailureDetail(incident) ?? C.states.unknown}</p>
+              {!incident.recoveredAt && !incident.supersededAt && (incident.failureStatusCode ?? 0) >= 500 ? <p>{C.causeUnknown}</p> : null}
               {incident.recoveredAt && incident.recoveryStatusCode != null ? <p>{C.recoveryEvidence(incident.recoveryStatusCode)}</p> : null}
               {!incident.recoveredAt && !incident.supersededAt ? <p>{uptimeFailureAction(incident)}</p> : null}
-            </details>
+            </div>
+            <details className={styles.probeDetails}><summary>{C.probeDetails}</summary><p>{incident.targetUrl}</p></details>
           </li>)}</ul> : <p className="text-sm text-muted-foreground">{C.noIncidents}</p>}
         </section>
         <details className={styles.periods}><summary>{C.history}<ChevronDown size={15} aria-hidden /></summary>

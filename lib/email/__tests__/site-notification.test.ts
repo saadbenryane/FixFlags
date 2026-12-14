@@ -23,6 +23,26 @@ import { load } from 'cheerio'
 describe('combined Site notification', () => {
   afterEach(() => vi.unstubAllEnvs())
 
+  it('puts the missing destination, remedy and check time before a technical prompt', () => {
+    const mail = renderSiteNotification({ projectId: 'site', url: 'https://example.com/', name: null,
+      checkedAt: new Date('2026-12-14T14:00:00Z'), regressions: [{ id: 'flag', checkId: 'broken-internal-links',
+        problem: 'The “Get a quote” link opens a missing page', missingPage: { path: '/quote', status: 404 },
+        repairPrompt: 'Technical details' }], recoveries: [] })
+    expect(mail.subject).toBe('Broken link on example.com')
+    expect(mail.text).toContain('/quote returned HTTP 404')
+    expect(mail.text).toContain('Restore the page')
+    expect(mail.text).toContain('Checked')
+    expect(mail.text.indexOf('Checked')).toBeLessThan(mail.text.indexOf('Technical details'))
+    expect(mail.text.match(/Get a quote/g)).toHaveLength(1)
+  })
+  it('explains a missing page with HTTP 200 and omits credentials from the source URL', () => {
+    const mail = renderSiteNotification({ projectId: 'site', url: 'https://example.com/', name: null, checkedAt: null,
+      regressions: [{ id: 'flag', checkId: 'broken-internal-links', problem: 'The link opens a missing page',
+        pageUrl: 'https://user:private@example.com/start?token=secret#private', missingPage: { path: '/quote', status: 200 } }], recoveries: [] })
+    expect(mail.text).toContain('/quote returned HTTP 200 but showed a missing-page message')
+    expect(mail.text).toContain('https://example.com/start')
+    expect(mail.text + mail.html).not.toMatch(/private|secret/)
+  })
   it('returns to the originating app instead of sending verification customers to production', () => {
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.fixflags.test/')
     const message = siteNotificationEmail({ projectId: 'site-1', url: 'https://example.com', name: null, checkedAt: null,
