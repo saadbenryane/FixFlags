@@ -568,13 +568,13 @@ describe('SiteBoard chrome', () => {
     const rendered = render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={initial} viewMode="pages" /></MeProvider>)
     try {
       const button = screen.getByRole('button', { name: 'Watch this page (/checkout)' })
-      expect(button).toHaveAccessibleDescription('A page check tells you whether the page opens.')
+      expect(button).toHaveAccessibleDescription(/availability check tests whether a page opens.*other Flags/)
       button.focus()
       fireEvent.click(button)
-      const link = await screen.findByRole('link', { name: 'View page check (/checkout)' })
+      const link = await screen.findByRole('link', { name: 'View availability check (/checkout)' })
       expect(link).toHaveFocus()
       expect(link).toHaveAttribute('href', '/sites/p_example/outcomes/checkout-check?view=pages')
-      expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
+      expect(screen.getByRole('link', { name: 'View monitoring options' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
       expect(fetch).toHaveBeenCalledWith('/api/sites/p_example/outcomes', expect.objectContaining({
         method: 'POST', body: JSON.stringify({ action: 'watch-recorded-page', auditId: 'audit-1', pageUrl }),
       }))
@@ -936,7 +936,7 @@ describe('SiteBoard chrome', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows saved findings without an optional review warning', async () => {
+  it('explains unavailable AI review once alongside saved results without suggesting a failed run', async () => {
     render(
       <MeProvider initialUser={null}>
         <SiteBoard
@@ -953,7 +953,7 @@ describe('SiteBoard chrome', () => {
         />
       </MeProvider>
     )
-    expect(screen.queryByText(/written summary|analysis incomplete/i)).not.toBeInTheDocument()
+    expect(screen.getByText(AUDIT_ERRORS.aiReviewUnavailable)).toBeVisible()
     expect(screen.queryByText('Check failed')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(screen.getByText('Headline does not convey usage context')).toBeVisible()

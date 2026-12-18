@@ -53,6 +53,16 @@ describe('BoardCard chrome', () => {
     expect(screen.queryByText('0 Flags')).not.toBeInTheDocument()
   })
 
+  it('uses the visible status once and explains partial coverage without repeating it', () => {
+    const partial = SITE_ACTION_COPY.execution.partialStatus
+    render(<BoardCard compact name="Search" icon="search" state="unknown" status={partial}
+      answer={SITE_BOARD_COPY.partialNoFlags} incompleteReason={SITE_BOARD_COPY.cardCheckIncomplete} onOpen={vi.fn()} />)
+    const card = screen.getByRole('button', { name: 'Open Search' })
+    expect(card.textContent?.split(partial)).toHaveLength(2)
+    expect(card).toHaveAccessibleDescription(/Partially checked.*completed checks found no Flags/)
+    expect(card).not.toHaveTextContent(SITE_BOARD_COPY.cardCheckIncomplete)
+  })
+
   it('reduces a completed zero-Flag category to its name and count', () => {
     const open = vi.fn()
     render(<BoardCard compact name="Security" icon="security" state="healthy" status="Checked" answer="Pages use HTTPS" detail="Certificate checked" onOpen={open} />)

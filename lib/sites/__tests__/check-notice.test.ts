@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy-barrel'
-import { siteCheckNotice } from '@/lib/sites/check-notice'
+import { siteCheckNotice, siteReviewNote } from '@/lib/sites/check-notice'
 import { buildCoverageFacts } from '@/lib/sites/coverage'
 import { siteCardHealth } from '@/lib/sites/site-health'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
@@ -29,6 +29,14 @@ describe('site check notice', () => {
     expect(siteCheckNotice({ status: 'CHECKING', failureCode: null })).toBeNull()
     expect(siteCheckNotice({ status: 'COMPLETED', failureCode: 'AI_PROVIDER_NOT_CONFIGURED' })).toBeNull()
     expect(siteCheckNotice({ status: null, failureCode: null })).toBeNull()
+  })
+
+  it('limits the review note to saved checks with a known review gap', () => {
+    const failureCode = 'AI_PROVIDER_REJECTED'
+    expect(siteReviewNote({ status: 'COMPLETED', failureCode })).toBe(AUDIT_ERRORS.aiReviewUnavailable)
+    expect(siteReviewNote({ status: 'COMPLETED', failureCode: 'AI_CONTRACT_INVALID' })).toBe(AUDIT_ERRORS.partialAiReviewContract)
+    expect(siteReviewNote({ status: 'COMPLETED', failureCode: null })).toBeUndefined()
+    for (const status of ['FAILED', 'CHECKING', null]) expect(siteReviewNote({ status, failureCode })).toBeUndefined()
   })
 
   it('does not call a failed check with no flags a first look', () => {

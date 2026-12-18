@@ -9,6 +9,7 @@ import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
 import { CHECK_ARTWORK } from '@/lib/marketing/check-artwork'
 import { MarketingSectionHeader } from '../MarketingSectionHeader'
+import { useNearViewport } from './useNearViewport'
 import { AREA_ICONS } from './check-area-icons'
 import s from './CareHomepage.module.css'
 import t from './HomepageCheckCoverage.module.css'
@@ -16,7 +17,11 @@ import t from './HomepageCheckCoverage.module.css'
 type CheckArea = typeof C.checks.areas[number]['id']
 
 function CheckArtwork({ area }: { area: keyof typeof CHECK_ARTWORK }) {
-  return <div className={t.artwork} aria-hidden="true"><Image src={CHECK_ARTWORK[area]} alt="" width={1254} height={1254} quality={82} sizes={area === 'conversion' ? '(max-width: 639px) 160px, 288px' : '(max-width: 639px) 128px, 176px'} /></div>
+  const anchor = useRef<HTMLDivElement>(null)
+  const near = useNearViewport(anchor)
+  return <div ref={anchor} className={t.artwork} aria-hidden="true">
+    {near && <Image src={CHECK_ARTWORK[area]} alt="" width={1254} height={1254} quality={82} sizes={area === 'conversion' ? '(max-width: 639px) 160px, 288px' : '(max-width: 639px) 128px, 176px'} />}
+  </div>
 }
 
 function CheckExample({ area }: { area: CheckArea }) {

@@ -13,8 +13,8 @@ export const SITE_RESULTS_GATE = {
   },
   ready: {
     title: (host: string) => host,
-    body: 'Free check of one public page.',
-    passed: 'The page responded and the basic page settings were present. Next, try the main link a visitor would use.',
+    body: 'Preview of your public page check.',
+    passed: 'These page basics passed. Other checks may still have found issues.',
   },
   noObservations: {
     title: (host: string) => `No results to show for ${host}`,
@@ -38,7 +38,7 @@ export const SITE_RESULTS_GATE = {
   },
   stages: ['Opening your page', 'Checking the page', 'Reviewing observations', 'Preparing your results'] as const,
   progressDetails: 'Check progress',
-  observations: 'What we observed',
+  observations: 'Page basics',
   firstAction: 'Start here',
   nextAction: 'Next step',
   attention: 'Needs attention',
@@ -89,7 +89,7 @@ export const SITE_RESULTS_GATE = {
   },
   signUp: 'Save this check for free',
   claim: 'Save this check to your account',
-  saveNote: 'Keep this report and recheck fixes for free during beta. Automatic checks and alerts require a paid plan.',
+  saveNote: 'Save this check to see the full report and get fix instructions for any Flags. Automatic checks and alerts require a paid plan.',
   savePendingNote: 'Keep this check in your account while it runs.',
   saveEmptyNote: 'Save this check to revisit it from your account.',
   saveFailedNote: 'Save this run to keep any available evidence and retry from your account.',

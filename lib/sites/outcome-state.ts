@@ -8,6 +8,10 @@ export type { CustomerOutcomeState }
 /** Shown until reconcile stores an assessment. Home does not treat this placeholder as a result. */
 export const UNASSESSED_OUTCOME_SUMMARY = 'Not verified yet.'
 
+export function isDefaultAvailability(outcome: { kind: string; inferenceSource: string; name: string }): boolean {
+  return outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads'
+}
+
 export function flagMatchesOutcome(
   flag: { id: string; improvementId?: string | null; outcomeId?: string | null; relatedOutcome?: { id: string } | null; pageUrl?: string | null; checkId?: string | null },
   outcome: { id?: string; flagId: string | null; pageUrls: string[]; kind: string },

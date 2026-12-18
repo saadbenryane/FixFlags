@@ -8,7 +8,8 @@ import { OutcomeStateLabel } from '@/components/sites/OutcomeStateLabel'
 import { SiteShell } from '@/components/sites/SiteShell'
 import { OUTCOME_DETAIL_COPY } from '@/lib/marketing/copy-barrel'
 import { loadSiteHome } from '@/lib/sites/application/queries'
-import { customerMechanismLabel, outcomeRelatedFlags, outcomeCoverageLabel, outcomeFreshnessDisclosure } from '@/lib/sites/outcome-state'
+import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
+import { isDefaultAvailability, customerMechanismLabel, outcomeRelatedFlags, outcomeCoverageLabel, outcomeFreshnessDisclosure } from '@/lib/sites/outcome-state'
 import { loadSiteOutcomeDetail } from '@/lib/sites/outcomes'
 import { requireSiteResultsPage } from '@/lib/sites/page-access'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -47,7 +48,7 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
       actions={home.actions}
       siteId={home.site.siteId}
       activeRoute="home"
-      title={outcome.name}
+      title={isDefaultAvailability(outcome) ? SITE_ACTION_COPY.outcome.availability : outcome.name}
       description=""
       presentation={home.presentation}
       analysisView={home}
@@ -134,7 +135,7 @@ export default async function OutcomeDetailPage({ params, searchParams }: {
         <section aria-labelledby="outcome-flags-heading">
           <h2 id="outcome-flags-heading" className="text-lg font-semibold">{OUTCOME_DETAIL_COPY.flagsHeading}</h2>
           {relatedFlags.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground">{OUTCOME_DETAIL_COPY.noFlags}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{outcome.kind === 'AVAILABILITY' ? OUTCOME_DETAIL_COPY.noAvailabilityFlags : OUTCOME_DETAIL_COPY.noFlags}</p>
           ) : (
             <ul className="mt-3 space-y-2">
               {relatedFlags.map((flag) => (

@@ -1,7 +1,8 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useRef, type ComponentProps } from 'react'
+import { useNearViewport } from './useNearViewport'
 import type { HomepageDashboardPreview } from './HomepageDashboardPreview'
 import s from './CareHomepage.module.css'
 
@@ -28,20 +29,7 @@ const LazyDashboardPreview = dynamic(
  */
 export function HomepageDeferredDashboard({ eager = false, ...preview }: PreviewProps & { eager?: boolean }) {
   const anchor = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(eager)
-
-  useEffect(() => {
-    if (near) return
-    const element = anchor.current
-    if (!element || typeof IntersectionObserver === 'undefined') { setNear(true); return }
-    const observer = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return
-      observer.disconnect()
-      setNear(true)
-    }, { rootMargin: '600px 0px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [near])
+  const near = useNearViewport(anchor, eager)
 
   if (near) return <LazyDashboardPreview {...preview} />
   return <div ref={anchor}><DashboardPlaceholder /></div>

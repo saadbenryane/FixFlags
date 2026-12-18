@@ -37,10 +37,10 @@ import type { SiteHomeView } from '@/lib/sites/application/queries'
 import { outcomeCardFreshness,projectSiteBoard } from '@/lib/sites/board-view'
 import { type SiteCardArea } from '@/lib/sites/card-areas'
 import { cardExecution } from '@/lib/sites/card-execution'
-import { siteCheckNotice } from '@/lib/sites/check-notice'
+import { siteCheckNotice, siteReviewNote } from '@/lib/sites/check-notice'
 import { executeSiteAction } from '@/lib/sites/client-actions'
 import { useSiteAction } from '@/hooks/useSiteAction'
-import { outcomeCoverageLabel,UNASSESSED_OUTCOME_SUMMARY } from '@/lib/sites/outcome-state'
+import { isDefaultAvailability, outcomeCoverageLabel,UNASSESSED_OUTCOME_SUMMARY } from '@/lib/sites/outcome-state'
 import { siteDetailContextHref } from '@/lib/sites/workspace-location'
 import { helpHrefForFailureCode } from '@/lib/help/contextual'
 import { recoveryReplacesRecheck } from '@/lib/sites/execution-recovery'
@@ -128,7 +128,10 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
   // A view predating alert delivery has no evidence to report, which is
   // 'none' rather than a failure. Absent evidence is not a delivery problem.
   const alert = watch.alert ?? NO_ALERT_DELIVERY
-  const notice = siteCheckNotice({ status: view.audit.status, failureCode: view.audit.failureCode })
+  const notice = siteCheckNotice(view.audit)
+  const overviewNote = disconnected || currentReadUnavailable ? undefined
+    : checking ? liveActivityLine(view.executionProgress?.tasks) ?? SITE_ACTION_COPY.execution.live
+    : siteReviewNote(view.audit)
   // A Site can be checked on schedule and still never tell the customer anything.
   // The notice is stated rather than implied, because silence here reads as
   // "all clear" when it is the opposite.
@@ -220,7 +223,7 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
             copyReady={view.actions.copy !== 'available' || Boolean(primaryProblem.fix.trim())} technologies={technologies} reportedBuilder={reportedBuilder} onOpen={openFlag}
             // The answer points fix instructions at the owner's tool, so it is asked inside the fix card.
             builderQuestion={siteViewerManages(view.actions) && !detectedBuilder(technologies) ? <SiteBuilderQuestion siteId={siteId} onAnswer={setReportedBuilder} /> : null} /> : undefined} captures={view.captures ?? []} captureAvailability={view.captureAvailability} capturePriority summaryItems={summaryItems}
-          notice={checking && !disconnected && !currentReadUnavailable ? liveActivityLine(view.executionProgress?.tasks) ?? SITE_ACTION_COPY.execution.live : undefined}
+          notice={overviewNote}
           onSelectSummary={item => {
             if (item.id === 'pages') { openWorkspace('pages'); return }
             const target = document.querySelector<HTMLElement>('[data-attention="true"]') ?? document.getElementById('website-checks')
@@ -239,7 +242,7 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
             </div>
           </section> : null}
           trend={hasFlagTrend(monitoringPoints) ? <SiteMonitoringHistory variant="overview" points={monitoringPoints} events={timelineEvents} emptyMessage={B.noHistory} /> : null} uptime={ownsSite ? <div id="category-uptime" tabIndex={-1} className="rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><UptimeCard siteId={siteId} inactive={watch.state === 'off'} summary={view.uptime ?? null} summaryReadAt={view.readAt}
-          verification={confirmedOutcomes.filter(outcome => outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads').map(outcome => <OutcomeSummaryCard key={outcome.id}
+          verification={confirmedOutcomes.filter(isDefaultAvailability).map(outcome => <OutcomeSummaryCard key={outcome.id}
             compact layout="row" name={SITE_ACTION_COPY.outcome.availability} expectation={outcome.expectation ?? outcome.summary} coverage={outcomeCoverageLabel(outcome.environment, outcome.bindings)} href={siteDetailContextHref(`/sites/${siteId}/outcomes/${encodeURIComponent(outcome.id)}`, { siteId, viewMode, selectedCard }) as Route}
             answer={outcome.summary !== UNASSESSED_OUTCOME_SUMMARY ? outcome.summary : undefined} freshness={outcomeCardFreshness(outcome)}
             state={outcome.state} validUntil={outcome.validUntil} running={outcome.running} />)} /></div> : null}

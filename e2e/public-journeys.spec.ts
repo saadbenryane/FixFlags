@@ -9,6 +9,7 @@ import { CARE_HOME, HOMEPAGE_SAMPLE } from '@/lib/marketing/copy/care-homepage'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 import { ANALYTICS_CONSENT_COPY } from '@/lib/marketing/copy/legal'
 import { PRICING } from '@/lib/marketing/copy/plans'
+import { PRICING_TIERS } from '@/lib/marketing/copy/pricing-page'
 import { SITE_RESULTS_GATE as PREVIEW } from '@/lib/marketing/copy/site-results-gate'
 import { CHECK_VISITOR_HANDOFF } from '@/lib/audit/check-visitor-handoff'
 
@@ -242,13 +243,18 @@ test('auth and pricing entry points render without client errors', async ({ page
   pricingPage.on('pageerror', recordError)
   await pricingPage.goto('/pricing')
   await expect(pricingPage.getByRole('heading', { name: PRICING.headline })).toBeVisible()
-  await expect(pricingPage.getByRole('article', { name: 'Pro', exact: true })).toBeVisible()
-  await expect(pricingPage.getByRole('article', { name: 'Team', exact: true })).toBeHidden()
-  await pricingPage.locator('summary').filter({ hasText: PRICING.plannedPricingTitle }).click()
-  await expect(pricingPage.getByRole('article', { name: 'Pro', exact: true }).getByText('$49', { exact: true })).toBeVisible()
-  await pricingPage.getByRole('article', { name: 'Team', exact: true }).getByRole('link', { name: 'Join Team waitlist', exact: true }).click()
-  await expect(pricingPage).toHaveURL(/\/waitlist\/team$/)
-  await expect(pricingPage.getByRole('heading', { level: 1 })).toBeVisible()
+  const [free, pro] = PRICING_TIERS
+  await expect(pricingPage.getByRole('article')).toHaveCount(2)
+  for (const tier of [free, pro]) {
+    const plan = pricingPage.getByRole('article', { name: tier.name, exact: true })
+    await expect(plan.getByText(tier.price, { exact: true })).toBeVisible()
+    await expect(plan.getByRole('link', { name: tier.cta.label, exact: true })).toHaveAttribute('href', tier.cta.href)
+  }
+  if (!pro.available) {
+    await pricingPage.getByRole('link', { name: pro.cta.label, exact: true }).click()
+    await pricingPage.waitForURL(url => url.pathname === pro.cta.href)
+    await expect(pricingPage.getByRole('heading', { level: 1 })).toBeVisible()
+  }
   expect(errors).toEqual([])
 })
 

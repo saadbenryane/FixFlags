@@ -17,7 +17,7 @@ import { customerFindingLabel } from '@/lib/sites/finding-label'
 import { SiteFlagSelection } from './SiteFlagSelection'
 import { SitePromptCopyButton } from './SitePromptCopyButton'
 import { hasRepairGuidance } from '@/lib/improvements/repair-guidance'
-import { outcomeCoverageLabel,staleOutcomeRecovery,UNASSESSED_OUTCOME_SUMMARY } from '@/lib/sites/outcome-state'
+import { isDefaultAvailability, outcomeCoverageLabel,staleOutcomeRecovery,UNASSESSED_OUTCOME_SUMMARY } from '@/lib/sites/outcome-state'
 import { FileCheck } from 'lucide-react'
 import type { Route } from 'next'
 import Link from 'next/link'
@@ -47,11 +47,11 @@ export function SiteCategoryContent({ selected, selectedFlags, selectedRecommend
       copyAction: view.actions.copy !== 'available' || hasRepairGuidance(flag.fix) ? <SitePromptCopyButton siteId={siteId} flagId={flag.id} flagTitle={customerFindingLabel(flag)} availability={view.actions.copy} compact /> : null })) })) : []
   return (
       <SiteFlagSelection siteId={siteId} flags={selectedFlags} availability={view.actions.copy} area={selected?.id}>
-      {confirmedOutcomes.filter(outcome => !(outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads')).filter(outcome => selected?.id === (outcome.kind === 'AVAILABILITY' ? 'site' : 'conversion')).map((outcome) => (
+      {confirmedOutcomes.filter(outcome => !isDefaultAvailability(outcome)).filter(outcome => selected?.id === (outcome.kind === 'AVAILABILITY' ? 'site' : 'conversion')).map((outcome) => (
         <OutcomeSummaryCard
           key={outcome.id}
           compact
-          name={outcome.kind === 'AVAILABILITY' && outcome.inferenceSource !== 'user' && outcome.name === 'This page loads' ? SITE_ACTION_COPY.outcome.availability : outcome.name}
+          name={outcome.name}
           href={siteDetailContextHref(`/sites/${siteId}/outcomes/${encodeURIComponent(outcome.id)}`, origin) as Route}
           expectation={outcome.expectation ?? outcome.summary}
           answer={outcome.kind === 'AVAILABILITY' && outcome.state === 'CLEAR' ? MONITORING_COPY.pageClear : outcome.summary !== UNASSESSED_OUTCOME_SUMMARY ? outcome.summary : undefined}

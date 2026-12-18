@@ -33,7 +33,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/components/sites/SiteShell', () => ({
-  SiteShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SiteShell: ({ children, title }: { children: ReactNode; title: string }) => <div><h1>{title}</h1>{children}</div>,
 }))
 vi.mock('@/components/sites/SiteOutcomeActions', () => ({ SiteOutcomeActions: () => null }))
 
@@ -129,7 +129,7 @@ describe('Outcome proof card', () => {
 
     expect(screen.getByText('Purchase path')).toBeVisible()
     expect(screen.getByText('Form')).toBeVisible()
-    expect(screen.getByText('Page availability')).toBeVisible()
+    expect(within(screen.getByRole('region', { name: OUTCOME_DETAIL_COPY.evidenceHeading })).getByText('Page availability')).toBeVisible()
     expect(screen.getByText('Check')).toBeVisible()
     for (const time of document.querySelectorAll('time')) {
       expect(time).toHaveTextContent(clock!)
@@ -140,6 +140,13 @@ describe('Outcome proof card', () => {
     expect(screen.queryByText('Browser journey')).not.toBeInTheDocument()
     expect(screen.queryByText('Safe form')).not.toBeInTheDocument()
     expect(screen.queryByText('Custom signal')).not.toBeInTheDocument()
+  })
+
+  it.each([['browser', 'Page availability'], ['user', 'This page loads']])('uses a neutral heading for default checks and preserves %s names', async (inferenceSource, title) => {
+    mocks.loadSiteOutcomeDetail.mockResolvedValue({ ...await mocks.loadSiteOutcomeDetail(), inferenceSource })
+    render(await OutcomeDetailPage({ params: Promise.resolve({ siteId: 'site-1', outcomeId: 'outcome-1' }) }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title)
+    expect(screen.getByText(OUTCOME_DETAIL_COPY.noAvailabilityFlags)).toBeVisible()
   })
 
   it.each(['off', 'watching', 'paused', 'quota', 'delayed'] as const)(

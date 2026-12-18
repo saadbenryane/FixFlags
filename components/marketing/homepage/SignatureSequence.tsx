@@ -3,13 +3,15 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import type { Route } from 'next'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useNearViewport } from './useNearViewport'
 import { InteractiveButton } from '@/components/ui/interactive-controls'
 import { ArrowRight, BadgeCheck, Check, FileText, Flag, ScanSearch, Sparkles } from 'lucide-react'
 import { SIGNATURE_SEQUENCE as C } from '@/lib/marketing/copy/signature-sequence'
 import s from './SignatureSequence.module.css'
 
 const STEPS = C.steps
+const PHONE_IMAGE = { width: 780, height: 1520, sizes: '(max-width: 899px) 210px, 294px', quality: 82 }
 
 const STEP_ICONS = { check: ScanSearch, flag: Flag, fix: Sparkles, verify: BadgeCheck } as const
 
@@ -56,16 +58,9 @@ function Layers({ active }: { active: Step }) {
 
 export function SignatureSequence() {
   const [step, setStep] = useState<Step>('check')
-  const [seen, setSeen] = useState(false)
   const stage = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!stage.current || !('IntersectionObserver' in window)) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { setSeen(true); observer.disconnect() }
-    })
-    observer.observe(stage.current)
-    return () => observer.disconnect()
-  }, [])
+  const near = useNearViewport(stage)
+  const seen = useNearViewport(stage, false, '0px')
 
   return <section className={s.story} data-story aria-labelledby="story-title">
     <div className={s.walkthrough}>
@@ -89,10 +84,12 @@ export function SignatureSequence() {
     <figure id="story-preview" ref={stage} className={s.stage} data-step={step} data-seen={seen || undefined} aria-label={C.label}>
       <div className={s.phone}>
         <div className={s.screen}>
-          <Image src={C.phone.before} alt={step === 'verify' ? '' : C.phone.beforeAlt} width={780} height={1520} sizes="(max-width: 899px) 250px, 320px" quality={82} className={s.before} />
-          <Image src={C.phone.ready} alt="" width={780} height={1520} sizes="(max-width: 899px) 250px, 320px" quality={82} className={s.ready} />
-          <Image src={C.phone.home} alt="" width={780} height={1520} sizes="(max-width: 899px) 250px, 320px" quality={82} className={s.home} />
-          <Image src={C.phone.after} alt={step === 'verify' ? C.phone.afterAlt : ''} width={780} height={1520} sizes="(max-width: 899px) 250px, 320px" quality={82} className={s.after} />
+          <Image {...PHONE_IMAGE} src={C.phone.before} alt={step === 'verify' ? '' : C.phone.beforeAlt} className={s.before} />
+          {(near || seen) && <>
+            <Image {...PHONE_IMAGE} src={C.phone.ready} alt="" className={s.ready} />
+            <Image {...PHONE_IMAGE} src={C.phone.home} alt="" className={s.home} />
+          </>}
+          {(near || seen || step === 'verify') && <Image {...PHONE_IMAGE} src={C.phone.after} alt={step === 'verify' ? C.phone.afterAlt : ''} className={s.after} />}
           <span className={s.tap} aria-hidden="true" />
           <span className={s.ring} aria-hidden="true" />
           <span className={s.marker} aria-hidden="true"><Flag size={12} strokeWidth={2.6} /></span>

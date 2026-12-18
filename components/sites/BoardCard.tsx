@@ -252,11 +252,23 @@ export function BoardCard({
   if (compact && count === 0) {
     // While a check runs, describe only the running work. The previous result's
     // gaps belong to that result, not to the check in progress.
-    const description = [...new Set((checking ? [status ?? SITE_BOARD_COPY.checking]
-      : [status, incompleteReason, answer !== flagCountLabel(0) ? answer : null, detail]).filter(Boolean))].join('. ')
-    const content = <><span className={styles.title}><Icon size={17} aria-hidden />{name}</span><span className={styles.clearCount}>{/* While a check runs, the header owns the status; a card shows only its spinner. */}
-      {checking ? null : <span className={styles.compactStatus}>{state === 'healthy' && !incompleteReason ? flagCountLabel(0) : status}</span>}
-      <span className={`${styles.signal} ${SIGNAL_CLASS[checking ? 'checking' : state]} ${checking ? styles.checkingDot : ''}`} title={description}><i aria-hidden /></span><ArrowRight size={15} aria-hidden /></span><span id={statusId} className="sr-only">{description}</span></>
+    const label = checking ? status || SITE_BOARD_COPY.checking
+      : state === 'healthy' && !incompleteReason ? flagCountLabel(0) : status
+    const reason = label === SITE_ACTION_COPY.execution.partialStatus && incompleteReason === SITE_BOARD_COPY.cardCheckIncomplete
+      ? null : incompleteReason
+    const details = checking ? [] : [reason, answer, detail].filter(value => value && value !== label && value !== flagCountLabel(0))
+    const description = [...new Set(details)].join('. ')
+    const content = <>
+      <span className={styles.title}><Icon size={17} aria-hidden />{name}</span>
+      <span className={styles.clearCount}>
+        <span id={statusId} className={checking ? 'sr-only' : styles.compactStatus}>
+          {label}{description && <span className="sr-only">. {description}</span>}
+        </span>
+        <span className={`${styles.signal} ${SIGNAL_CLASS[checking ? 'checking' : state]} ${checking ? styles.checkingDot : ''}`}
+          title={description || label}><i aria-hidden /></span>
+        <ArrowRight size={15} aria-hidden />
+      </span>
+    </>
     const compactClass = `${styles.card} ${styles.compactSummary}`
     return onOpen ? <InteractiveButton type="button" className={compactClass} onClick={event => onOpen(event.currentTarget)} aria-label={`Open ${name}`} aria-describedby={statusId}>{content}</InteractiveButton>
       : href ? <Link className={compactClass} href={href as Route} aria-label={`Open ${name}`} aria-describedby={statusId}>{content}</Link>

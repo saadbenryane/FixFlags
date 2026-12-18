@@ -27,17 +27,17 @@ export const AUDIT_ERRORS = {
   partialAiReview:
     'Some fix guidance could not be written. The recorded evidence is still available.',
   aiReviewUnavailable:
-    'Our AI review was unavailable during this check, so some areas are only partly checked. Your recorded results are below. The next check completes them.',
+    'AI review was unavailable for this check. These results come from automated tests only.',
   partialAiReviewContract:
     'Some fix guidance failed a quality check and was not saved. The recorded evidence is still available.',
   triageDegradedAnonymous:
-    'Automated checks are complete. AI summary was unavailable for this run. Sign up to retry with full AI review and fix instructions.',
+    'AI review was unavailable. Save this check to keep the automated results.',
   triageDegradedSignedIn:
-    'Automated checks are complete. AI summary was unavailable for this run. Deterministic flags and screenshots are shown below.',
+    'AI review was unavailable. Your automated results are saved.',
   triageDegradedTimeout:
-    'This review ran out of time before the AI summary could finish. Deterministic checks and screenshots are shown below.',
+    'The AI review ran out of time. You can still see the automated results.',
   triageProviderNotConfigured:
-    'AI summary is unavailable because no provider key is configured on the scanner. Deterministic checks and fix steps are shown below.',
+    'AI review was unavailable. You can still see the automated results.',
   partialReport: 'Some optional evidence was unavailable. Unassessed rubrics are left unmeasured rather than inferred.',
   pageSpeedUnavailable: 'PageSpeed data was unavailable for this run.',
   urlRequired: 'Enter a URL like https://yoursite.com',

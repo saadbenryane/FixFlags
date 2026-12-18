@@ -40,7 +40,7 @@ export const SITE_BOARD_COPY = {
   reviewIncomplete: 'Prioritization couldn’t finish',
   cardCheckIncomplete: 'Some checks didn’t finish',
   /** A partial area with no Flags: never "0 Flags", which claims a clean result. */
-  partialNoFlags: 'No Flags in what finished',
+  partialNoFlags: 'The completed checks found no Flags',
   cardRetryExplanation: 'The saved results are still available. A new check will try the missing work again.',
   watchCard: 'Monitoring',
   watchCardOff: 'Off',
