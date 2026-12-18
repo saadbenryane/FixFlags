@@ -9,6 +9,7 @@ import {
   flagHasFixPrompt,
   type RankableFlag,
 } from '@/lib/audit/priority-flags'
+import { SITE_AGENT_COPY } from '@/lib/marketing/copy/site-agent'
 import { rubricLabel } from '@/lib/utils'
 import { compareFlagPriority, type FlagVerificationState } from '@/lib/sites/presentation'
 import type { UptimeStatus, uptimeAssessment } from '@/lib/uptime/status'
@@ -44,7 +45,7 @@ export class WorkspaceChatUnavailableError extends Error {
 
 const MAX_CHAT_TOKENS = 600
 
-export type ChatUptimeContext = { status: UptimeStatus; assessment: ReturnType<typeof uptimeAssessment> }
+export type ChatUptimeContext = { paused?: boolean; status: UptimeStatus; assessment: ReturnType<typeof uptimeAssessment> }
 
 export type WorkspaceChatInput = {
   message: string
@@ -467,7 +468,7 @@ const sourcedAnswer = (reply: string, flags: readonly Pick<ChatFlagContext, 'id'
 function buildAvailabilityReply(uptime: ChatUptimeContext | null): ProductAnswer {
   let reply: string
   if (!uptime) reply = 'Current uptime evidence is unavailable. Reachability has not been verified.'
-  else if (!uptime.status.enabled) reply = 'Uptime monitoring is paused. Resume monitoring to receive automatic availability checks.'
+  else if (!uptime.status.enabled) reply = uptime.paused ? SITE_AGENT_COPY.monitoringPaused : SITE_AGENT_COPY.monitoringOff
   else if (uptime.assessment?.state === 'FLAG') {
     reply = uptime.assessment.observedState === 'offline'
       ? 'The monitored page was unavailable in the latest uptime check. Open the uptime details to see the recorded failure. A fresh successful response confirms recovery.'
@@ -575,11 +576,13 @@ function buildUnresolvedReply(input: ChatProductQuestionInput): ProductAnswer {
   const ranked = rankObservationFlags(unresolved)
   const counts = formatSeverityCounts(countBySeverity(ranked))
   const summary = `${ranked.length} unresolved ${plural(ranked.length, 'flag')} on this review${counts}.`
-  const items = ranked.slice(0, MAX_LIST_ITEMS).map((flag, index) => {
-    const fixLine = flag.fix ? `   Fix: ${flag.fix}` : ''
-    return `${index + 1}. [${rubricLabel(flag.rubric)}, ${plainSeverity(flag.severity)}] ${flag.problem}${fixLine ? `\n${fixLine}` : ''}`
-  })
-  return sourcedAnswer([summary, ...items].join('\n'), ranked.slice(0, MAX_LIST_ITEMS))
+  const visible = ranked.slice(0, MAX_LIST_ITEMS)
+  const items = visible.map((flag, index) => [
+    SITE_AGENT_COPY.finding(index + 1, plainSeverity(flag.severity), rubricLabel(flag.rubric)),
+    flag.problem,
+    flag.fix.trim(),
+  ].filter(Boolean).join('\n'))
+  return sourcedAnswer([summary, ...items].join('\n\n'), visible)
 }
 
 function buildFixFirstReply(input: ChatProductQuestionInput): ProductAnswer {

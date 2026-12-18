@@ -32,6 +32,7 @@ async function loadWorkspaceChat(overrides?: {
   }))
   const mod = await import('@/lib/workspace/chat')
   return {
+    answerProductQuestion: mod.answerProductQuestion,
     runWorkspaceChat: mod.runWorkspaceChat,
     workspaceChatTokenUpperBound: mod.workspaceChatTokenUpperBound,
   }
@@ -210,5 +211,31 @@ describe('runWorkspaceChat', () => {
     const call = fakeCreate.mock.calls[0]![0]
     const userMessage = call.messages.find((m: { role: string }) => m.role === 'user')
     expect(userMessage.content).toContain('No Flags on this report yet.')
+  })
+})
+
+
+describe('recorded Site answers', () => {
+  const input = {
+    message: 'What needs attention?', learnings: [],
+    diff: { hasParent: false, fixed: [], regressed: [], newIssues: [] },
+    flags: flags.map(flag => ({ ...flag, fix: '1. Change the page.\n2. Recheck it.' })),
+  }
+
+  it('keeps numbered repair steps separate from ranked findings', async () => {
+    const { answerProductQuestion } = await loadWorkspaceChat()
+    const answer = answerProductQuestion(input)
+    expect(answer?.reply).toContain('2. Recheck it.\n\nFlag 2 ·')
+    expect(answer?.flagIds).toEqual(['flag-1', 'flag-2'])
+  })
+
+  it.each([false, true])('only calls uptime paused if the schedule was paused (%s)', async paused => {
+    const { answerProductQuestion } = await loadWorkspaceChat()
+    const { uptimeAssessment } = await import('@/lib/uptime/status')
+    const status = { enabled: false, targetUrl: 'https://example.com/', state: 'paused' as const,
+      incidentOpen: false, lastCheckedAt: null, nextCheckAt: null }
+    const answer = answerProductQuestion({ ...input, uptime: { status, assessment: uptimeAssessment(status, new Date()), paused } })
+    expect(answer?.reply).toContain(paused ? 'monitoring is paused' : 'monitoring is off')
+    expect(answer?.reply).not.toContain('Resume monitoring')
   })
 })

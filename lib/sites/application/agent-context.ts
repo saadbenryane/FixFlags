@@ -34,7 +34,7 @@ export async function loadSiteAgentContext(site: SiteRecord, selected?: SiteFlag
     const findingScope: NonNullable<WorkspaceChatInput['findingScope']> = { kind: selected ? 'flag' : 'site',
       currentCount: current.filter(flag => flag.verificationState !== 'verified').length,
       recentRecoveryCount: history.length + current.filter(flag => flag.verificationState === 'verified').length }
-    const uptime = status === undefined ? undefined : status ? { status, assessment: uptimeAssessment(status, now) } : null
+    const uptime = status === undefined ? undefined : status ? { status, paused: Boolean(site.watchPausedAt), assessment: uptimeAssessment(status, now) } : null
     return { flags, improvements, findingScope, uptime }
   })
 }
