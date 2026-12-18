@@ -136,7 +136,7 @@ function ConversationWindow(props: ConversationWidgetProps) {
     </Button>
     <Dialog.Root open={open} onOpenChange={value => { if (!value) close() }} modal={mobile}>
       <Dialog.Portal>
-        <Dialog.Content id="site-chat-window" style={viewport} className={styles.panel} aria-modal={mobile || undefined}
+        <Dialog.Content id="site-chat-window" data-site-chat={!props.supportOnly || undefined} style={viewport} className={styles.panel} aria-modal={mobile || undefined}
           onInteractOutside={event => event.preventDefault()}
           onOpenAutoFocus={event => {
             event.preventDefault()

@@ -64,6 +64,7 @@
   --destructive-control: 0 72% 43%;
   --destructive-foreground: 0 0% 98%;
   --success: 142 71% 45%;
+  --success-text: 146 75% 25%;
   --success-foreground: 0 0% 98%;
   --success-muted: 142 76% 96%;
   --success-border: 142 52% 85%;
@@ -238,6 +239,7 @@
   --destructive-control: 0 72% 43%;
   --destructive-foreground: 0 0% 98%;
   --success: 152 60% 48%;
+  --success-text: var(--success);
   --success-foreground: 0 0% 98%;
   --success-muted: 152 30% 11%;
   --success-border: 152 30% 20%;

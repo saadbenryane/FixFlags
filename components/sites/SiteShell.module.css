@@ -25,7 +25,18 @@
   .workspaceActions > button { position: relative; inset: auto; flex: none; width: 44px; height: 44px; }
 }
 @media (min-width: 768px) {
-.mobileAccount { display: none; }
+  .mobileAccount { display: none; }
+  /* Keep chat beside the wordmark, outside the scrollable report and its controls. */
+  .workspaceActions > button {
+    inset: calc(2rem - 22px) auto auto calc(var(--app-panel-width) - 1rem - 44px);
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-control);
+    background: hsl(var(--muted));
+    color: hsl(var(--foreground));
+    box-shadow: none;
+  }
+  .workspaceActions > button:hover { background: hsl(var(--accent)); }
 .withAccount { padding-left: var(--app-panel-width); }
 .canvas { padding: 24px var(--site-content-gutter) 48px; }
 }

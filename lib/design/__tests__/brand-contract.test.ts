@@ -81,7 +81,7 @@ describe('shared design contract', () => {
   it('generates resolvable semantic styles in both themes without changing board geometry or layers', async () => {
     const utilities = await postcss([tailwindcss({
       ...config,
-      content: [{ raw: 'bg-info-muted border-info-border bg-brand text-brand-foreground rounded-board-card rounded-board-panel rounded-control font-display z-background z-content z-skip-link z-navbar z-fab z-overlay z-dropdown z-modal z-tooltip', extension: 'html' }],
+      content: [{ raw: 'bg-info-muted border-info-border text-success bg-success bg-brand text-brand-foreground rounded-board-card rounded-board-panel rounded-control font-display z-background z-content z-skip-link z-navbar z-fab z-overlay z-dropdown z-modal z-tooltip', extension: 'html' }],
     })]).process('@tailwind utilities;', { from: undefined })
     const layers: Record<string, string> = {
       background: '-1', content: '10', 'skip-link': '100', navbar: '50',
@@ -103,6 +103,12 @@ describe('shared design contract', () => {
       expect(generated.get('.rounded-control')?.get('border-radius')).toBe('0.625rem')
       expect(generated.get('.bg-info-muted')?.get('background-color')).toContain(values.get('--info-muted'))
       expect(generated.get('.border-info-border')?.get('border-color')).toContain(values.get('--info-border'))
+      const successText = resolveVariables(values.get('--success-text')!, values)
+      expect(generated.get('.text-success')?.get('color')).toContain(successText)
+      expect(generated.get('.bg-success')?.get('background-color')).toContain(values.get('--success'))
+      for (const surface of ['--background', '--success-muted', '--card']) {
+        expect(contrast(hslHex(successText), hslHex(resolveVariables(values.get(surface)!, values)))).toBeGreaterThanOrEqual(4.5)
+      }
       expect(generated.get('.font-display')?.get('font-family')).toContain('Inter Tight Variable')
       for (const [layer, expected] of Object.entries(layers)) {
         expect(generated.get(`.z-${layer}`)?.get('z-index')).toBe(expected)

@@ -48,6 +48,9 @@ const config: Config = {
         '4xl': ['var(--text-4xl)', { lineHeight: 'var(--leading-heading)' }],
         '5xl': ['var(--text-5xl)', { lineHeight: 'var(--leading-display)' }],
       },
+      textColor: {
+        success: { DEFAULT: 'hsl(var(--success-text))' },
+      },
       colors: {
         border: 'hsl(var(--border))',
         'border-subtle': 'hsl(var(--border-subtle))',
