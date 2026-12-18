@@ -16,7 +16,7 @@ run('Site agent uptime attention', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable execution verifier')
-    userId = (await prisma.user.create({ data: { email: randomUUID() + '@agent-uptime.example' } })).id
+    userId = (await prisma.user.create({ data: { email: randomUUID() + '@agent-uptime.example', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })).id
     projectId = (await prisma.project.create({ data: { userId, canonicalHost: 'example.com', url: 'https://example.com/',
       name: 'Uptime evidence', watchInterval: 'WEEKLY' } })).id
     monitorId = (await prisma.uptimeMonitor.create({ data: { projectId, targetUrl: 'https://example.com/', state: 'offline',
@@ -28,13 +28,21 @@ run('Site agent uptime attention', () => {
   afterEach(async () => { vi.restoreAllMocks(); await prisma.user.deleteMany({ where: { id: userId } }) })
   const ask = (message: string) => sendSiteAgentMessage({ siteId: projectId, userId, requestKey: randomUUID(), message })
 
+  it('does not tell a free owner to resume monitoring or report an old incident as current', async () => {
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'FREE', subscriptionStatus: 'NONE' } })
+    const answer = await ask('What needs attention?')
+    expect(answer.reply).toContain('monitoring is off')
+    expect(answer.reply).not.toMatch(/paused|resume|offline|page was unavailable/i)
+    expect(model).not.toHaveBeenCalled()
+  })
+
   it.each(['What needs attention?', 'What should I do next?', "What's unresolved?"])(
     'answers the default monitoring question without a model or audit Flag: %s', async message => {
       const site = (await loadSiteRecord(projectId))!
       expect(uptimeAssessment(await loadUptimeSummary(site), new Date())?.state).toBe('FLAG')
       vi.spyOn(prisma.uptimeProbe, 'findMany').mockRejectedValue(new Error('Attention must not load probe history'))
       const answer = await ask(message)
-      expect(answer.reply).toContain('offline')
+      expect(answer.reply).toContain('The monitored page was unavailable in the latest uptime check')
       expect(answer.reply).not.toContain('nothing to fix')
       expect(model).not.toHaveBeenCalled()
       expect(answer.citations).toEqual([expect.objectContaining({ type: 'watch', id: projectId,
@@ -62,7 +70,7 @@ run('Site agent uptime attention', () => {
       if (state === 'retargeted') await prisma.project.update({ where: { id: projectId }, data: { url: 'https://example.com/new-target' } })
       if (state === 'paused') await prisma.project.update({ where: { id: projectId }, data: { watchPausedAt: new Date() } })
       const answer = await ask('Is my website online?')
-      expect(answer.reply).toContain(state === 'online' ? 'found your website online' : state === 'paused' ? 'paused'
+      expect(answer.reply).toContain(state === 'online' ? 'The monitored page responded to the latest uptime check' : state === 'paused' ? 'paused'
         : state === 'checking' ? 'has not been confirmed' : 'currently unknown')
       expect(model).not.toHaveBeenCalled()
       if (state === 'online') expect((await ask('What should I do next?')).reply).not.toContain('nothing to fix')
@@ -74,8 +82,8 @@ run('Site agent uptime attention', () => {
       severity: 'CRITICAL', problem: 'Page title is missing', evidence: 'The captured title is empty.',
       whyItMatters: 'The page is difficult to identify.', fix: 'Add a descriptive title.', confidence: 1, position: 0 } })
     const answer = await ask('What should I do next?')
-    expect(answer.reply.indexOf('offline')).toBeGreaterThanOrEqual(0)
-    expect(answer.reply.indexOf('offline')).toBeLessThan(answer.reply.indexOf(flag.problem))
+    expect(answer.reply.indexOf('The monitored page was unavailable')).toBeGreaterThanOrEqual(0)
+    expect(answer.reply.indexOf('The monitored page was unavailable')).toBeLessThan(answer.reply.indexOf(flag.problem))
     expect(answer.citations[0]).toMatchObject({ type: 'watch', id: projectId })
     expect(answer.citations).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'flag', id: flag.id }), expect.objectContaining({ type: 'watch', id: projectId }),
