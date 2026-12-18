@@ -82,7 +82,7 @@ export const CARE_HOME = {
     { id: 'cart', title: 'Sales and signups', example: 'A product never reaches the cart', href: '/product/conversion' },
     { id: 'availability', title: 'Website monitoring', example: 'A pricing page stops loading', href: '/product/website-monitoring' },
   ],
-  business: { action: 'See checks for your type of website' },
+  business: { heading: ['What matters most', 'on your website?'], action: 'See checks for your type of website' },
   questions: {
     title: 'Before you check',
     items: [

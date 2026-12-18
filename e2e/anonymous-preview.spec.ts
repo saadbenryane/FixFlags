@@ -44,6 +44,12 @@ test('a signed-out visitor can see and recheck a page failure before signup on a
   const originalSite = new URL(page.url()).pathname
   const recheck = page.getByRole('button', { name: PREVIEW.recheckPage, exact: true })
   await expect(recheck).toBeVisible({ timeout: 90_000 })
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 480 : 820 })
+    await expect(page.getByText(PREVIEW.firstAction, { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: test.info().outputPath('failure-' + width + '.png'), fullPage: true })
+  }
   const restored = await page.request.post(`${runtime.fixtureOrigin}/control`, {
     headers: { Authorization: `Bearer ${runtime.token}` }, data: { fixtureEnabled: true, broken: false, missingTitle: false },
   })
@@ -57,6 +63,11 @@ test('a signed-out visitor can see and recheck a page failure before signup on a
   await expect(heading).toBeInViewport({ ratio: 1 })
   await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 90_000 })
   await expect(page.getByText(PREVIEW.pageResponse.httpError(503))).toHaveCount(0)
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('restored-' + width + '.png'), fullPage: true })
+  }
   expect(new URL(page.url()).pathname).toBe(originalSite)
   await expect(page.getByRole('link', { name: PREVIEW.signUp })).toHaveAttribute('href', `/sign-up?next=${encodeURIComponent(originalSite)}`)
 })

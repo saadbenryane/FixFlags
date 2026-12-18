@@ -29,7 +29,7 @@ export const SITE_SETTINGS_COPY = {
   },
   journey: {
     title: 'Customer journey',
-    body: 'Choose what visitors should do first. FixFlags prioritizes that action in new reviews when it can assess it on the page.',
+    body: 'Choose which links to check first in new reviews. Previously broken links keep priority.',
     label: 'What matters most?',
     automatic: 'Let FixFlags choose',
     options: { CONTACT: 'Getting in touch', SIGNUP: 'Signing up', PRICING: 'Comparing prices' },

@@ -53,7 +53,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     await expect(page.getByText(PREVIEW.pageResponse.success(200))).toBeVisible({ timeout: 90_000 })
     await expect(page.getByText(PREVIEW.checks['indexing-directive'].action)).toBeVisible({ timeout: 90_000 })
     await expect(page.getByText(PREVIEW.checks['title-presence'].action)).toBeVisible({ timeout: 90_000 })
-    await expect(page.getByRole('heading', { name: PREVIEW.ready.title('example.com') })).toBeVisible({ timeout: 150_000 })
+    await expect(page.getByRole('heading', { name: PREVIEW.ready.title('example.com'), exact: true })).toBeVisible({ timeout: 150_000 })
     const preview = await home()
     expect(preview.cache).toBe('private, no-store')
     expect(preview.body).toMatchObject({ kind: 'results_gate', state: 'ready', observations: expect.arrayContaining([

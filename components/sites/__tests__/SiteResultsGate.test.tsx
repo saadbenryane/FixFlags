@@ -170,6 +170,15 @@ describe('Site results gate', () => {
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
+  it('suggests the next visitor action only when all required observations pass', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
+      { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'passed' },
+      { check: 'description-presence', result: 'passed' }, { check: 'viewport-presence', result: 'passed' },
+    ] }} />)
+    expect(screen.getByText(C.ready.passed)).toBeVisible()
+    expect(screen.queryByText(C.firstAction)).toBeNull()
+  })
+
   it('shows all confirmed preview results without inheriting a broader coverage warning', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, limitedCoverage: true, observations: [
       { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'attention' },

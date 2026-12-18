@@ -1,4 +1,4 @@
-import { linkActions, type LinkAction } from '../checks/link-diagnosis'
+import { actionJourney, linkActions, type LinkAction } from '../checks/link-diagnosis'
 import { z } from 'zod'
 import { openCheckDestination, hasSuccessfulPublicGet, OPEN_CHECK_OUTCOMES, planOpenCheckDestinations, type OpenCheckObservation } from '../open-check'
 import { missingPublicLinkEvidence, publicLinkObservations, publicLinkUrls, publicLinkInventory, type PageLinkInventory } from '../checks/public-links'
@@ -76,6 +76,7 @@ export type DiscoveryMember = z.infer<typeof discoveryMemberSchema>
 export function planDiscoveryObservations(input: {
   origin: string; urls: string[]; ceiling: number;
   sources: Array<{ url: string; navigation?: PageLinkInventory | null }>;
+  journeyPriority?: readonly string[];
   retainedContexts?: ReadonlySet<string>;
   previousResponses?: ReadonlyMap<string, ReusedResponse>;
 }) {
@@ -96,7 +97,21 @@ export function planDiscoveryObservations(input: {
     else declaringPages.set(url, [source])
   }
   // Apply the request ceiling after matching source ownership and reusable evidence.
-  const important = input.urls.filter(url => declaringPages.get(url)?.some(page => page.actions.has(url)))
+  // Keep previously observed failures first. Spend remaining slots on the
+  // owner's chosen actions, then links prominent across several pages.
+  const priorities = input.journeyPriority ?? []
+  const important = input.urls.flatMap(url => {
+    let rank = priorities.length
+    let reach = 0
+    for (const page of declaringPages.get(url) ?? []) {
+      const action = page.actions.get(url)
+      if (!action) continue
+      reach++
+      const index = priorities.indexOf(actionJourney[action])
+      if (index >= 0) rank = Math.min(rank, index)
+    }
+    return reach ? [{ url, rank, reach }] : []
+  }).sort((a, b) => a.rank - b.rank || b.reach - a.reach).map(item => item.url)
   const candidates = planOpenCheckDestinations([...retained, ...important, ...input.urls], { origin: input.origin, ceiling: Infinity }).urls
   const destinations: DiscoveryMember[] = []
   let confirmationReserved = false

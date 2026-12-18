@@ -237,8 +237,9 @@ describe('Flag verification attempts', () => {
     render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
     expect(screen.getByText(/HTTP 200, but the page showed a missing-page message/)).toBeVisible()
     expect(screen.queryByText(/render_error/)).toBeNull()
-    expect(screen.getByText('Last passed').parentElement?.querySelector('time')).toHaveAttribute('datetime', missingPage.lastPassedAt.toISOString())
-    expect(screen.getByText('Failure observed').parentElement?.querySelector('time')).toHaveAttribute('datetime', missingPage.detectedAt.toISOString())
+    expect(screen.getByText('1d 1h between checks.')).toBeVisible()
+    expect(screen.getByText('Last passed').closest('dl > div')?.querySelector('time')).toHaveAttribute('datetime', missingPage.lastPassedAt.toISOString())
+    expect(screen.getByText('Failure observed').closest('dl > div')?.querySelector('time')).toHaveAttribute('datetime', missingPage.detectedAt.toISOString())
   })
 
   it.each(['still_open', 'could_not_verify', 'incomparable_scope'])('shows the recorded %s check in the full Flag view', async result => {

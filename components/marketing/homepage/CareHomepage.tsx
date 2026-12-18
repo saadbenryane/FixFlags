@@ -112,9 +112,9 @@ export function CareHomepage({ dashboardOnly = false, lazy = false }: { dashboar
     {dashboardOnly ? <HomepageDeferredDashboard eager={!lazy} {...previewActions} /> : <>
     <HomepageHero />
     <HomepageOutcomes />
+    <HomepageBusiness />
     <SignatureSequence />
     <HomepageCheckCoverage />
-    <HomepageBusiness />
     <HomepageFixHandoff onCopy={(source, prompt) => void copyFlag(source, prompt)} copyResult={copyResult} manualPrompt={selected === null ? manualPrompt : null} />
     <HomepageLoopSection onOpenFlag={trigger => { openCard('site'); setFlag('availability'); opener.current = trigger }} />
     <HomepageQuestions />

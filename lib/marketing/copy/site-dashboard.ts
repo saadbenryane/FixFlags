@@ -3,7 +3,7 @@ import type { ReviewDiscoveryCoverage } from '@/lib/audit/review-coverage'
 export const SITE_DASHBOARD_COPY = {
   openInCursor: 'Open in Cursor',
   openInCursorNote: 'Cursor shows the instructions and waits for you to send them.',
-  agentHandoff: 'Or let your coding agent read this Flag over MCP and ask for the recheck.',
+  agentReview: 'Ask my connected agent',
   agentHandoffAction: 'Connect an agent',
   verifiedReceipt: {
     stamp: 'Verified',

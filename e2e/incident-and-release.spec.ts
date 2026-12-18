@@ -1,3 +1,5 @@
+import { readMcpResponse } from '../fixflags-cli/src/mcp-response'
+import { generateApiKey } from '../lib/security/api-keys'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
@@ -6,6 +8,9 @@ import { hashPassword } from 'better-auth/crypto'
 import { PUBLIC_LINK_VERIFICATION_RULE, publicLinkContext } from '../lib/audit/checks/destination-evidence'
 import { RELEASE_COPY as releases } from '../lib/marketing/copy/release-checks'
 import { SITE_AGENT_COPY } from '../lib/marketing/copy/site-agent'
+import { SITE_SETTINGS_COPY } from '../lib/marketing/copy/site-settings'
+import { SITE_DASHBOARD_COPY } from '../lib/marketing/copy/site-dashboard'
+import { flagAgentReview } from '../lib/marketing/copy/ai-connection'
 import { CARE_HOME } from '../lib/marketing/copy/care-homepage'
 
 async function recordChecks(db: PrismaClient, userId: string, projectId: string, flagId: string) {
@@ -53,7 +58,7 @@ async function review(page: Page, name: string) {
     await page.evaluate(() => document.fonts.ready)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBe(0)
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
-    expect(axe.violations.map(v => [v.id, v.nodes.map(node => node.target)]), name).toEqual([])
+    expect(axe.violations.map(v => [v.id, v.nodes.map(node => [node.target, node.failureSummary])]), name).toEqual([])
     await page.screenshot({ path: test.info().outputPath(name + '-' + width + '.png'), fullPage: name !== 'home',
       style: 'nextjs-portal { display: none !important }', animations: 'disabled' })
   }
@@ -118,6 +123,52 @@ test('an owner follows the alert, copies a fix and reviews the production releas
     await expect(exact('Preview')).toBeFocused()
     await page.getByRole('button', { name: 'Copy fix', exact: true }).press('Enter')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('/quote')
+
+    const confirmation = page.getByRole('button', { name: 'Dismiss confirmation', exact: true })
+    await expect(confirmation).toBeVisible()
+    await expect(page.locator('[data-sonner-toast]').filter({ has: confirmation })).toHaveCSS('opacity', '1')
+    const feedback = await new AxeBuilder({ page }).include('[data-sonner-toast]').withRules(['color-contrast']).analyze()
+    expect(feedback.violations.map(v => v.nodes.map(node => node.failureSummary))).toEqual([])
+    await confirmation.click()
+    await expect(confirmation).toHaveCount(0)
+    const request = flagAgentReview(projectId, flagId)
+    await page.locator('summary').filter({ hasText: SITE_DASHBOARD_COPY.agentReview }).press('Enter')
+    await expect(page.getByLabel(request.label)).toBeVisible()
+    await expect(page.getByLabel(request.label)).toHaveValue(request.body)
+    await page.getByRole('button', { name: request.copy }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(request.body)
+    await review(page, 'agent')
+    // Exercise the copied arguments through the local MCP server with a short-lived, read-only key.
+    const { rawKey, ...key } = generateApiKey()
+    const issued = await db.apiKey.create({ data: { ...key, userId, name: 'Local review', scopes: ['flags:read'],
+      expiresAt: new Date(Date.now() + 60_000) } })
+    try {
+      const args = JSON.parse(request.body.match(/fixflags\.get_flag with (\{[^}]+\})/)![1])
+      const response = await fetch(new URL('/api/mcp', origin), {
+        method: 'POST', headers: { Authorization: 'Bearer ' + rawKey, 'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'fixflags.get_flag', arguments: args } }),
+      })
+      expect(response.status).toBe(200)
+      const reply = await readMcpResponse(response, 1)
+      expect(reply).toMatchObject({ result: { structuredContent: { repairBrief: { siteId: projectId, referenceFlagId: flagId } } } })
+    } finally {
+      await db.apiKey.delete({ where: { id: issued.id } })
+    }
+    await page.goto(`/sites/${projectId}/settings#watch`)
+    const focus = page.getByLabel(SITE_SETTINGS_COPY.journey.label)
+    await expect(page.locator('#watch')).toBeVisible()
+    await expect(focus).toBeVisible()
+    await review(page, 'monitoring')
+    const schedule = page.locator('#watch')
+    const pause = schedule.getByRole('button', { name: SITE_SETTINGS_COPY.pause, exact: true })
+    await pause.click()
+    await schedule.getByRole('button', { name: SITE_SETTINGS_COPY.resume, exact: true }).click()
+    await expect(pause).toBeVisible()
+    await focus.selectOption('PRICING')
+    await expect(focus).toHaveValue('PRICING')
+    await page.reload()
+    await expect(focus).toHaveValue('PRICING')
 
     await page.goto(`/sites/${projectId}?view=integrations`)
     await expect(exact(releases.history)).toBeVisible()

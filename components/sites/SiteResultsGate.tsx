@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { Route } from 'next'
-import { Check, ChevronDown, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Flag, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
@@ -144,12 +144,14 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const unconfirmedChecks = !unavailable && !running ? unconfirmedPublicPreviewChecks(observations) : []
   const retryAuditId = view.retryAuditId
   const emptyCompleted = view.state === 'ready' && !hasObservations
+  const clearPreview = view.state === 'ready' && hasObservations && !unconfirmedChecks.length &&
+    observations.every(observation => observation.result === 'passed')
   const showSave = hasObservations || !running || view.continuation === 'claim'
   const offerNewCheck = !running && !hasObservations && !retryAuditId
   const [title, body] = saved ? [C.saved.title, view.continuation === 'claim' ? C.saved.otherAccount : C.saved.body]
     : unavailable ? [C.noAccess.title, C.noAccess.body]
     : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
-      : view.state === 'ready' ? [C.ready.title(view.host), C.ready.body]
+      : view.state === 'ready' ? [C.ready.title(view.host), clearPreview ? C.ready.passed : C.ready.body]
         : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
           : queued ? [C.queued.title(view.host), C.queued.body] : [C.running.title(view.host), C.running.body]
   const saveNote = view.state === 'failed' ? C.saveFailedNote
@@ -204,17 +206,25 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         {hasObservations && <section className={styles.observations} aria-labelledby="preview-observations-title">
           <h2 id="preview-observations-title">{C.observations}</h2>
           <ul>
-            {observations.map(observation => {
+            {observations.map((observation, index) => {
               const { check, result } = observation
               const { body, action } = observationCopy(observation)
               const needsAttention = result === 'attention'
               return <li key={check} data-result={result}>
-                <div className={styles.observationHeading}>
-                  <h3>{C.checks[check].title}</h3>
-                  <span data-attention={needsAttention}>{needsAttention ? C.attention : C.passed}</span>
+                <span className={styles.resultIcon} aria-hidden>
+                  {needsAttention ? <Flag size={16} /> : <Check size={15} />}
+                </span>
+                <div>
+                  <div className={styles.observationHeading}>
+                    <h3>{C.checks[check].title}</h3>
+                    {needsAttention ? <span>{C.attention}</span> : null}
+                  </div>
+                  <p>{body}</p>
+                  {action && <div className={styles.advice}>
+                    <strong>{index === 0 ? C.firstAction : C.nextAction}</strong>
+                    <p>{action}</p>
+                  </div>}
                 </div>
-                <p>{body}</p>
-                {action && <p>{action}</p>}
               </li>
             })}
           </ul>
@@ -247,13 +257,15 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         </> : null}
         {offerNewCheck && <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>}
         {showSave && <>
-          <p className={styles.body}>{saveNote}</p>
+          <p className={styles.note}>{saveNote}</p>
           <Button asChild size="lg" variant={retryAuditId || offerNewCheck ? 'outline' : 'default'}>
             {view.continuation === 'claim' ? <Link href={primaryHref}>{C.claim}</Link>
               : <Link href={primaryHref} onClick={() => trackEvent('report_signup_cta_clicked', { from: 'results_gate' })}>{C.signUp}</Link>}
           </Button>
         </>}
-        <p className={styles.note}><Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link></p>
+        <p className="flex flex-wrap gap-x-5"><Link href="/how-it-works#sample" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.sample}</Link>
+          <Link href="/help" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{C.help}</Link>
+        </p>
         {view.continuation === 'sign_in' ? <p className={styles.signIn}>{C.signInLead}{' '}
           <Link href={`/sign-in?next=${next}` as Route}>{C.signIn}</Link></p> : null}
       </div>}

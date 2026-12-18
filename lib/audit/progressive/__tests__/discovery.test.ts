@@ -16,6 +16,22 @@ const response = (url: string, status = 200): OpenCheckObservation => ({ url, st
 const execution = { auditId: 'fresh', taskId: 'discovery', collectedAt: '2026-11-03T04:00:00Z' }
 
 describe('bounded public-link discovery', () => {
+  it('prioritizes the chosen action and keeps a failure confirmation inside the budget', () => {
+    const urls = ['contact', 'plans', 'join', 'trial'].map(path => root + path)
+    const navigation = inventory(urls)
+    navigation.links.forEach((link, i) => { link.text = ['Contact sales', 'View pricing', 'Create account', 'Start free trial'][i] })
+    const shared = inventory([urls[3]])
+    shared.links[0].text = 'Sign up'
+    const sources = [{ url: root, navigation }, { url: peer, navigation: shared }]
+    const input = { origin: root, ceiling: 2, urls, sources }
+    for (const [focus, expected] of [['contact-support', 0], ['pricing-evaluation', 1], ['signup', 3]] as const) {
+      const plan = planDiscoveryObservations({ ...input, journeyPriority: [focus] })
+      expect(plan.members.filter(m => m.kind === 'destination')).toMatchObject([{ url: urls[expected], confirmFailure: true }])
+    }
+    const retainedContexts = new Set([publicLinkContext(root, urls[1])])
+    const plan = planDiscoveryObservations({ ...input, retainedContexts, journeyPriority: ['signup'], ceiling: 1 })
+    expect(plan.members.filter(m => m.kind === 'destination')).toMatchObject([{ url: urls[1], extendedBody: true }])
+  })
   it('spends the last slot on a quote link and keeps the action attached to its source page', () => {
     const urls = [root + 'team', root + 'request-quote']
     const navigation = inventory(urls)

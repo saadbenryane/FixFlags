@@ -4,7 +4,8 @@ import { InteractiveButton } from '@/components/ui/interactive-controls'
 import Link from 'next/link'
 import { MONITORING_COPY } from '@/lib/marketing/copy/monitoring'
 import { NOTIFICATION_EMAIL_COPY as EMAIL } from '@/lib/marketing/copy/notification-emails'
-import { Activity, ArrowRight, Bell, Check, ChevronDown, Flag, Search, ShoppingCart } from 'lucide-react'
+import { WEBSITE_GOALS } from '@/lib/marketing/copy/website-goals'
+import { ArrowUpRight, CalendarDays, CodeXml, FolderKanban, Megaphone, MessageSquare, WandSparkles, Activity, ArrowRight, Bell, Check, ChevronDown, Flag, Search, ShoppingCart } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { BrandClosing } from '@/components/marketing/BrandClosing'
 import { CARE_HOME as C } from '@/lib/marketing/copy-barrel'
@@ -46,10 +47,30 @@ export function HomepageQuestions() {
   </section>
 }
 
+const goalIcons = {
+  '/solutions/paid-traffic': Megaphone, '/solutions/ecommerce': ShoppingCart, '/solutions/services': MessageSquare,
+  '/solutions/bookings': CalendarDays, '/solutions/saas': CodeXml, '/for-agencies': FolderKanban, '/ai-builders': WandSparkles,
+}
+
 export function HomepageBusiness() {
-  return <div className={t.business}>
-    <Link className={s.textLink} href="/solutions">{C.business.action}<ArrowRight size={16} aria-hidden /></Link>
-  </div>
+  return <section className={s.section} aria-labelledby="homepage-goals">
+    <div className={t.business}>
+      <MarketingSectionHeader id="homepage-goals" lines={C.business.heading} />
+      <ul>
+        {WEBSITE_GOALS.map(({ href, question, label }) => {
+          const Icon = goalIcons[href]
+          return <li key={href}>
+            <Link href={href} prefetch={false}>
+              <Icon size={20} aria-hidden />
+              <span><small>{label}</small>{' '}{question}</span>
+              <ArrowUpRight size={16} aria-hidden />
+            </Link>
+          </li>
+        })}
+        <li><Link href="/solutions" prefetch={false}>{C.business.action}<ArrowRight size={16} aria-hidden /></Link></li>
+      </ul>
+    </div>
+  </section>
 }
 
 export function HomepageLoopSection({ onOpenFlag }: { onOpenFlag: (trigger: HTMLButtonElement) => void }) {

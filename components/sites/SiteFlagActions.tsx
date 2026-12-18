@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { SITE_BOARD_COPY } from '@/lib/marketing/copy/terminology'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
+import { AgentFlagReview } from './FixPromptCard'
 import { SitePromptCopyButton } from '@/components/sites/SitePromptCopyButton'
 import type { SiteResourceUpdate } from '@/hooks/useSiteResource'
 import { SiteResourceBoundary, useSharedSiteResource } from './SiteResourceBoundary'
@@ -145,6 +146,7 @@ function SiteFlagActionsContent({ compact = false, evidenceFirst = false, siteId
       <div className={!compact && !evidenceFirst ? '[&>span]:w-full [&_button]:w-full' : undefined}>
         <SitePromptCopyButton key={`${siteId}:${referenceFlagId}`} siteId={siteId} flagId={referenceFlagId} sourceFlagId={flagId} presentation={compact ? 'preview' : 'button'} />
       </div>
+      <AgentFlagReview siteId={siteId} flagId={flagId} />
       {!compact && guidance?.trim() ? <details className={styles.guidance}>
         <summary>{SITE_BOARD_COPY.readFixGuidance}<ChevronDown size={14} aria-hidden /></summary>
         <p>{guidance}</p>

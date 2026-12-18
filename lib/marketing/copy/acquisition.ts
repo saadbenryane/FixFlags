@@ -144,7 +144,7 @@ export const PRODUCT_PAGES = {
 export const SOLUTION_PAGES = {
   'paid-traffic': {
     label: 'Businesses running ads',
-    title: "You're paying for visitors. Don't waste them.",
+    title: "Check your landing page before you spend on ads.",
     description: 'Check the exact page your ads send people to. Find problems in the landing page and the next step before you send more traffic.',
     searchTitle: 'Landing page checks for paid traffic | FixFlags',
     fieldHint: 'Enter the destination page used in your ad.',
@@ -162,7 +162,7 @@ export const SOLUTION_PAGES = {
   },
   ecommerce: {
     label: 'Ecommerce',
-    title: 'Make every visit an opportunity to sell.',
+    title: 'Check the path from product to checkout.',
     description: 'Check the path from finding a product to opening checkout. See where shoppers get stuck before the order can happen.',
     searchTitle: 'Ecommerce website and checkout readiness checks | FixFlags',
     fieldHint: 'Enter your storefront or a product page shoppers should be able to buy from.',
@@ -180,8 +180,8 @@ export const SOLUTION_PAGES = {
   },
   services: {
     label: 'Service businesses',
-    title: "Don't let website problems cost you your next customer.",
-    description: 'Make it easier for people to find your services and reach you, especially from a phone.',
+    title: "Make sure visitors can ask for a quote.",
+    description: 'Check whether a quote link opens your contact page. Find missing pages and mobile layout issues before sending a prospect there.',
     searchTitle: 'Website checks for service businesses and enquiry paths | FixFlags',
     fieldHint: 'Enter your contact page or the service page customers visit most.',
     evidence: contactEvidence,
@@ -214,7 +214,7 @@ export const SOLUTION_PAGES = {
   },
   saas: {
     label: 'SaaS companies',
-    title: 'Make every step toward signup count.',
+    title: 'Check your signup link after you ship.',
     description: 'Check the public journey from landing page to pricing and signup, especially after you ship changes.',
     searchTitle: 'Website and signup journey checks for SaaS | FixFlags',
     fieldHint: 'Enter the pricing page or landing page that sends people to signup.',
@@ -222,11 +222,11 @@ export const SOLUTION_PAGES = {
     checks: [
       { title: 'Look at the handoff', body: 'Find a pricing button that points to a missing page or a signup entry that doesn’t open on the scope checked.' },
       { title: 'Inspect public loading and tracking', body: 'See mobile loading observations and available browser tracking signals. Use your own analytics to measure signup rates and event receipt.' },
-      { title: 'Recheck after releases', body: 'Run a fresh verification after a fix or set up a supported deploy-triggered check for your saved Site.' },
+      { title: 'Recheck after releases', body: 'Recheck a published fix. With paid monitoring, a supported deploy signal can request a fresh check.' },
     ],
     questions: [
       { question: 'Can FixFlags verify signup completion?', answer: signupLimits },
-      { question: 'Can I check the site after each deploy?', answer: 'Yes. With a saved Site, configure a deploy signal in your publishing pipeline to request a fresh check.' },
+      { question: 'Can I check the site after each deploy?', answer: 'You can request a check from a supported deployment pipeline with paid monitoring. Monthly limits apply, so reserve automatic checks for important releases.' },
     ],
     related: [conversion, { href: '/docs/site-care#check-after-every-deploy', label: 'Set up checks after deploys' }, care],
   },

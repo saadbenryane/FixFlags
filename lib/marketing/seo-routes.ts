@@ -1,3 +1,4 @@
+import { WEBSITE_GOALS } from './copy/website-goals'
 import { SOLUTIONS } from './copy/acquisition'
 import { WEBSITE_GUIDES } from './copy/guides'
 import { AI_BUILDER_TOOLS } from './copy/ai-builders'
@@ -111,7 +112,8 @@ export const LLMS_SECTIONS: readonly LlmsSection[] = [
   {
     title: 'Solutions',
     links: SOLUTIONS.filter(solution => solution.href !== '/ai-builders').map(solution => ({
-      path: solution.href, label: solution.title, note: solution.description,
+      path: solution.href, label: solution.title,
+      note: [WEBSITE_GOALS.find(goal => goal.href === solution.href)?.question, solution.description].filter(Boolean).join(' '),
     })),
   },
   {

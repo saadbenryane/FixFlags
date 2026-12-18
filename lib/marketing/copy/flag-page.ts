@@ -11,6 +11,14 @@ export const FLAG_PAGE_COPY = {
   lastPassed: 'Last passed',
   deployed: 'Deployment reported',
   detected: 'Failure observed',
+  checkGap: (ms: number) => {
+    if (ms < 60_000) return 'Less than a minute between checks.'
+    const minutes = Math.floor(ms / 60_000)
+    const hours = Math.floor(minutes / 60)
+    const days = Math.floor(hours / 24)
+    const parts = [days && `${days}d`, hours % 24 && `${hours % 24}h`, minutes % 60 && `${minutes % 60}m`]
+    return `${parts.filter(Boolean).join(' ')} between checks.`
+  },
   deploymentContext: 'GitHub reported a deployment between checks. The timing alone can’t confirm what broke the link.',
   observationWindow: 'The link worked at the earlier check. We can’t tell exactly when or why it stopped working.',
   singleObservation: 'We saw the failure at this check. There’s no comparable earlier success to show when it started.',

@@ -1,3 +1,4 @@
+import { SITE_URL } from '@/lib/marketing/copy'
 import { PublicDirectory } from '@/components/marketing/public-site/AcquisitionPage'
 import { PublicPageIntro } from '@/components/marketing/public-site/PublicPage'
 import { WebsiteCheckEntry } from '@/components/marketing/public-site/WebsiteCheckEntry'
@@ -10,6 +11,12 @@ export const metadata = buildPageMetadata('solutions', '/solutions')
 
 export default function Page() {
   return <>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'ItemList', name: C.title,
+      itemListElement: SOLUTIONS.map(({ href, title, description }, index) => ({
+        '@type': 'ListItem', position: index + 1, name: title, description, url: new URL(href, SITE_URL).href,
+      })),
+    }).replace(/</g, '\\u003c') }} />
     <PublicPageIntro page="/solutions" label={COPY.solutionsLabel} title={C.title} body={C.description}>
       <WebsiteCheckEntry id="website-check" />
     </PublicPageIntro>

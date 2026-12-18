@@ -6,7 +6,7 @@ import { SiteBoard } from '@/components/sites/SiteBoard'
 import { readWorkspaceLocation } from '@/lib/sites/workspace-location'
 import { loadSiteResultsGate } from '@/lib/sites/application/results-gate'
 import { SiteResultsGate } from '@/components/sites/SiteResultsGate'
-import { AuditShell } from '@/components/layout/audit-shell'
+import { MarketingShell } from '@/components/layout/marketing-shell'
 
 export default async function SiteDashboardPage({
   params,
@@ -25,7 +25,7 @@ export default async function SiteDashboardPage({
   // The starting visitor sees a scoped preview. Claiming preserves the Site and evidence.
   if (access.decision.role === 'provisional_session') {
     const gate = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
-    return <AuditShell session={null}><SiteResultsGate initial={gate} /></AuditShell>
+    return <MarketingShell focused footer="minimal"><SiteResultsGate initial={gate} /></MarketingShell>
   }
   if (view === 'flags') redirect(`/sites/${resolvedId}#website-checks`)
   if (view === 'monitoring') redirect(`/sites/${resolvedId}?view=timeline#timeline`)

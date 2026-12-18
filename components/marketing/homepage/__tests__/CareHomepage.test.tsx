@@ -1,3 +1,4 @@
+import { WEBSITE_GOALS } from '@/lib/marketing/copy/website-goals'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CareHomepage } from '../CareHomepage'
@@ -585,7 +586,12 @@ describe('comprehensive homepage experience', () => {
     expect(within(coverage).queryByText(/Stripe|Payment form missing|Script blocked/)).not.toBeInTheDocument()
     expect(screen.queryByText('Illustrative check examples')).not.toBeInTheDocument()
     const story = screen.getByRole('region', { name: STORY.heading })
-    expect(screen.getByRole('heading', { name: C.outcomes[0].title }).closest('ul')?.nextElementSibling).toBe(story)
+    const goals = screen.getByRole('region', { name: C.business.heading.join(' ') })
+    expect(screen.getByRole('heading', { name: C.outcomes[0].title }).closest('ul')?.nextElementSibling).toBe(goals)
+    for (const { href, label, question } of WEBSITE_GOALS) {
+      expect(within(goals).getByRole('link', { name: label + ' ' + question })).toHaveAttribute('href', href)
+    }
+    expect(goals.nextElementSibling).toBe(story)
     expect(story.nextElementSibling).toBe(coverage)
   })
 

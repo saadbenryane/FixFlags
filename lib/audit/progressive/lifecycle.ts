@@ -414,7 +414,7 @@ export const lifecycleHandlers: TaskHandler[] = [
           // Recheck public destinations from the frozen page inventory without
           // promoting newly linked destinations into browser or evaluator work.
           const sources = spec.category.pages.map(url => ({ url, navigation: pages.find(page => page.url === url)?.navigation ?? null }))
-          const cohort = await planRecordedDiscoveryObservations({ origin: spec.targetUrl, ceiling: openCheckCeilingForDepth(depth), sources,
+          const cohort = await planRecordedDiscoveryObservations({ journeyPriority: context.audit.journeyPriority, origin: spec.targetUrl, ceiling: openCheckCeilingForDepth(depth), sources,
             urls: sources.flatMap(source => source.navigation ? publicLinkUrls(source.url, source.navigation) : []) }, history)
           reviewPages = spec.category.pages
           plannedScope = { limitReached: cohort.limitReached, sourceIncomplete: cohort.sourceIncomplete }
@@ -452,7 +452,7 @@ export const lifecycleHandlers: TaskHandler[] = [
         // Extend summary dependencies before this discovery checkpoint becomes settled.
         await persistTaskPlan(context.audit.id, allPlans)
         const previousResponses = secondPass ? await previousDiscoveryResponses(context.audit.id, context.input.pageUrl) : undefined
-        const cohort = await planRecordedDiscoveryObservations({ origin: spec.targetUrl, urls: plan.openCheckUrls,
+        const cohort = await planRecordedDiscoveryObservations({ journeyPriority: context.audit.journeyPriority, origin: spec.targetUrl, urls: plan.openCheckUrls,
           ceiling: openCheckCeilingForDepth(depth), sources, previousResponses }, history)
         reviewPages = plan.reviewUrls
         plannedScope = { limitReached: plan.truncated || cohort.limitReached, sourceIncomplete: cohort.sourceIncomplete || !primary?.navigation }
