@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import { SummitLandscape } from './SummitLandscape'
 import { useState } from 'react'
 import { ArrowRight, ArrowUpRight, Check, Flag, GitBranch, LockKeyhole, Mountain, MousePointer2, RotateCcw, Wrench } from 'lucide-react'
 import { InteractiveButton } from '@/components/ui/interactive-controls'
@@ -29,7 +29,7 @@ export function IncidentExample() {
       <span className={s.sample}>{C.sample}</span>
     </div>
     <div className={s.preview} aria-hidden="true">
-      <Image src="/marketing/visuals/summit-example.svg" alt="" fill preload unoptimized className={s.landscape} />
+      <SummitLandscape className={s.landscape} />
       <div className={s.summit}><Mountain strokeWidth={2.25} />{C.name}</div>
       <div className={s.target}>
         <span>{C.button}<ArrowUpRight size={16} /></span>

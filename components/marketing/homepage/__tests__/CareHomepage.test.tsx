@@ -216,6 +216,12 @@ describe('comprehensive homepage experience', () => {
     render(<CareHomepage />)
     expect(screen.getByRole('heading', { level: 1, name: 'Know what broke. Know how to fix it.' })).toBeVisible()
     const example = screen.getByRole('complementary', { name: C.hero.example.label })
+    const artwork = example.querySelector('svg[viewBox="0 0 1080 416"]')
+    expect(artwork).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice')
+    for (const tree of artwork!.querySelectorAll('use')) {
+      const reference = tree.getAttribute('href')!.slice(1)
+      expect(artwork!.querySelector(`[id="${reference}"]`)).not.toBeNull()
+    }
     const demo = within(example)
     const { events, failed, release, fix, verified, passed } = C.hero.example
     expect(example.closest('section')).not.toHaveTextContent(/paid monitoring|weekly/i)
