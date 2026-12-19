@@ -184,11 +184,12 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
       status: 'COMPLETED', isPublic: false, createdAt: past, completedAt: past, executionHistoryPrunedAt: new Date() } })
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(`/sites/${siteId}/checks/${summary.id}`)
-    await expect(page.getByText(BOARD_PREVIEW_COPY.history.summary, { exact: true })).toBeVisible()
-    await expect(page.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toBeVisible()
+    const recorded = page.getByRole('main').filter({ visible: true })
+    await expect(recorded.getByText(BOARD_PREVIEW_COPY.history.summary, { exact: true })).toBeVisible()
+    await expect(recorded.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toBeVisible()
     await page.goto(`/sites/${siteId}/checks/${fullAuditId}`)
-    await expect(page.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: BOARD_PREVIEW_COPY.history.recordedCheck })).toBeVisible()
+    await expect(recorded.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toHaveCount(0)
+    await expect(recorded.getByRole('heading', { name: BOARD_PREVIEW_COPY.history.recordedCheck })).toBeVisible()
   } finally {
     await writeFile(`${output}/proof.json`, JSON.stringify(proof, null, 2))
     // The orchestration harness removes only this disposable database after its worker closes.
