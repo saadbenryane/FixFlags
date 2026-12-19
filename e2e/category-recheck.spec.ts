@@ -10,6 +10,7 @@ import { MCP_TOOLS } from '../lib/mcp/tool-manifest'
 import { z } from 'zod'
 import { REVIEW_ENTRY, SITE_BOARD_COPY } from '../lib/marketing/copy/terminology'
 import { FINDING_LABEL_COPY } from '../lib/marketing/copy/finding-labels'
+import { BOARD_PREVIEW_COPY } from '../lib/marketing/copy/board-preview'
 
 test('owned URL entry, partial scan, precise category recheck and responsive evidence', async ({ page, baseURL }) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1' || process.env.FIXFLAGS_LOCAL_PROVIDER_REFUSAL !== '1', 'Explicit isolated local proof only')
@@ -178,6 +179,16 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
     expect(await db.improvementAttempt.count({ where: { improvementId: titleFlag.id } })).toBe(1)
     proof.repair = { flagId: titleFlag.id, sourceFlagId, attemptId: verified.attemptId, verificationAuditId: verified.verificationAuditId,
       runId: verified.runRequestId, result: repairRun.result, copiedGuidanceCreatedNoRepair: true, declaredRepairWasIndependentlyVerified: true }
+    const past = new Date(Date.now() - 30 * 86_400_000)
+    const summary = await db.audit.create({ data: { projectId: siteId, userId: user.id, url: runtime.fixtureOrigin,
+      status: 'COMPLETED', isPublic: false, createdAt: past, completedAt: past, executionHistoryPrunedAt: new Date() } })
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`/sites/${siteId}/checks/${summary.id}`)
+    await expect(page.getByText(BOARD_PREVIEW_COPY.history.summary, { exact: true })).toBeVisible()
+    await expect(page.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toBeVisible()
+    await page.goto(`/sites/${siteId}/checks/${fullAuditId}`)
+    await expect(page.getByText(BOARD_PREVIEW_COPY.history.detailsPruned, { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: BOARD_PREVIEW_COPY.history.recordedCheck })).toBeVisible()
   } finally {
     await writeFile(`${output}/proof.json`, JSON.stringify(proof, null, 2))
     // The orchestration harness removes only this disposable database after its worker closes.

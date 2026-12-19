@@ -35,7 +35,7 @@ function timelineCheckStatus(item: MonitoringHistoryEntry) {
   const result = !complete && item.result === 'CLEAR' ? 'COULD_NOT_VERIFY' : item.result
   const foundFlag = result === 'FLAG' || !item.afterFix && item.flagCount > 0
   return {
-    title: item.afterFix ? B.history.afterFix : coverage,
+    title: item.afterFix ? B.history.afterFix : item.detailsPruned ? B.history.summary : coverage,
     coverageDetail: confirmedFailure && !complete ? B.history.partialCoverage : item.afterFix && !complete ? coverage : null,
     resultLabel: confirmedFailure ? B.history.stillOpen : foundFlag ? B.history.flagged : result === 'COULD_NOT_VERIFY' ? B.history.uncertain
       : result === 'CLEAR' ? item.afterFix ? B.history.recovered : B.history.clear : undefined,
@@ -54,7 +54,7 @@ export function projectTimelineCheck(item: MonitoringHistoryEntry, siteId: strin
       item.scope === 'CATEGORY' ? null : item.targetLabel, coverageDetail].filter(Boolean).join(', '),
     time: formatEvidenceTimestamp(item.checkedAt) ?? item.checkedAt,
     dateTime: item.checkedAt,
-    coverageNote: discoveryCoverageNote(item.discovery),
+    coverageNote: [discoveryCoverageNote(item.discovery), item.detailsPruned && B.history.detailsPruned].filter(Boolean).join(' '),
     flags: (item.flags ?? []).map(flag => ({ ...flag, href: `/sites/${encodeURIComponent(siteId)}/flags/${encodeURIComponent(flag.id)}` })),
   }
 }

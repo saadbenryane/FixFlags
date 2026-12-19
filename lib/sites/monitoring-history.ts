@@ -8,6 +8,7 @@ export function hasFlagTrend(points: ReadonlyArray<{ flagCount: number | null }>
 }
 
 export type MonitoringHistoryEntry = {
+  detailsPruned?: boolean
   id?: string
   checkedAt: string
   flagCount: number

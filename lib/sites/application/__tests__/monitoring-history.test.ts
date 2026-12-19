@@ -36,6 +36,19 @@ describe('history execution loading', () => {
 })
 
 describe('scope completion in monitoring history', () => {
+  it('identifies a retained summary without presenting missing evidence as a pass', () => {
+    const history = projectHistory({ ...row(null), executionSpec: null, runRequests: [], verifierExecutions: [],
+      executionHistoryPrunedAt: new Date(), reportCompleteness: 'PARTIAL', failedModules: ['flow'] } as never, ['audit'])
+    const view = siteViewFixture()
+    view.monitoringHistory = [history]
+    view.monitoringTrend = [history]
+    const parsed = readSiteHomeView(JSON.parse(JSON.stringify(view)), view.site.siteId)
+    const board = projectSiteBoard(parsed, view.site.siteId, true, false, null)
+    expect(board.timelineEvents[0]).toMatchObject({ title: BOARD_PREVIEW_COPY.history.summary,
+      coverageNote: BOARD_PREVIEW_COPY.history.detailsPruned, state: 'unknown' })
+    expect(board.monitoringPoints[0].flagCount).toBeNull()
+  })
+
   it('keeps finished collection distinct from partial coverage through the wire and Timeline', () => {
     const audit = { ...row(null), executionSpec: null, runRequests: [], reportCompleteness: 'PARTIAL',
       evidenceCoverage: { metadata: true, desktopScreenshot: true }, failedModules: ['flow'], verifierExecutions: [] }

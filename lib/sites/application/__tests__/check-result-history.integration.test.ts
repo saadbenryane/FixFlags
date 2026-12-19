@@ -61,6 +61,9 @@ describe.skipIf(!enabled)('Recorded result history reads', () => {
       expect(history.timeline.some(entry => entry.id === audit.id)).toBe(false)
       expect(await loadRecordedSiteCheck(site, audit.id)).toMatchObject({ state: 'recorded',
         entry: { id: audit.id, checkedAt: checkedAt.toISOString(), status: 'COMPLETED' } })
+      await db.audit.update({ where: { id: audit.id }, data: { executionHistoryPrunedAt: new Date() } })
+      expect(await loadRecordedSiteCheck(site, audit.id)).toMatchObject({ state: 'recorded',
+        entry: { id: audit.id, detailsPruned: true, checkedAt: checkedAt.toISOString() } })
       expect(await loadRecordedSiteCheck(site, history.timeline[0].id!)).toEqual({ state: 'recorded', entry: history.timeline[0] })
       expect(await loadRecordedSiteCheck(site, incomplete.id)).toEqual({ state: 'in_progress', queued: true })
       expect(await loadRecordedSiteCheck(site, fixtureSetup.id)).toBeNull()

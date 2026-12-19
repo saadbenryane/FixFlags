@@ -785,6 +785,8 @@ model PreviewArchive {
 }
 
 model Audit {
+  /// A one-time history purge removed raw execution data. Recorded findings and comparison facts remain.
+  executionHistoryPrunedAt DateTime?
   previewArchive PreviewArchive?
   previewArchiveAfter DateTime?
   /// Set only by anonymous preview admission. Null keeps legacy and owned reports outside expiry.

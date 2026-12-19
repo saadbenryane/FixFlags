@@ -19,6 +19,7 @@ import { parseReviewCoverage } from '@/lib/audit/review-coverage'
 import { isAuditInFlight } from '../coverage'
 
 const historySelect = {
+  executionHistoryPrunedAt: true,
   id: true, ...flagComparisonAuditScopeSelect, status: true, failureCode: true, failureStage: true, failedModules: true, reportCompleteness: true, evidenceCoverage: true, reviewCoverage: true, pages: { select: { url: true, status: true } }, completedAt: true, updatedAt: true, executionSpec: true, recheckTrigger: true,
   runRequests: { orderBy: { requestedAt: 'desc' }, take: 1, select: {
     projectId: true, source: true, executionSpec: true, verificationTarget: true,
@@ -159,6 +160,7 @@ export function projectHistory(audit: HistoryAudit, legacyIds: string[], proofFl
     executionState: audit.status === 'FAILED' ? 'FAILED' : executionIncomplete ? 'PARTIAL' : 'COMPLETED',
     completionState,
     id: audit.id, checkedAt: (audit.completedAt ?? audit.updatedAt).toISOString(),
+    ...(audit.executionHistoryPrunedAt ? { detailsPruned: true } : {}),
     evidenceAt: audit.status === 'COMPLETED' ? audit.completedAt?.toISOString() ?? null : null,
     status: audit.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED', flagCount,
     flags: linkedFlags,
