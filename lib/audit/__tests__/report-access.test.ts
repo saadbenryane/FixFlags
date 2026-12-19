@@ -10,6 +10,7 @@ import {
   stripDeterministicFixesFromFlags,
   stripAiPrescriptionFromRubrics,
   stripDeterministicFixesFromRubrics,
+  isAutomatedReport,
   stripLegacyDeterministicAudit,
   findHighestSeverityFlagWithFix,
 } from '@/lib/audit/report-access'
@@ -18,6 +19,12 @@ const standaloneOwnership = { projectId: null, user: { lifecycleStatus: 'ACTIVE'
 const aiReviewAt = new Date('2026-01-01')
 
 describe('report-access', () => {
+  it('distinguishes automated reports from older reports and degraded model runs', () => {
+    assert.equal(isAutomatedReport({ reviewMode: 'automated', aiAssessment: false }), true)
+    assert.equal(isAutomatedReport({ aiAssessment: false }), false)
+    assert.equal(isAutomatedReport(null), false)
+  })
+
   it('grants prescription content to the signed-in owner', () => {
     assert.equal(
       canViewPrescriptionContent(

@@ -8,6 +8,12 @@ type AiAccessAudit = AuditOwnership & {
   isPublic?: boolean
 }
 
+// A completed automated check has native explanations even without a triage timestamp.
+export function isAutomatedReport(coverage: unknown): boolean {
+  return Boolean(coverage && typeof coverage === 'object' && 'reviewMode' in coverage &&
+    coverage.reviewMode === 'automated' && 'aiAssessment' in coverage && coverage.aiAssessment === false)
+}
+
 export function canViewPrescriptionContent(
   audit: AiAccessAudit,
   viewer: { id: string } | null | undefined

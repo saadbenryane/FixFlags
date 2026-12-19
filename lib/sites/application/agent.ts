@@ -1,3 +1,4 @@
+import { hasPaidModelAccess } from '@/lib/billing/model-access'
 import { SiteNotFound } from '@/lib/sites/domain/site-errors'
 import { authorizeAgentCitations } from './agent-citations'
 import { SiteAgentError, type AgentCitation } from '@/lib/sites/agent-contract'
@@ -130,7 +131,7 @@ export async function sendSiteAgentMessage(input: { siteId: string; userId: stri
     productName: project.canonicalHost,
     improvements,
     uptime,
-  })
+  }, hasPaidModelAccess(project.user))
 
   let reply: string
   let usage: { inputTokens: number; outputTokens: number; model?: string } | null = null

@@ -1,3 +1,4 @@
+import { canSpendOnModels, modelAccountSelect } from '@/lib/billing/model-access'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { currentExecutionOwnership, executionWrite } from './execution-ownership'
@@ -43,7 +44,10 @@ export async function beginProviderUsage(auditId: string, phase: ProviderUsagePh
   if (bound.model !== model) throw new Error('Provider request model does not match its admission')
   const responseId = randomUUID()
   const admitted = await executionWrite(async tx => {
-    const audit = await tx.audit.findUniqueOrThrow({ where: { id: auditId }, select: { projectId: true } })
+    const audit = await tx.audit.findUniqueOrThrow({ where: { id: auditId }, select: {
+      projectId: true, includeAi: true, user: { select: modelAccountSelect },
+    } })
+    if (!audit.includeAi || !canSpendOnModels(audit.user)) throw new Error('Audit model access is unavailable')
     const budget = await reserveProviderBudget(tx, { runId: `audit:${auditId}`, siteId: audit.projectId }, bound)
     const { model: _model, ...request } = bound
     void _model

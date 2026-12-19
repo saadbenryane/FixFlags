@@ -219,7 +219,7 @@ run('URL-first analysis through claim and monitored repair', () => {
   })
   it('dispatches uptime after claiming and resuming a Site with a retained schedule', async () => {
     const legacyOwner = 'retained-uptime-' + randomUUID()
-    await prisma.user.create({ data: { id: legacyOwner, email: legacyOwner + '@example.test' } })
+    await prisma.user.create({ data: { id: legacyOwner, email: legacyOwner + '@example.test', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const backfill = vi.spyOn(uptime, 'initializeUptimeMonitors').mockResolvedValue(undefined)
     const dispatch = uptime.dispatchDueUptimeProbes
     const backgroundDispatch = vi.spyOn(uptime, 'dispatchDueUptimeProbes').mockResolvedValue({ published: 0, failed: 0 })
@@ -288,7 +288,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     const claimed = await prisma.audit.findUniqueOrThrow({ where: { id: source.id }, include: { pages: true } })
     expect(await resolveAuditAccess(claimed, { id: owner })).toBe('owner')
     expect(await resolveAuditAccess(claimed, null, undefined, [source.id])).toBe('denied')
-    expect(claimed).toMatchObject({ userId: owner, projectId: site.projectId, completedAt: source.completedAt, includeAi: true, triageAt: null, aiReviewAt: null,
+    expect(claimed).toMatchObject({ userId: owner, projectId: site.projectId, completedAt: source.completedAt, includeAi: false, triageAt: null, aiReviewAt: null,
       pages: source.pages.map(page => expect.objectContaining({ id: page.id, url: page.url, normalizedUrl: page.normalizedUrl, htmlMetadata: page.htmlMetadata })) })
     expect(await prisma.flag.findUniqueOrThrow({ where: { id: flag.id } })).toEqual(flag)
     expect((await loadSiteHome(site.siteId, { ownerEvidence: true }))?.flags).toEqual(expect.arrayContaining([expect.objectContaining({ sourceFlagId: flag.id })]))
@@ -320,7 +320,11 @@ run('URL-first analysis through claim and monitored repair', () => {
     const availability = await prisma.siteOutcome.findFirstOrThrow({ where: { projectId: site.projectId!, kind: 'AVAILABILITY' }, include: { bindings: true } })
     expect((await loadExecutionProgress(site, source.id))?.total).toBeGreaterThan(0)
     expect(availability.bindings).toMatchObject([{ mechanism: 'HTTP_AVAILABILITY' }])
-    expect(await setProjectWatch({ projectId: site.projectId!, userId: owner, interval: 'weekly' })).toMatchObject({ ok: true })
+    const weekly = { projectId: site.projectId!, userId: owner, interval: 'weekly' as const }
+    expect(await setProjectWatch(weekly)).toMatchObject({ ok: false })
+    expect(await prisma.uptimeMonitor.findUnique({ where: { projectId: site.projectId! } })).toBeNull()
+    await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
+    expect(await setProjectWatch(weekly)).toMatchObject({ ok: true })
     await uptime.scheduleUptimeProbes(systemClock, 1, site.projectId!)
     await vi.waitFor(async () => expect(await loadUptimeSummary(site)).toMatchObject({ enabled: true, state: 'online' }), { timeout: 10_000, interval: 100 })
     const monitor = await prisma.uptimeMonitor.findUniqueOrThrow({ where: { projectId: site.projectId! } })
@@ -432,7 +436,6 @@ run('URL-first analysis through claim and monitored repair', () => {
       await prisma.user.delete({ where: { id: actorId } })
     }
     const retainedAssessments = await prisma.outcomeAssessment.findMany({ where: { outcomeId: availability.id }, orderBy: { id: 'asc' } })
-    await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     for (const interval of ['hourly', 'weekly'] as const) {
       const changedAt = new Date()
       expect(await setProjectWatch({ projectId: site.projectId!, userId: owner, interval }, { clock: fixedClock(changedAt) }))
@@ -458,6 +461,7 @@ run('URL-first analysis through claim and monitored repair', () => {
 
   it.each(['missing-linked-page', 'rejected-advisory', 'missing-primary-metadata', 'missing-primary-capture', 'linked-page-guidance', 'missing-linked-metadata', 'interrupted-after-guidance', 'incomplete-prescriptions'] as const)(
     'settles committed partial triage and its independent prescription obligation: %s', async condition => {
+      await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
       // Controlled triage/provider fixtures exercise real persistence, finalization,
       // private storage and the durable worker. They do not prove live AI quality.
       const project = await prisma.project.upsert({ where: { userId_canonicalHost: { userId: owner, canonicalHost: 'example.com' } },
@@ -619,6 +623,7 @@ run('URL-first analysis through claim and monitored repair', () => {
     }, 30_000)
 
   it('keeps completed triage available during optional prescription, provider failure and queue retry', async () => {
+    await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const project = await prisma.project.upsert({ where: { userId_canonicalHost: { userId: owner, canonicalHost: 'example.com' } },
       create: { userId: owner, canonicalHost: 'example.com', url: origin, name: 'Prescription lifecycle fixture' }, update: {} })
     const completedAt = new Date(Date.now() - 8 * 86400_000), projectedAt = new Date(completedAt.getTime() - 1)
@@ -708,6 +713,7 @@ run('URL-first analysis through claim and monitored repair', () => {
   }, 40_000)
 
   it('withholds ineligible prescription work and retains an authorized delay in the durable task', async () => {
+    await prisma.user.update({ where: { id: owner }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const ready = { userId: owner, status: 'COMPLETED' as const, includeAi: true, triageAt: new Date(), completedAt: new Date(), url: pageUrl }
     for (const changes of [{ status: 'CHECKING' as const }, { status: 'FAILED' as const }, { triageAt: null }, { completedAt: null },
       { userId: null }, { includeAi: false }, { aiReviewAt: new Date() }]) {

@@ -302,6 +302,7 @@ const VERIFIED_TRAIL_RE =
   /\b(?:verified|fixed|resolved|confirmed)\s*(?:yet|now|already|at all|or not)?\??$/
 
 function isVerifiedQuestion(normalized: string): boolean {
+  if (normalized.includes('which fixes were verified')) return true
   if (!VERIFIED_LEAD_RE.test(normalized)) return false
   return VERIFIED_TRAIL_RE.test(normalized) || normalized.includes(' verified')
 }
@@ -645,14 +646,18 @@ export function classifyProductQuestion(message: string): ProductQuestionKind | 
 
 /**
  * Deterministic product-level answer computed from real persisted data.
- * Returns null for open-ended questions that should go to the LLM path.
+ * Only paid requests may continue to model chat for open-ended questions.
  */
 export function answerProductQuestion(
-  input: ChatProductQuestionInput
-): { kind: ProductQuestionKind } & ProductAnswer | null {
+  input: ChatProductQuestionInput,
+  allowModel = false,
+): { kind: ProductQuestionKind | 'help' } & ProductAnswer | null {
   const kind = classifyProductQuestion(input.message)
-  if (!kind) return null
-  if (kind === 'availability') return input.uptime === undefined ? null : { kind, ...buildAvailabilityReply(input.uptime) }
+  if (kind === 'availability' && input.uptime !== undefined) return { kind, ...buildAvailabilityReply(input.uptime) }
+  if (!kind || kind === 'availability') {
+    if (allowModel) return null
+    return { kind: 'help', reply: SITE_AGENT_COPY.recordedQuestions, flagIds: [] }
+  }
   let answer =
     kind === 'changed'
       ? sourcedAnswer(buildChangedReply(input),

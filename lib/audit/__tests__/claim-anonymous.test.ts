@@ -78,7 +78,7 @@ describe('claimAnonymousAudits', () => {
       id: 'u1',
       role: 'user',
       auditsUsed: 0,
-      auditsLimit: 3,
+      auditsLimit: 3, plan: 'BUILDER', subscriptionStatus: 'ACTIVE',
     })
     remainingAiReportCredits.mockResolvedValue(3)
     enqueueAiReview.mockResolvedValue(undefined)
@@ -128,6 +128,15 @@ describe('claimAnonymousAudits', () => {
     cookieStore.get.mockReturnValue({ value: '["teaser-1"]' })
     expect(await claimAnonymousAudits('u1')).toBe(0)
     expect(prismaMock.audit.findMany).not.toHaveBeenCalled()
+  })
+
+  it('retains the free report without scheduling a paid review on signup', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ id: 'u1', role: 'user', plan: 'FREE', subscriptionStatus: 'NONE' })
+    hasUnlimitedScans.mockReturnValue(true)
+    expect(await claimAnonymousAudits('u1')).toBe(1)
+    expect(remainingAiReportCredits).not.toHaveBeenCalled()
+    expect(enqueueAiReview).not.toHaveBeenCalled()
+    expect(cookieStore.delete).toHaveBeenCalled()
   })
 
   it('assigns ownership, counts usage and admits authorized prescription durably', async () => {

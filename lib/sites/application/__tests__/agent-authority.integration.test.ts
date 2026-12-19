@@ -18,7 +18,7 @@ run('Site agent retained owner', () => {
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable execution verifier')
     const key = randomUUID()
-    userId = (await prisma.user.create({ data: { email: key + '@agent-owner.example' } })).id
+    userId = (await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: key + '@agent-owner.example' } })).id
     replacementId = (await prisma.user.create({ data: { email: key + '@agent-next.example' } })).id
     projectId = (await prisma.project.create({ data: { userId, canonicalHost: 'example.com', url: 'https://example.com/', name: 'Private conversation' } })).id
     model.mockReset()

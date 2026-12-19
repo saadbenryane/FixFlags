@@ -187,7 +187,7 @@ run('fair completed projection recovery in PostgreSQL', () => {
 
   it.each(['Audit replay', 'finalization task'] as const)('publishes recorded results when optional guidance admission fails during %s', async path => {
     userId = 'interrupted-guidance-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await prisma.audit.update({ where: { id: oldest }, data: { userId, includeAi: true, triageAt: new Date() } })
     const admission = vi.spyOn(prescriptionPlan, 'prescriptionTaskPlans').mockImplementationOnce(() => { throw new Error('Controlled guidance admission failure') })
     try {

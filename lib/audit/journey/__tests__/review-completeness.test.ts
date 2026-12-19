@@ -29,8 +29,18 @@ beforeEach(() => {
   fixture.record.mockResolvedValue({ reviewId: 'review-1', findings: [], flagIds: [] })
   fixture.evaluate.mockResolvedValue({ evaluation: { frictionPoints: [], brokenPromises: [], accessibilityBarriers: [] }, usage: { inputTokens: 10, outputTokens: 2, model: 'recorded-model' } })
 })
-const run = (onAssessment: NonNullable<Parameters<typeof runJourneyReviewsForAudit>[2]['onAssessment']>, deadline = Date.now() + 60_000) => runJourneyReviewsForAudit('audit-custody', 'https://example.test/', { included: true, deadline, metadata: null, onAssessment })
+const run = (onAssessment: NonNullable<Parameters<typeof runJourneyReviewsForAudit>[2]['onAssessment']>, deadline = Date.now() + 60_000) => runJourneyReviewsForAudit('audit-custody', 'https://example.test/', { included: true, allowModel: true, deadline, metadata: null, onAssessment })
 describe('journey assessment completeness', () => {
+  it('walks and records the same native journey without either model by default', async () => {
+    await runJourneyReviewsForAudit('audit-custody', 'https://example.test/', {
+      included: true, deadline: Date.now() + 60_000, metadata: null,
+    })
+    expect(fixture.walk).toHaveBeenCalledOnce()
+    expect(fixture.record).toHaveBeenCalledOnce()
+    expect(fixture.plan).not.toHaveBeenCalled()
+    expect(fixture.evaluate).not.toHaveBeenCalled()
+  })
+
   it.each(['plan', 'walk'] as const)('records a diverted %s as unavailable public evidence', async phase => {
     fixture[phase].mockRejectedValue(new PageCaptureError('Requested entry reached sign-in', {
       code: PUBLIC_SIGN_IN_REDIRECT, httpStatus: 200, finalUrl: 'https://example.test/login',
@@ -68,7 +78,7 @@ describe('journey assessment completeness', () => {
     const root = parseMetadataFromHtml('<title>API reference</title><h1>Documentation</h1>' + copy, 'https://example.test/')
     const metadata = parseMetadataFromHtml('<title>Plans for your team</title><h1>Grow your business with our service</h1>' + copy, startUrl)
     fixture.find.mockResolvedValue({ productContract: null, htmlMetadata: root })
-    await runJourneyReviewsForAudit('audit-custody', startUrl, { included: true, deadline: Date.now() + 60_000, metadata })
+    await runJourneyReviewsForAudit('audit-custody', startUrl, { included: true, allowModel: true, deadline: Date.now() + 60_000, metadata })
     expect(fixture.scope).toHaveBeenCalledWith(null, 'marketing', expect.any(Object))
     expect(fixture.find).toHaveBeenCalledWith({ where: { id: 'audit-custody' }, select: { productContract: true, journeyPriority: true } })
     expect(fixture.update).toHaveBeenCalledWith(expect.objectContaining({ where: { auditId: 'audit-custody', journeyType: 'multi-step-funnel', startUrl } }))

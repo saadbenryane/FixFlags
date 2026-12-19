@@ -1,3 +1,4 @@
+import { canSpendOnModels, modelAccountSelect } from '@/lib/billing/model-access'
 import { prisma } from '@/lib/db'
 import { executionSiteAuthoritySql, executionTransaction, lockExecutionScope } from './execution-ownership'
 import { dispatchTask } from './progressive/engine'
@@ -39,9 +40,9 @@ export async function enqueueAiReview(auditId: string, delayMs = 0): Promise<num
     if (!await lockExecutionScope(tx, auditId)) return []
     const audit = await tx.audit.findUnique({ where: { id: auditId },
       select: { status: true, userId: true, url: true, triageAt: true, completedAt: true, aiReviewAt: true, executionLeaseUntil: true,
-        user: { select: { lifecycleStatus: true } }, project: { select: { deletedAt: true } } } })
+        user: { select: modelAccountSelect }, project: { select: { deletedAt: true } } } })
     if (!audit || !['COMPLETED', 'JUDGING'].includes(audit.status) || !audit.userId || !audit.triageAt || !audit.completedAt || audit.aiReviewAt) return []
-    if (audit.user?.lifecycleStatus !== 'ACTIVE' || audit.project?.deletedAt) return []
+    if (!canSpendOnModels(audit.user) || audit.project?.deletedAt) return []
     const existing = await tx.auditExecutionTask.findMany({ where: { auditId, workKind: 'prescription' },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })
     if (existing.length > 0) return existing.map(task => task.id)
@@ -83,7 +84,7 @@ export async function recoverPendingAiReviews(limit = 25, clock: Clock = systemC
     LEFT JOIN projects p ON p.id = a."projectId"
     WHERE a."includeAi" = true AND a."aiReviewAt" IS NULL AND a."triageAt" IS NOT NULL
       AND a."completedAt" IS NOT NULL AND a."userId" IS NOT NULL AND a.status IN ('COMPLETED', 'JUDGING')
-      AND u."lifecycleStatus" = 'ACTIVE'
+      AND u."lifecycleStatus" = 'ACTIVE' AND u."subscriptionStatus" = 'ACTIVE' AND u.plan IN ('BUILDER', 'TEAM')
       AND (a."projectId" IS NULL OR (p."deletedAt" IS NULL AND ${executionSiteAuthoritySql}))
       AND (a."executionLeaseUntil" IS NULL OR a."executionLeaseUntil" <= ${now})
       AND (a."prescriptionHandoffRetryAt" IS NULL OR a."prescriptionHandoffRetryAt" <= ${now})

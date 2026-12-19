@@ -13,7 +13,7 @@ run('prescription admission through current Site authority', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable execution verifier')
-    await prisma.user.createMany({ data: [owner, nextOwner].map(id => ({ id, email: id + '@example.test' })) })
+    await prisma.user.createMany({ data: [owner, nextOwner].map(id => ({ id, email: id + '@example.test', plan: 'BUILDER' as const, subscriptionStatus: 'ACTIVE' as const })) })
   })
   afterEach(async () => {
     vi.restoreAllMocks()

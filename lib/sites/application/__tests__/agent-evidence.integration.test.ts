@@ -102,6 +102,9 @@ run('Site agent canonical evidence', () => {
       severity: index === 13 ? 'CRITICAL' : 'IMPORTANT', position: index })))
     expect((await ask("What's unresolved?")).reply).toContain('14 unresolved flags')
     expect(model).not.toHaveBeenCalled()
+    await ask('Explain the title evidence in detail')
+    expect(model).not.toHaveBeenCalled()
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     model.mockResolvedValueOnce({ reply: 'Local evidence response', usage: { inputTokens: 1, outputTokens: 1 } })
     await ask('Explain the title evidence in detail')
     const supplied = model.mock.calls[0][0]

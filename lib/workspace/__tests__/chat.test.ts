@@ -222,6 +222,18 @@ describe('recorded Site answers', () => {
     flags: flags.map(flag => ({ ...flag, fix: '1. Change the page.\n2. Recheck it.' })),
   }
 
+  it('keeps free questions local and offers prompts the evidence handler understands', async () => {
+    const { answerProductQuestion } = await loadWorkspaceChat()
+    const question = { ...input, message: 'Write a new headline for me' }
+    expect(answerProductQuestion(question, true)).toBeNull()
+    const help = answerProductQuestion(question)
+    expect(help?.kind).toBe('help')
+    for (const prompt of ['What should I fix first?', 'What changed?', 'Which fixes were verified?']) {
+      expect(help?.reply).toContain(prompt)
+      expect(answerProductQuestion({ ...input, message: prompt }, true)).not.toBeNull()
+    }
+  })
+
   it('keeps numbered repair steps separate from ranked findings', async () => {
     const { answerProductQuestion } = await loadWorkspaceChat()
     const answer = answerProductQuestion(input)

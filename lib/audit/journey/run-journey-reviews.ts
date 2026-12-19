@@ -38,7 +38,7 @@ export async function persistJourneyResult(auditId: string, result: JourneyRevie
 export async function runJourneyReviewsForAudit(
   auditId: string,
   startUrl: string,
-  options: { included: boolean; deadline: number; metadata: PageMetadata | null; scanAccess?: import('@/lib/audit/scan-access').ScanAccessConfig | null;
+  options: { included: boolean; allowModel?: boolean; deadline: number; metadata: PageMetadata | null; scanAccess?: import('@/lib/audit/scan-access').ScanAccessConfig | null;
     overlayExpectedTargets?: OverlayTarget[]; overlayPhases?: string[]; allowedCheckIds?: readonly string[];
     expectedJourneyConditions?: Array<NonNullable<ReturnType<typeof readJourneyContext>>>;
     recordedJourneyConditions?: Array<NonNullable<ReturnType<typeof readJourneyContext>>>;
@@ -95,7 +95,7 @@ export async function runJourneyReviewsForAudit(
       let plan = null as Awaited<ReturnType<typeof planJourney>>['plan'] | null
       let plannerUsage = null as Awaited<ReturnType<typeof planJourney>>['usage'] | null
       let planningIncomplete: 'provider_failed' | 'budget_unavailable' | null = null
-      if (journeyType === 'multi-step-funnel' && isPlannerProviderConfigured()) {
+      if (options.allowModel && journeyType === 'multi-step-funnel' && isPlannerProviderConfigured()) {
         const planGuard = aiGuard.canCall(4_000)
         const plannerDeadline = phaseDeadline(JOURNEY_START_WINDOW_MS)
         if (!planGuard.allowed) {
@@ -149,7 +149,7 @@ export async function runJourneyReviewsForAudit(
           detail: `${journeyType}: ${planningIncomplete ?? result.blockedReason ?? result.status}; recorded observations retained` })
       }
 
-      if (journeyType === 'multi-step-funnel' && !planningIncomplete && result.status === 'COMPLETED' && result.steps.length >= 3 && !result.blockedReason) {
+      if (options.allowModel && journeyType === 'multi-step-funnel' && !planningIncomplete && result.status === 'COMPLETED' && result.steps.length >= 3 && !result.blockedReason) {
         const evalGuard = aiGuard.canCall(4_000)
         const evaluatorDeadline = phaseDeadline()
         const evaluatorTimeAvailable = Date.now() < evaluatorDeadline

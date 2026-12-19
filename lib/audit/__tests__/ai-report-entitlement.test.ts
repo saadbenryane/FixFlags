@@ -19,10 +19,6 @@ vi.mock('@/lib/auth/permissions', () => ({
   isUnlimitedScanLimit: vi.fn(),
 }))
 
-vi.mock('@/lib/auth/entitlements', () => ({
-  hasRevokedSubscriptionStatus: vi.fn(),
-}))
-
 vi.mock('@/lib/audit/check-limit', () => ({
   isAtCheckLimit: vi.fn(),
 }))
@@ -38,7 +34,6 @@ import {
   isAdminUser,
   isUnlimitedScanLimit,
 } from '@/lib/auth/permissions'
-import { hasRevokedSubscriptionStatus } from '@/lib/auth/entitlements'
 import { isAtCheckLimit } from '@/lib/audit/check-limit'
 import { getPurchasedCreditsRemaining, getTotalAvailableCredits } from '@/lib/billing/credits'
 import {
@@ -52,7 +47,6 @@ const mockedGetEffectiveScanLimit = vi.mocked(getEffectiveScanLimit)
 const mockedHasUnlimitedScans = vi.mocked(hasUnlimitedScans)
 const mockedIsAdminUser = vi.mocked(isAdminUser)
 const mockedIsUnlimitedScanLimit = vi.mocked(isUnlimitedScanLimit)
-const mockedHasRevokedSubscriptionStatus = vi.mocked(hasRevokedSubscriptionStatus)
 const mockedIsAtCheckLimit = vi.mocked(isAtCheckLimit)
 const mockedGetPurchasedCreditsRemaining = vi.mocked(getPurchasedCreditsRemaining)
 const mockedGetTotalAvailableCredits = vi.mocked(getTotalAvailableCredits)
@@ -76,35 +70,14 @@ describe('resolveIncludeAiForNewAudit', () => {
     })
   })
 
-  it('returns true for unlimited scans users', async () => {
+  it.each(['admin', 'user'])('does not spend on a free %s with unlimited scans', async role => {
     mockedUserFindUnique.mockResolvedValue({
-      id: 'user-1',
-      plan: 'FREE',
-      role: 'user',
-      auditsUsed: 0,
-      auditsLimit: 3,
-      subscriptionStatus: 'NONE',
+      id: 'user-1', plan: 'FREE', role, auditsUsed: 0, auditsLimit: 3, subscriptionStatus: 'NONE',
     })
     mockedHasUnlimitedScans.mockReturnValue(true)
-
-    expect(await resolveIncludeAiForNewAudit('user-1')).toBe(true)
-    expect(mockedHasUnlimitedScans).toHaveBeenCalled()
-  })
-
-  it('returns true for admin users', async () => {
-    mockedUserFindUnique.mockResolvedValue({
-      id: 'user-1',
-      plan: 'FREE',
-      role: 'admin',
-      auditsUsed: 0,
-      auditsLimit: 3,
-      subscriptionStatus: 'NONE',
-    })
-    mockedHasUnlimitedScans.mockReturnValue(false)
-    mockedIsAdminUser.mockReturnValue(true)
-
-    expect(await resolveIncludeAiForNewAudit('user-1')).toBe(true)
-    expect(mockedIsAdminUser).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1', plan: 'FREE', role: 'admin', auditsUsed: 0, auditsLimit: 3, subscriptionStatus: 'NONE' }))
+    mockedIsAdminUser.mockReturnValue(role === 'admin')
+    expect(await resolveIncludeAiForNewAudit('user-1')).toBe(false)
+    expect(mockedAuditCount).not.toHaveBeenCalled()
   })
 
   it('returns true when at check limit is false (limit is positive)', async () => {
@@ -120,7 +93,6 @@ describe('resolveIncludeAiForNewAudit', () => {
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(25)
     mockedIsUnlimitedScanLimit.mockReturnValue(false)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(false)
     mockedIsAtCheckLimit.mockReturnValue(false)
     mockedAuditCount.mockResolvedValue(0)
 
@@ -141,7 +113,6 @@ describe('resolveIncludeAiForNewAudit', () => {
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(25)
     mockedIsUnlimitedScanLimit.mockReturnValue(false)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(false)
     mockedIsAtCheckLimit.mockReturnValue(true)
     mockedAuditCount.mockResolvedValue(0)
 
@@ -162,7 +133,6 @@ describe('resolveIncludeAiForNewAudit', () => {
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(-1)
     mockedIsUnlimitedScanLimit.mockReturnValue(true)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(false)
 
     expect(await resolveIncludeAiForNewAudit('user-1')).toBe(true)
     expect(mockedIsUnlimitedScanLimit).toHaveBeenCalledWith(-1)
@@ -181,26 +151,23 @@ describe('resolveIncludeAiForNewAudit', () => {
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(25)
     mockedIsUnlimitedScanLimit.mockReturnValue(false)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(true)
 
     expect(await resolveIncludeAiForNewAudit('user-1')).toBe(false)
-    expect(mockedHasRevokedSubscriptionStatus).toHaveBeenCalledWith('PAST_DUE')
   })
 
-  it('returns true when revoked subscription but purchased credits > pending', async () => {
+  it('returns true when active subscription at quota but purchased credits > pending', async () => {
     mockedUserFindUnique.mockResolvedValue({
       id: 'user-1',
       plan: 'BUILDER',
       role: 'user',
       auditsUsed: 25,
       auditsLimit: 25,
-      subscriptionStatus: 'PAST_DUE',
+      subscriptionStatus: 'ACTIVE',
     })
     mockedHasUnlimitedScans.mockReturnValue(false)
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(25)
     mockedIsUnlimitedScanLimit.mockReturnValue(false)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(true)
     mockedGetPurchasedCreditsRemaining.mockResolvedValue(5)
     mockedAuditCount.mockResolvedValue(2)
 
@@ -216,20 +183,19 @@ describe('resolveIncludeAiForNewAudit', () => {
     })
   })
 
-  it('returns false when revoked subscription and purchased credits <= pending', async () => {
+  it('returns false when active subscription at quota and purchased credits <= pending', async () => {
     mockedUserFindUnique.mockResolvedValue({
       id: 'user-1',
       plan: 'BUILDER',
       role: 'user',
       auditsUsed: 25,
       auditsLimit: 25,
-      subscriptionStatus: 'PAST_DUE',
+      subscriptionStatus: 'ACTIVE',
     })
     mockedHasUnlimitedScans.mockReturnValue(false)
     mockedIsAdminUser.mockReturnValue(false)
     mockedGetEffectiveScanLimit.mockReturnValue(25)
     mockedIsUnlimitedScanLimit.mockReturnValue(false)
-    mockedHasRevokedSubscriptionStatus.mockReturnValue(true)
     mockedGetPurchasedCreditsRemaining.mockResolvedValue(1)
     mockedAuditCount.mockResolvedValue(2)
 

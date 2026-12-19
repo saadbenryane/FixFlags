@@ -14,14 +14,14 @@ vi.mock('@/lib/env', async original => ({ ...await original<typeof import('@/lib
 
 const run = process.env.PROGRESSIVE_EXECUTION_DB_REQUIRED === 'true' ? describe : describe.skip
 run('chat provider custody with migrated PostgreSQL', () => {
-  let user: { id: string; plan: 'FREE'; role: string; subscriptionStatus: string }
+  let user: { id: string; plan: 'BUILDER'; role: string; subscriptionStatus: string }
   let server: Server | undefined
   beforeEach(async () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable execution verifier')
-    const created = await prisma.user.create({ data: { email: randomUUID() + '@chat-custody.example' } })
-    user = { id: created.id, plan: 'FREE', role: 'user', subscriptionStatus: 'NONE' }
+    const created = await prisma.user.create({ data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE', email: randomUUID() + '@chat-custody.example' } })
+    user = { id: created.id, plan: 'BUILDER', role: 'user', subscriptionStatus: 'ACTIVE' }
     vi.stubEnv('LLM_BUDGET_MODE', 'application')
     vi.stubEnv('LLM_BUDGET_DAILY_USD', '100')
     vi.stubEnv('LLM_BUDGET_SITE_DAILY_USD', '100')
@@ -48,6 +48,14 @@ run('chat provider custody with migrated PostgreSQL', () => {
   }
   const measurement = { model: 'gpt-4o-mini', provider: 'openai' as const, api: 'chat.completions' as const,
     serviceTier: 'default', inputTokens: 40, cacheReadTokens: 80, cacheWriteTokens: 0, outputTokens: 18 }
+
+  it('rechecks the subscription between chat reservation and dispatch', async () => {
+    const id = await reserve()
+    await prisma.user.update({ where: { id: user.id }, data: { subscriptionStatus: 'CANCELED' } })
+    await expect(beginChatProviderUsage(id, measurement.model, bound(measurement.model), null)).rejects.toThrow('model access')
+    expect((await read(id)).status).toBe('RESERVED')
+    await releaseChatUsage(id)
+  })
 
   it('keeps measured and unknown chat custody when spending is managed at the provider', async () => {
     vi.stubEnv('LLM_BUDGET_MODE', 'provider')

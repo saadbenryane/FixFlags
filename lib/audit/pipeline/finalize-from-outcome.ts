@@ -3,6 +3,7 @@ import { persistTriageResults } from '@/lib/audit/persist'
 import { mergeFlowCtaEvidenceAnchors } from '@/lib/audit/persist-evidence-anchors'
 import { tryCaptureVisualEvidenceForAudit } from '@/lib/audit/persist-visual-evidence'
 import {
+  finalizeDeterministicOnly,
   finalizeTriageAudit,
   finalizeTriageDegraded,
   persistAuditFailedModules,
@@ -30,12 +31,11 @@ interface FinalizeFromOutcomeInput {
   failedModules?: readonly string[]
 }
 
-function buildEvidence(pageRuns: PageEvidence[], aiAssessment: boolean) {
+function buildEvidence(pageRuns: PageEvidence[]) {
   return {
     desktopScreenshot: pageRuns.every((page) => page.desktopScreenshot),
     mobileScreenshot: pageRuns.every((page) => page.mobileScreenshot),
     metadata: pageRuns.every((page) => Boolean(page.metadata)),
-    aiAssessment,
     desktopPageSpeed: pageRuns.every(page => currentPageSpeedLab(page, 'desktop') !== null),
     mobilePageSpeed: pageRuns.every(page => currentPageSpeedLab(page, 'mobile') !== null),
     flowScan: pageRuns.some((page) => page.flowScan),
@@ -130,7 +130,7 @@ async function finalizeTriageComplete(
       cacheReadTokens: ctx.usage.cacheReadTokens,
       cacheWriteTokens: ctx.usage.cacheWriteTokens,
     },
-    evidence: buildEvidence(pageRuns, pageRuns.every(page => Boolean(page.triage) && page.triage?.assessment?.status !== 'PARTIAL')),
+    evidence: { ...buildEvidence(pageRuns), aiAssessment: pageRuns.every(page => Boolean(page.triage) && page.triage?.assessment?.status !== 'PARTIAL') },
   })
 
 }
@@ -158,7 +158,7 @@ async function finalizeTriageDegradedOutcome(
       outputTokens: ctx.usage.outputTokens,
       model: ctx.usage.models.join(','),
     },
-    evidence: buildEvidence(outcome.pageRuns, false),
+    evidence: buildEvidence(outcome.pageRuns),
     reason: outcome.reason,
     errorMsg: outcome.message,
   })
@@ -219,12 +219,23 @@ export async function finalizeFromOutcome(input: FinalizeFromOutcomeInput): Prom
   // Every caller, including a successful runner retry, retains incomplete AI assessment independently of native checks.
   input = { ...input, pageRuns: input.pageRuns.map(page => page.triage?.assessment?.status === 'PARTIAL' && !page.failedModules.includes('page-triage-evaluation')
     ? { ...page, failedModules: [...page.failedModules, 'page-triage-evaluation'] } : page) }
-  const outcome = resolveAuditOutcome(input.pageRuns)
 
   // Surface failed and incomplete check modules before the report completes, so
   // "all fixes" never silently loses an entire check area.
   await persistAuditFailedModules(input.auditId, input.pageRuns, input.failedModules)
 
+  if (input.pageRuns.length && input.pageRuns.every(page => page.automatedOnly && !page.triage && !page.triageFailure)) {
+    const { ctx, auditId, auditUrl, pageRuns, startedAt } = input
+    if (input.captureAdditionalEvidence !== false) await persistEvidenceAnchors(auditId, auditUrl, pageRuns, ctx.deadline)
+    await finalizeDeterministicOnly({
+      auditId, durationMs: ctx.clock.now().getTime() - startedAt.getTime(),
+      pagespeedCalls: ctx.pagespeedCalls, pagesReviewed: pageRuns.length,
+      openCheckRequests: ctx.openCheckCount ?? 0, evidence: buildEvidence(pageRuns),
+    })
+    return true
+  }
+
+  const outcome = resolveAuditOutcome(input.pageRuns)
   if (outcome.kind === 'triage_complete') {
     try {
       await finalizeTriageComplete(input, outcome.pageRuns)

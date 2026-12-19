@@ -26,7 +26,7 @@ run('exact interpretation on existing task lineage', () => {
     const database = new URL(process.env.DATABASE_URL!)
     if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(database.pathname))
       throw new Error('Use the disposable execution verifier')
-    await prisma.user.create({ data: { id: userId, email: userId + '@interpretation.example' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@interpretation.example', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     await prisma.project.create({ data: { id: projectId, userId, url: 'https://interpretation.example', canonicalHost: 'interpretation.example', name: 'Interpretation fixture' } })
     vi.stubEnv('LLM_BUDGET_MODE', 'application')
     vi.stubEnv('LLM_BUDGET_DAILY_USD', '100'); vi.stubEnv('LLM_BUDGET_SITE_DAILY_USD', '100'); vi.stubEnv('LLM_BUDGET_RUN_USD', '100')

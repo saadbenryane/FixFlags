@@ -1,3 +1,4 @@
+import { hasPaidModelAccess } from '@/lib/billing/model-access'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import {
@@ -218,21 +219,16 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true, auditsUsed: true, auditsLimit: true },
+    select: { id: true, role: true, auditsUsed: true, auditsLimit: true, plan: true, subscriptionStatus: true },
   })
 
-  if (user && !hasUnlimitedScans(user)) {
-    let credits = await remainingAiReportCredits(user)
-    const unlockCandidates = audits.filter((audit) => !audit.aiReviewAt)
-
-    for (const audit of unlockCandidates) {
+  if (user && hasPaidModelAccess(user)) {
+    let credits = hasUnlimitedScans(user) ? Infinity : await remainingAiReportCredits(user)
+    for (const audit of audits) {
       if (credits <= 0) break
+      if (audit.aiReviewAt) continue
       await unlockClaimedAudit(audit)
       credits -= 1
-    }
-  } else if (user && hasUnlimitedScans(user)) {
-    for (const audit of audits.filter((candidate) => !candidate.aiReviewAt)) {
-      await unlockClaimedAudit(audit)
     }
   }
 

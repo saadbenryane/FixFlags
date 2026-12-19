@@ -441,6 +441,7 @@ export async function finalizeDeterministicOnly(
       status: true,
       completedAt: true,
       failedModules: true,
+      parentId: true,
     },
   })
   if (!audit) return
@@ -460,27 +461,21 @@ export async function finalizeDeterministicOnly(
 
   await logPipelineEvent(input.auditId, { stage: 'finalizing', event: 'deterministic_completed' })
 
-  await executionWrite(tx => tx.audit.update({
-    where: { id: input.auditId },
-    data: {
-      status: 'COMPLETED',
-      progress: 100,
-      reportCompleteness: completeness,
-      evidenceCoverage: {
-        ...input.evidence,
-        aiAssessment: false,
-      },
-      verdict: DETERMINISTIC_SCAN_VERDICT,
-      completedAt: audit.completedAt ?? new Date(),
-      finalizedAt: new Date(),
-      failureCode: null,
-      failureStage: null,
-      failureMetadata: undefined,
-      errorMsg: null,
-    },
-  }))
+  await completeMeteredAudit(input.auditId, {
+    status: 'COMPLETED',
+    progress: 100,
+    reportCompleteness: completeness,
+    evidenceCoverage: { ...input.evidence, reviewMode: 'automated', aiAssessment: false },
+    verdict: DETERMINISTIC_SCAN_VERDICT,
+    completedAt: audit.completedAt ?? new Date(),
+    finalizedAt: new Date(),
+    failureCode: null,
+    failureStage: null,
+    failureMetadata: Prisma.JsonNull,
+    errorMsg: null,
+  })
 
-  await completeImprovementProjection(input.auditId, null)
+  await completeImprovementProjection(input.auditId, audit.parentId)
 
   await upsertLeadFromAudit(input.auditId).catch((err) => {
     logger.error('Lead upsert failed after deterministic finalize', err)

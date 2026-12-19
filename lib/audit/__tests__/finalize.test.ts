@@ -513,7 +513,8 @@ describe('finalizeDeterministicOnly', () => {
     const update = mocks.auditUpdate.mock.calls[0][0]
     expect(update.data.status).toBe('COMPLETED')
     expect(update.data.reportCompleteness).toBe('FULL')
-    expect(update.data.verdict).toContain('Deterministic scan')
+    expect(update.data.verdict).toBe('Automated website check complete.')
+    expect(update.data.evidenceCoverage.reviewMode).toBe('automated')
     expect(update.data.evidenceCoverage.aiAssessment).toBe(false)
     expect(mocks.persistAuditGraphSnapshot).toHaveBeenCalledWith('audit-1')
   })

@@ -1,3 +1,4 @@
+import { canSpendOnModels, modelAccountSelect } from '@/lib/billing/model-access'
 import { checkExecution } from './check-execution'
 import { CHECK_REGISTRY } from '../check-registry'
 import { CHECK_MODULES } from '@/lib/audit/checks/definitions'
@@ -79,7 +80,12 @@ const discoveryCandidateSchema = discoverySchema.extend({ plannedScope: discover
 const DISCOVERY_SCOPE_TARGET = 'intent:discovery-scope'
 const bindingSchema = z.object({ executed: z.boolean(), outcomeId: z.string(), bindingKey: z.string() }).strict()
 const journeySchema = z.object({ findingCount: z.number().int().nonnegative(), assessments: z.array(journeyAssessmentSchema).max(6).optional(), flags: z.array(flagSchema).max(500).optional(), overlayReceipts: z.array(checkReceiptSchema).max(100).optional(), pageReceipts: z.array(checkReceiptSchema).max(100).optional(), observationProgress: observationProgressSchema.optional() }).strict()
-const judgeSchema = z.object({ triage: z.object({ output: triageOutputSchema, usage: llmUsageSchema, assessment: triageAssessmentSchema.optional() }).strict().optional(),
+async function allowsModel(audit: { userId: string | null; includeAi: boolean }) {
+  if (!audit.includeAi || !audit.userId) return false
+  return canSpendOnModels(await prisma.user.findUnique({ where: { id: audit.userId }, select: modelAccountSelect }))
+}
+
+const judgeSchema = z.object({ automatedOnly: z.literal(true).optional(), triage: z.object({ output: triageOutputSchema, usage: llmUsageSchema, assessment: triageAssessmentSchema.optional() }).strict().optional(),
   triageFailure: z.object({ reason: z.enum(['no_provider_keys', 'deadline_exhausted', 'provider_exhausted', 'provider_rejected', 'budget_unavailable', 'contract_invalid', 'unknown']),
     message: z.string(), retryable: z.boolean() }).strict().optional() }).strict()
 const finalSchema = z.object({ status: z.literal('COMPLETED'), partial: z.boolean() }).strict()
@@ -313,7 +319,7 @@ export async function recordedPageEvidence(auditId: string, pageUrl?: string, db
           (task.workInput as { module?: string })?.module ?? task.workKind ?? 'unknown'),
         ...gaps.filter(gap => gap.pageUrl === url).map(gap => gap.targetKey.slice('module:'.length)),
       ])],
-      triage, triageFailure: judged?.triageFailure, searchReceipt: search?.receipt,
+      triage, automatedOnly: judged?.automatedOnly, triageFailure: judged?.triageFailure, searchReceipt: search?.receipt,
       detectedTech: [], industryGuess: null })
   }
   return pages
@@ -560,7 +566,7 @@ export const lifecycleHandlers: TaskHandler[] = [
       const assessments: JourneyAssessment[] = []
       const pages: JourneyObservation[] = [], findings: JourneyFindingDraft[] = []
       const findingCount = await runJourneyReviewsForAudit(context.audit.id, context.input.pageUrl,
-        { included: true, deadline: context.deadline, metadata, scanAccess: await resolveAuditScanAccess(context.audit.id),
+        { included: true, allowModel: await allowsModel(context.audit), deadline: context.deadline, metadata, scanAccess: await resolveAuditScanAccess(context.audit.id),
           journeyRuns: batch.members, journeyPageOnly: journeyTarget,
           completeReview: !batch.progress || batch.progress.completed === observationTotal(batch.progress),
           ...(spec ? { allowedCheckIds: Object.keys(spec.checks) } : {}),
@@ -577,6 +583,7 @@ export const lifecycleHandlers: TaskHandler[] = [
   { kind: 'judge', replay: 'read_only', timeoutMs: 75_000,
     validateResult: artifact => { judgeSchema.parse(artifact.data) },
     async evaluate(context) {
+      if (!await allowsModel(context.audit)) return serializeArtifact('judge', { automatedOnly: true })
       const page = (await recordedPages(context.audit.id, context.input.pageUrl)).find(item => item.url === context.input.pageUrl)
       if (!page?.pageId) throw new TaskFailure('EXPLANATION_PAGE_UNAVAILABLE', false)
       const captures = captureEvidence(context) ?? browserEvidence(context)
@@ -697,7 +704,7 @@ export const lifecycleHandlers: TaskHandler[] = [
         evidence: { desktopScreenshot: false, mobileScreenshot: false, metadata: false, desktopPageSpeed: false, mobilePageSpeed: false },
         reason: 'unknown', errorMsg: 'Collection finished without enough page evidence to establish a verdict.' })
       await scheduleOptionalAiReview(latest.id)
-      return serializeArtifact('finalize', { status: 'COMPLETED', partial: failed.length > 0 || !pages.length || pages.some(page => !page.triage) })
+      return serializeArtifact('finalize', { status: 'COMPLETED', partial: failed.length > 0 || !pages.length || pages.some(page => !page.triage && !page.automatedOnly) })
     },
   },
 ]

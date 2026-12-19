@@ -1,3 +1,4 @@
+import { hasPaidModelAccess } from '@/lib/billing/model-access'
 import { prisma } from '@/lib/db'
 import { readReportComparison } from '@/lib/audit/diff-flags'
 import type { FlagDiffSummaryItem } from '@/lib/audit/flag-types'
@@ -301,7 +302,7 @@ export async function sendReportChatMessage(input: {
     learnings,
     productName,
     improvements,
-  })
+  }, hasPaidModelAccess(owned.user))
 
   let reply: string
   let mode: 'llm' | 'canned'

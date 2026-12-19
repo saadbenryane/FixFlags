@@ -12,6 +12,7 @@ import {
   stripAiPrescriptionFromFlags,
   stripDeterministicFixesFromRubrics,
   stripDeterministicFixesFromFlags,
+  isAutomatedReport,
   stripLegacyDeterministicAudit,
   stripSupportingObservationsFromFlags,
 } from '@/lib/audit/report-access'
@@ -357,7 +358,7 @@ export async function getGatedAuditForRequest(id: string) {
   const showDeterministicFixes = capabilities.canViewPromptBodies
   const hasTriage = Boolean(audit.triageAt)
   const isLegacyDeterministic =
-    !hasTriage && !audit.aiReviewAt && !audit.failureCode
+    !hasTriage && !audit.aiReviewAt && !audit.failureCode && !isAutomatedReport(audit.evidenceCoverage)
   const triageDegraded =
     audit.status === 'COMPLETED' && !hasTriage && Boolean(audit.failureCode)
   const prescriptionFailed =

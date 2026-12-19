@@ -1,3 +1,4 @@
+import { canSpendOnModels, modelAccountSelect } from '@/lib/billing/model-access'
 import { Prisma, type Plan } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -234,6 +235,8 @@ export async function beginChatProviderUsage(reservationId: string, model: strin
     const reservation = await lockReservation(tx, reservationId)
     if (reservation.status !== 'RESERVED' || reservation.expiresAt <= new Date())
       throw new Error('Chat provider request was already admitted or its reservation expired')
+    const owner = await tx.user.findUnique({ where: { id: reservation.period.userId }, select: modelAccountSelect })
+    if (!canSpendOnModels(owner)) throw new Error('Chat model access is unavailable')
     if (siteId && !await tx.project.findFirst({ where: { id: siteId, userId: reservation.period.userId,
       deletedAt: null, user: { lifecycleStatus: 'ACTIVE' } }, select: { id: true } }))
       throw new Error('Chat provider request no longer owns its Site')

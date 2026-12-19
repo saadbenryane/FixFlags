@@ -26,7 +26,7 @@ run('prescription custody in PostgreSQL', () => {
     vi.stubEnv('LLM_BUDGET_DAILY_USD', '100')
     vi.stubEnv('LLM_BUDGET_SITE_DAILY_USD', '100')
     vi.stubEnv('LLM_BUDGET_RUN_USD', '100')
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', role: 'ADMIN' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', role: 'ADMIN', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
   })
   afterAll(async () => {
     await prisma.audit.deleteMany({ where: { id: { in: audits } } })
@@ -302,6 +302,21 @@ run('prescription custody in PostgreSQL', () => {
       llmInputTokens: 20, llmOutputTokens: 5, llmModel: model })
     expect(await prisma.auditRunCost.findUniqueOrThrow({ where: { auditId: f.audit.id } }))
       .toMatchObject({ pricingBasis: 'UNPRICED', triageInputTokens: 20, triageOutputTokens: 5, triageCostUsd: null })
+  })
+
+  it('denies queued provider work after a downgrade before any attempt is recorded', async () => {
+    const f = await fixture()
+    await prisma.user.update({ where: { id: userId }, data: { plan: 'FREE', subscriptionStatus: 'NONE' } })
+    try {
+      await withExecutionOwnership(f.owner, async () => {
+        for (const phase of ['triage', 'journey_planner', 'journey_evaluator', 'prescription'] as const) {
+          await expect(beginProviderUsage(f.audit.id, phase, 'gpt-4o-mini', bound('gpt-4o-mini'))).rejects.toThrow('model access')
+        }
+      })
+      expect(await prisma.auditPipelineEvent.count({ where: { auditId: f.audit.id, event: { endsWith: '_provider_attempt' } } })).toBe(0)
+    } finally {
+      await prisma.user.update({ where: { id: userId }, data: { plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
+    }
   })
 
   it('reconciles planner and evaluator attempts in the initial subtotal without duplicating retries', async () => {

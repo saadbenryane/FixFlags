@@ -3,13 +3,14 @@ import type { ProductContract } from './product-contract'
 import { rankFlagsByPriority, type RankableFlag } from './priority-flags'
 
 /** Internal verdict copy written by the audit pipeline - not user-facing summaries. */
-export const DETERMINISTIC_SCAN_VERDICT =
+export const DETERMINISTIC_SCAN_VERDICT = 'Automated website check complete.'
+const LEGACY_DETERMINISTIC_VERDICT =
   'Deterministic scan complete. Create a free account for AI review, fix instructions, and rubric analysis.'
 
 export const AI_SUMMARY_UNAVAILABLE_VERDICT =
   'AI summary unavailable, deterministic checks and screenshots are shown below.'
 
-const SYSTEM_VERDICTS = new Set([DETERMINISTIC_SCAN_VERDICT, AI_SUMMARY_UNAVAILABLE_VERDICT])
+const SYSTEM_VERDICTS = new Set([LEGACY_DETERMINISTIC_VERDICT, DETERMINISTIC_SCAN_VERDICT, AI_SUMMARY_UNAVAILABLE_VERDICT])
 
 export const NO_SUPPORTED_PRIORITY_VERDICT =
   'No supported priority issue was found in the captured evidence.'

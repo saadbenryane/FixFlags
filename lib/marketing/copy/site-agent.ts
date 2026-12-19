@@ -3,6 +3,7 @@ export const SITE_AGENT_COPY = {
   flagDescription: 'Understand this Flag’s evidence and plan the next check.',
   boundary: 'Answers explain recorded evidence. Only a fresh comparable check can establish recovery.',
   loading: 'Loading your conversation…', empty: 'Ask about the evidence, a Flag, or your next step.',
+  recordedQuestions: 'I can answer questions about your recorded checks. Try “What should I fix first?”, “What changed?” or “Which fixes were verified?”',
   monitoringOff: 'Uptime monitoring is off. This report doesn’t establish whether your site is online right now.',
   monitoringPaused: 'Uptime monitoring is paused. The last check doesn’t confirm current availability.',
   finding: (number: number, severity: string, area: string) => `Flag ${number} · ${severity} · ${area}`,

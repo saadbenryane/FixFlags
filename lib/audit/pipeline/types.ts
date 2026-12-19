@@ -53,6 +53,7 @@ export interface PageEvidence {
   mobileBase64: string | null
   flags: DeterministicFlag[]
   failedModules: string[]
+  automatedOnly?: boolean
   triage?: TriageResult
   /** Set when triage was attempted but failed (primary page only). */
   triageFailure?: TriageFailure
