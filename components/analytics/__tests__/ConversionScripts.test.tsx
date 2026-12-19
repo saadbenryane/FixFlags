@@ -282,6 +282,16 @@ describe('ConversionScripts consent', () => {
     expect((window as unknown as Record<string, unknown>)['ga-disable-G-TEST12345']).toBe(true)
   })
 
+  it('queues an ordinary landing without downloading Google until engagement', () => {
+    vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
+    render(<ConversionScripts />)
+    expect(window.dataLayer?.length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('analytics-script')).not.toBeInTheDocument()
+    fireEvent.scroll(window)
+    fireEvent.keyDown(window, { key: 'Tab' })
+    expect(screen.getAllByTestId('analytics-script')).toHaveLength(1)
+  })
+
   it('starts GA on arrival while keeping advertising and extra attribution off', async () => {
     vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
     window.history.replaceState({}, '', '/?gclid=test-click')

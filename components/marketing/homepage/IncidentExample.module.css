@@ -13,9 +13,10 @@
 .sample { justify-self: end; font-weight: 500; }
 .preview {
   position: relative; isolation: isolate; height: clamp(156px, 14vw, 207px); border-radius: 17px;
-  background: #102933 url('/marketing/visuals/summit-example.svg') center / cover no-repeat;
+  background: #102933;
   color: white; display: flex; flex-direction: column; justify-content: center; padding-left: 7%;
 }
+.landscape { object-fit: cover; border-radius: inherit; z-index: -2; }
 .preview::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(90deg, #07232c99, transparent 68%); }
 .summit { display: flex; align-items: center; gap: 8px; font: 600 clamp(24px, 2.5vw, 36px)/1 var(--font-display), sans-serif; letter-spacing: -.045em; }
 .summit svg { width: 1em; height: 1em; }

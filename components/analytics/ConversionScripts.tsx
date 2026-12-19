@@ -131,10 +131,29 @@ function AnalyticsForPage({ pathname, analyticsSuppressed }: { pathname: string 
 
   const gtagId = gaId || (enabled ? adsId : undefined)
 
+  // Keep the original landing view queued while the illustration and form load.
+  // Campaign arrivals and visitors who opted in start measurement immediately.
+  const [started, setStarted] = useState(false)
+  useEffect(() => {
+    if (started || analyticsSuppressed || !googleReady || !gtagId || consent === undefined || consent === 'denied') return
+    const params = new URLSearchParams(window.location.search)
+    if (pathname !== '/' || enabled || Array.from(params.keys()).some(key => /^(utm_|gclid$|fbclid$|wbraid$|gbraid$)/i.test(key))) {
+      setStarted(true)
+      return
+    }
+    const start = (event: Event) => {
+      if (event.target instanceof Node && notice.current?.contains(event.target)) return
+      setStarted(true)
+    }
+    const interactions = ['pointerdown', 'keydown', 'click', 'scroll']
+    interactions.forEach(type => window.addEventListener(type, start, { passive: true }))
+    return () => interactions.forEach(type => window.removeEventListener(type, start))
+  }, [analyticsSuppressed, consent, enabled, googleReady, gtagId, pathname, started])
+
   if (analyticsSuppressed) return null
   return (
     <>
-      {consent !== undefined && gtagId && googleReady ? (
+      {started && consent !== undefined && consent !== 'denied' && gtagId && googleReady ? (
         <Script
           id="google-tag"
           src={`https://www.googletagmanager.com/gtag/js?id=${gtagId}`}
