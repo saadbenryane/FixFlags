@@ -2,6 +2,7 @@ import type { WatchInterval } from '@/lib/sites/watch-schedule'
 import { scheduleFromWatch, scheduleLabel } from './monitoring-schedule'
 import type { CardHealthState, SiteCardArea } from '@/lib/sites/card-areas'
 import { SITE_BOARD_COPY, SITE_PRESENTATION_COPY } from '@/lib/marketing/copy/terminology'
+import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { UPTIME_COPY } from '@/lib/marketing/copy/uptime'
 import type { uptimeAssessment } from '@/lib/uptime/status'
 import type { WatchBoardState } from '@/lib/sites/watch-state'
@@ -191,7 +192,8 @@ export function resultPresentation(input: {
   else if (input.stale || input.assessmentResult === 'STALE') state = 'stale'
   else if (!input.hasCurrentEvidence || input.healthState !== 'healthy') state = 'could_not_verify'
   else state = 'clear'
-  return { state, label: SITE_PRESENTATION_COPY.result[state] }
+  const partiallyChecked = state === 'could_not_verify' && input.auditStatus === 'COMPLETED' && input.hasCurrentEvidence
+  return { state, label: partiallyChecked ? SITE_ACTION_COPY.execution.partialStatus : SITE_PRESENTATION_COPY.result[state] }
 }
 
 /** Something a visitor tried to do failed: a journey, a button, a form, or a page that would not open. */

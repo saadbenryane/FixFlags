@@ -51,6 +51,19 @@ describe('Site presentation', () => {
     expect(resultPresentation({ auditStatus: 'FAILED', healthState: 'healthy', flagCount: 0, stale: false, hasCurrentEvidence: true }).state).toBe('failed')
   })
 
+  it('acknowledges partial results only when a completed check has current evidence', () => {
+    const input = { auditStatus: 'COMPLETED', healthState: 'unknown', flagCount: 0, stale: false,
+      hasCurrentEvidence: true, assessmentResult: 'COULD_NOT_VERIFY' } as const
+    const partial = resultPresentation(input)
+    expect(partial).toEqual({ state: 'could_not_verify', label: 'Partially checked' })
+    expect(customerAttention({ result: partial, flags: { count: 0, label: '0 Flags', fixFirstCount: 0 } }))
+      .toEqual({ tone: 'pending', text: 'Partially checked' })
+    expect(resultPresentation({ ...input, hasCurrentEvidence: false }).label).toBe('Couldn’t verify')
+    expect(resultPresentation({ ...input, auditStatus: null }).label).toBe('Couldn’t verify')
+    expect(resultPresentation({ ...input, auditStatus: 'FAILED' }).label).toBe('Check incomplete')
+    expect(resultPresentation({ ...input, flagCount: 1 }).label).toBe('Flags found')
+  })
+
   it('keeps incomplete assessment evidence distinct from its stale observations', () => {
     const input = { auditStatus: 'COMPLETED', healthState: 'unknown' as const, flagCount: 0, stale: true, hasCurrentEvidence: true }
     expect(resultPresentation({ ...input, assessmentResult: 'COULD_NOT_VERIFY' }).state).toBe('could_not_verify')
