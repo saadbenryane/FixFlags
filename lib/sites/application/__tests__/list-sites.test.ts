@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({
   prisma: {
+    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     $queryRaw: mocks.categoryIds,
     provisionalSite: { findMany: mocks.provisionalFindMany },
     project: { findMany: mocks.projectFindMany },
@@ -80,10 +81,11 @@ describe('loadSiteSummaries', () => {
     vi.clearAllMocks()
     mocks.categoryIds.mockResolvedValue([])
     mocks.provisionalFindMany.mockResolvedValue([])
+    const user = { id: 'user-1', lifecycleStatus: 'ACTIVE', plan: 'BUILDER', subscriptionStatus: 'ACTIVE', entitlementGrants: [] }
     mocks.projectFindMany.mockResolvedValue([
-      { id: 'site-1', url: 'https://one.example/', deletedAt: null, user: { id: 'user-1', lifecycleStatus: 'ACTIVE' }, uptimeMonitor: null,
+      { id: 'site-1', url: 'https://one.example/', deletedAt: null, user, uptimeMonitor: null,
         name: 'One', canonicalHost: 'one.example', updatedAt: new Date('2026-10-01'), watchInterval: null, watchNextRunAt: null, watchLastError: null, watchConsecutiveFailures: 0 },
-      { id: 'site-2', url: 'https://two.example/', deletedAt: null, user: { id: 'user-1', lifecycleStatus: 'ACTIVE' }, uptimeMonitor: null,
+      { id: 'site-2', url: 'https://two.example/', deletedAt: null, user, uptimeMonitor: null,
         name: 'Two', canonicalHost: 'two.example', updatedAt: new Date('2026-10-02'), watchInterval: 'WEEKLY', watchNextRunAt: new Date(Date.now() + 7 * 86400_000), watchLastError: null, watchConsecutiveFailures: 0 },
     ])
     const audits = [

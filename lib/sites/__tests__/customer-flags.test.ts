@@ -12,7 +12,9 @@ const prisma = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@/lib/db', () => ({ prisma: { project: { findFirst: async () => ({ id: 'owned' }) },
+vi.mock('@/lib/db', () => ({ prisma: {
+  $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+  project: { findFirst: async () => ({ id: 'owned' }) },
   flag: { findMany: async (query: { select?: { audit?: unknown; improvementOccurrence?: unknown } }) => {
     const rows = await prisma.flag.findMany(query)
     return query.select?.audit ? rows.map((flag: object) => ({ ...flag, audit: { projectId: 'owned-site' }, improvementOccurrence: null })) : rows

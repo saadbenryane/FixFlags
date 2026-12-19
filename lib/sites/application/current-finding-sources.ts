@@ -101,11 +101,16 @@ export async function loadCurrentFindingSources(projectIds: string[], incidents:
       const conditions = offset === 0 && includeUnbound ? [...bound, unboundSiteFindingWhere(sites)] : bound
       let cursor: string | undefined
       for (;;) {
-        const rows = await prisma.flag.findMany({ where: { OR: conditions }, select: { ...sourceSelect, audit: { select: { projectId: true } },
-          improvementOccurrence: { select: { improvementId: true, createdAt: true } } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: SOURCE_BATCH,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        })
+        // Prisma reads the Flag predicate and its relations in separate statements.
+        // Publishing an occurrence in between must not change an unbound row
+        // into a link to an incident outside this batch.
+        const [rows] = await prisma.$transaction([prisma.flag.findMany({
+          where: { OR: conditions },
+          select: { ...sourceSelect, audit: { select: { projectId: true } },
+            improvementOccurrence: { select: { improvementId: true, createdAt: true } } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: SOURCE_BATCH,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        })], { isolationLevel: 'RepeatableRead' })
         const groups = new Map<string, typeof rows>()
         for (const row of rows) if (row.audit.projectId) {
           const flags = groups.get(row.audit.projectId) ?? []
@@ -131,8 +136,7 @@ export async function loadCurrentFindingSources(projectIds: string[], incidents:
           if (occurrence) {
             if (legacy.get(projectId)?.has(row.id)) continue
             const current = currentIncidentFlags([row], proofs.get(projectId) ?? new Set<string>())[0]
-            const incident = incidentById.get(occurrence.improvementId)!
-            if (current) byImprovement.get(incident.id)!.push({ createdAt: occurrence.createdAt, flag: { ...current, status: current.status! } })
+            if (current) byImprovement.get(occurrence.improvementId)!.push({ createdAt: occurrence.createdAt, flag: { ...current, status: current.status! } })
           } else {
             if (legacy.get(projectId)?.has(row.id)) continue
             const current = currentIncidentFlags([row], proofs.get(projectId) ?? new Set<string>())[0]

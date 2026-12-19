@@ -6,7 +6,9 @@ import { runPerformanceChecks } from '@/lib/audit/checks/performance'
 import { scopePerformanceAssertions } from '@/lib/audit/performance-measurement'
 
 const db = vi.hoisted(() => ({ improvements: vi.fn(), flags: vi.fn(), audit: vi.fn(), proofs: vi.fn(), assessments: vi.fn(), receipts: vi.fn(), current: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { project: { findFirst: async () => ({ id: 'owned' }) },
+vi.mock('@/lib/db', () => ({ prisma: {
+  $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+  project: { findFirst: async () => ({ id: 'owned' }) },
   improvement: { findMany: async (query: unknown) => (await db.improvements(query)).map((row: object) => ({ ...row, projectId: 'site-1' })) },
   flag: { findMany: async (query: { select?: { improvementOccurrence?: { select?: { createdAt?: boolean } } }; where?: { id?: { in: string[] } } }) => {
     const unbound = await db.flags(query)
