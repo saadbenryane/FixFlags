@@ -4,7 +4,7 @@ import { cardAreaForCheck } from '../card-areas'
 import type { SiteRecord } from '../types'
 
 vi.mock('@/lib/db', () => ({ prisma: {
-  $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+  $transaction(read: (tx: unknown) => Promise<unknown>) { return read(this) },
   project: { findFirst: async () => ({ id: 'owned' }) },
   improvement: { findMany: vi.fn().mockResolvedValue([{ id: 'imp', title: 'Page stays blank', fingerprint: 'old', status: 'PROPOSED', expectedBenefit: 'Visitors can read the page', recommendedChange: 'Reduce blocking resources' }]) },
   audit: { findFirst: vi.fn().mockResolvedValue(null) },

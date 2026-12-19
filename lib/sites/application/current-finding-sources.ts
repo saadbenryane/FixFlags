@@ -104,13 +104,13 @@ export async function loadCurrentFindingSources(projectIds: string[], incidents:
         // Prisma reads the Flag predicate and its relations in separate statements.
         // Publishing an occurrence in between must not change an unbound row
         // into a link to an incident outside this batch.
-        const [rows] = await prisma.$transaction([prisma.flag.findMany({
+        const rows = await prisma.$transaction(tx => tx.flag.findMany({
           where: { OR: conditions },
           select: { ...sourceSelect, audit: { select: { projectId: true } },
             improvementOccurrence: { select: { improvementId: true, createdAt: true } } },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: SOURCE_BATCH,
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        })], { isolationLevel: 'RepeatableRead' })
+        }), { isolationLevel: 'RepeatableRead' })
         const groups = new Map<string, typeof rows>()
         for (const row of rows) if (row.audit.projectId) {
           const flags = groups.get(row.audit.projectId) ?? []

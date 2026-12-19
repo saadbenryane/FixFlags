@@ -5,7 +5,7 @@ import type { SiteRecord } from '../types'
 
 const db = vi.hoisted(() => ({ $queryRaw: vi.fn().mockResolvedValue([]), project: { findFirst: async () => ({ id: 'owned' }) }, improvement: { findMany: vi.fn() }, flag: { findMany: vi.fn() } }))
 vi.mock('@/lib/db', () => ({ prisma: { ...db,
-  $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+  $transaction(read: (tx: unknown) => Promise<unknown>) { return read(this) },
   improvement: { findMany: async (query: unknown) => (await db.improvement.findMany(query)).map((row: object) => ({ ...row, projectId: 'owned-site' })) },
   flag: { findMany: async (query: { select?: { improvementOccurrence?: { select?: { createdAt?: boolean } } }; where?: { id?: { in: string[] } } }) => {
     const unbound = await db.flag.findMany(query)

@@ -134,21 +134,19 @@ run('current finding history with bounded PostgreSQL reads', () => {
     const original = await prisma.flag.findMany({ where: { auditId: sourceId }, orderBy: { id: 'asc' } })
     const referenceBytes = Buffer.byteLength(JSON.stringify(reference)) + Buffer.byteLength(JSON.stringify(unboundReference))
     const transfers: Array<{ rows: number; bytes: number }> = []
-    const record = (rows: unknown[]) => transfers.push({ rows: rows.length, bytes: Buffer.byteLength(JSON.stringify(rows)) })
     const batches = vi.spyOn(prisma, '$transaction')
     for (const model of [prisma.improvement, prisma.improvementOccurrence, prisma.flag]) {
       const read = model.findMany.bind(model) as (...args: unknown[]) => Promise<unknown[]>
-      vi.spyOn(model, 'findMany').mockImplementation(((args: { select?: { improvementOccurrence?: unknown } }) => {
-        // Preserve the lazy PrismaPromise for the snapshot read. Measure its committed result below.
-        const query = read(args)
-        if (args.select?.improvementOccurrence) return query
-        return query.then(result => { record(result); return result })
+      vi.spyOn(model, 'findMany').mockImplementation((async (...args: unknown[]) => {
+        const result = await read(...args)
+        transfers.push({ rows: result.length, bytes: Buffer.byteLength(JSON.stringify(result)) })
+        return result
       }) as never)
     }
     const findings = await loadSiteFlags(site())
     for (const batch of batches.mock.results) {
       const result = await batch.value
-      if (Array.isArray(result)) for (const rows of result) record(rows)
+      if (Array.isArray(result)) transfers.push({ rows: result.length, bytes: Buffer.byteLength(JSON.stringify(result)) })
     }
     expect(findings.map(flag => flag.sourceFlagId)).toEqual(expect.arrayContaining([currentIds.at(-1), unboundId]))
     expect(findings).toHaveLength(2)
@@ -171,6 +169,24 @@ run('current finding history with bounded PostgreSQL reads', () => {
     expect(historical).toMatchObject({ sourceFlagId: boundIds[0], status: 'FIXED', sourceFlagIds: [boundIds[0]] })
     expect(historicalBytes).toBeLessThan(100_000)
     expect(await prisma.flag.findMany({ where: { auditId: sourceId }, orderBy: { id: 'asc' } })).toEqual(original)
+  })
+
+  it('holds a consistent view while a worker links previously unbound Flags', async () => {
+    const scan = async () => {
+      const result = await loadCurrentFindingSources([projectId], [])
+      expect(result.represented.size).toBe(0)
+      expect(result.unbound.get(projectId)?.every(row => row.id === unboundId)).toBe(true)
+    }
+    const publish = async () => {
+      for (let i = 0; i < 25; i++) {
+        const occurrence = await prisma.improvementOccurrence.create({ data: {
+          improvementId: incidentId, auditId: sourceId, flagId: unboundId, kind: 'OBSERVED',
+        } })
+        await prisma.improvementOccurrence.delete({ where: { id: occurrence.id } })
+      }
+    }
+    await Promise.all([publish(), scan(), scan()])
+    expect((await loadCurrentFindingSources([projectId], [])).unbound.get(projectId)?.map(row => row.id)).toEqual([unboundId])
   })
 
   it('does not cap a genuinely unresolved cohort at a history batch boundary', async () => {
@@ -200,14 +216,20 @@ run('current finding history with bounded PostgreSQL reads', () => {
       flagId: otherFlag.id, kind: 'OBSERVED' } })
     await prisma.improvementOccurrence.update({ where: { flagId: currentIds[0] }, data: { auditId: otherAudit.id } })
 
-    const snapshots = vi.spyOn(prisma, '$transaction')
-    const findFlags = vi.spyOn(prisma.flag, 'findMany')
+    const transaction = prisma.$transaction.bind(prisma)
+    const queries: import('@prisma/client').Prisma.FlagFindManyArgs[] = []
+    const snapshots = vi.spyOn(prisma, '$transaction').mockImplementation((work, options) => transaction(async tx => {
+      const findFlags = vi.spyOn(tx.flag, 'findMany')
+      const result = await work(tx)
+      for (const [args] of findFlags.mock.calls) if (args) queries.push(args)
+      return result
+    }, options))
     const current = await loadCurrentFindingSources([projectId, otherProject.id], [{ ...incident, id: incidentId }, ...extra, otherIncident])
     expect(current.byImprovement.get(incidentId)?.map(row => row.flag.id)).toEqual([currentIds[2], currentIds[1]])
     expect(current.byImprovement.get(otherIncident.id)?.map(row => row.flag.id)).toEqual([otherFlag.id])
     expect(current.unbound.get(projectId)?.map(row => row.id)).toEqual([unboundId])
     expect(current.unbound.get(otherProject.id)).toEqual([])
-    const scopedReads = findFlags.mock.calls.map(([args]) => args?.where?.OR?.filter(branch =>
+    const scopedReads = queries.map(args => args.where?.OR?.filter(branch =>
       branch.improvementOccurrence && 'improvementId' in branch.improvementOccurrence) ?? [])
     expect(snapshots.mock.calls).toHaveLength(scopedReads.filter(branches => branches.length).length)
     for (const [, options] of snapshots.mock.calls) expect(options?.isolationLevel).toBe('RepeatableRead')

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+    $transaction(read: (tx: unknown) => Promise<unknown>) { return read(this) },
     $queryRaw: mocks.categoryIds,
     provisionalSite: { findMany: mocks.provisionalFindMany },
     project: { findMany: mocks.projectFindMany },
