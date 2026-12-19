@@ -6,7 +6,9 @@ import { runPerformanceChecks } from '@/lib/audit/checks/performance'
 import { scopePerformanceAssertions } from '@/lib/audit/performance-measurement'
 import { buildSiteRepairHandoff } from '../repair-brief'
 const mocks = vi.hoisted(() => ({ flag: vi.fn(), attempts: vi.fn(), occurrences: vi.fn(), outcome: vi.fn(), proofs: vi.fn(), current: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { project: { findFirst: async () => ({ id: 'owned' }) },
+vi.mock('@/lib/db', () => ({ prisma: {
+  $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+  project: { findFirst: async () => ({ id: 'owned' }) },
   flag: { findFirst: mocks.flag, findMany: async (query: { select?: { improvementOccurrence?: { select?: { createdAt?: boolean } } }; where?: { id?: { in: string[] } } }) => {
     const rows = await mocks.occurrences(query)
     if (query.select?.improvementOccurrence?.select?.createdAt) return rows.map((row: { createdAt: Date; flag: object }) => ({ ...row.flag,
