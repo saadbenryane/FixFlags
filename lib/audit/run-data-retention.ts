@@ -25,6 +25,7 @@ export const RUN_DATA_RETENTION = {
   eventDays: 30,
   progressEventDays: 7,
   markupDays: 7,
+  auditsPerPage: 128,
   batchSize: 5000,
   markupBatchSize: 500,
   maxBatchesPerRule: 200,
@@ -84,31 +85,35 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
   const eventCutoff = daysBefore(now, RUN_DATA_RETENTION.eventDays)
   const progressCutoff = daysBefore(now, RUN_DATA_RETENTION.progressEventDays)
   const markupCutoff = daysBefore(now, RUN_DATA_RETENTION.markupDays)
-  // Each rule works one finished audit at a time so every statement stays on
-  // the auditId indexes instead of scanning the whole event or task table.
-  const audits = await database.$queryRaw<Array<{ id: string; settledBefore: boolean; createdBeforeEvents: boolean }>>`
-    SELECT id, COALESCE("finalizedAt", "completedAt", "updatedAt") < ${markupCutoff} AS "settledBefore",
-      "createdAt" < ${eventCutoff} AS "createdBeforeEvents"
-    FROM audits WHERE status IN ('COMPLETED', 'FAILED') AND "createdAt" < ${progressCutoff}
-    ORDER BY "createdAt" ASC`
+  // Page by immutable ID. Bound memory and SQL round trips as history grows.
   let expired = 0, progress = 0, markup = 0, markupSinceVacuum = 0, complete = true
   const vacuumed: string[] = []
-  for (const audit of audits) {
+  let cursor = ''
+  while (true) {
     if (signal?.aborted) { complete = false; break }
+    const audits: Array<{ id: string; settledBefore: boolean; createdBeforeEvents: boolean }> = await database.$queryRaw`
+      SELECT id, COALESCE("finalizedAt", "completedAt", "updatedAt") < ${markupCutoff} AS "settledBefore",
+        "createdAt" < ${eventCutoff} AS "createdBeforeEvents"
+      FROM audits WHERE status IN ('COMPLETED', 'FAILED') AND "createdAt" < ${progressCutoff}
+        AND id > ${cursor} ORDER BY id LIMIT ${RUN_DATA_RETENTION.auditsPerPage}`
+    if (!audits.length) break
+    cursor = audits[audits.length - 1].id
+    const expiredIds = audits.filter(a => a.createdBeforeEvents).map(a => a.id)
+    const settledIds = audits.filter(a => a.settledBefore).map(a => a.id)
     // Both expiry windows keep inline observations and the latest progress cursor.
     const deletableEvent = Prisma.sql`NOT (
       e.event = 'task_observation_committed' AND (e.detail ? 'observations') IS TRUE
     ) AND NOT (
       e.event = 'projection_changed' AND e.sequence = (
         SELECT max(l.sequence) FROM audit_pipeline_events l
-        WHERE l."auditId" = ${audit.id} AND l.event = 'projection_changed'
+        WHERE l."auditId" = e."auditId" AND l.event = 'projection_changed'
       )
     )`
-    if (audit.createdBeforeEvents) {
+    if (expiredIds.length) {
       const result = await inBatches(() => database.$executeRaw`
         DELETE FROM audit_pipeline_events WHERE id IN (
           SELECT e.id FROM audit_pipeline_events e JOIN audits a ON a.id = e."auditId"
-          WHERE e."auditId" = ${audit.id} AND a.status IN ('COMPLETED', 'FAILED')
+          WHERE e."auditId" IN (${Prisma.join(expiredIds)}) AND a.status IN ('COMPLETED', 'FAILED')
             AND e."occurredAt" < ${eventCutoff} AND e.event NOT LIKE 'protected\\_%'
             AND ${deletableEvent}
           LIMIT ${batchSize})`, batchSize, maxBatches, signal)
@@ -117,19 +122,19 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
     const recent = await inBatches(() => database.$executeRaw`
       DELETE FROM audit_pipeline_events WHERE id IN (
         SELECT e.id FROM audit_pipeline_events e JOIN audits a ON a.id = e."auditId"
-        WHERE e."auditId" = ${audit.id} AND a.status IN ('COMPLETED', 'FAILED')
+        WHERE e."auditId" IN (${Prisma.join(audits.map(a => a.id))}) AND a.status IN ('COMPLETED', 'FAILED')
           AND e."occurredAt" < ${progressCutoff} AND e.event IN (${Prisma.join([...PROGRESS_EVENTS])})
           AND ${deletableEvent}
         LIMIT ${batchSize})`, batchSize, maxBatches, signal)
     progress += recent.total; complete &&= recent.complete
-    if (audit.settledBefore) {
+    if (settledIds.length) {
       const result = await inBatches(() => database.$executeRaw`
         UPDATE audit_execution_tasks SET "workResult" = jsonb_set(
           jsonb_set("workResult", '{data,snapshot,desktopHtml}', 'null'::jsonb, false),
           '{data,snapshot,desktopHtmlCompacted}', 'true'::jsonb, true)
         WHERE id IN (
           SELECT t.id FROM audit_execution_tasks t JOIN audits a ON a.id = t."auditId"
-          WHERE t."auditId" = ${audit.id} AND t."workKind" = 'browser' AND t."workState" = 'COMPLETED'
+          WHERE t."auditId" IN (${Prisma.join(settledIds)}) AND t."workKind" = 'browser' AND t."workState" = 'COMPLETED'
             AND jsonb_typeof(t."workResult"#>'{data,snapshot,desktopHtml}') = 'string'
             AND a.status IN ('COMPLETED', 'FAILED')
           LIMIT ${markupBatchSize})`, markupBatchSize, maxBatches, signal)
@@ -140,6 +145,7 @@ export async function runDataRetention(options: Options = {}): Promise<RunDataRe
         await database.$executeRawUnsafe('VACUUM audit_execution_tasks'); markupSinceVacuum = 0
       }
     }
+    if (audits.length < RUN_DATA_RETENTION.auditsPerPage) break
   }
 
   if (options.vacuum !== false && !signal?.aborted) {

@@ -6,6 +6,7 @@ import { apiError, handleRouteError } from '@/lib/api/errors'
 import { claimAnonymousAudits, peekAnonymousAudits } from '@/lib/audit/claim-anonymous'
 import { enforceRateLimit, requestClientId } from '@/lib/security/rate-limit'
 import { meUserSelect, serializeMeUser } from '@/lib/auth/me-user'
+import { PreviewUnavailable } from '@/lib/audit/preview-archive/storage'
 import { ProductLimitReached } from '@/lib/billing/product-capacity'
 import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
       user: user ? await serializeMeUser(user, session.user) : null,
     })
   } catch (error) {
+    if (error instanceof PreviewUnavailable) return apiError(error.message, 503, { code: 'PREVIEW_UNAVAILABLE' })
     if (error instanceof ProductLimitReached) {
       return apiError(
         PLAN_LIMIT_NOTICE.copy['claim-limit'].body,

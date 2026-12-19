@@ -1257,6 +1257,19 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
     } finally { await queue.pause(); await worker.close() }
   })
 
+  it('refills the empty browser queue only from due, unreserved browser work across sites', async () => {
+    const first = await admission(['browser', 'http', 'browser'])
+    const second = await admission(['flow', 'browser'])
+    await prisma.auditExecutionTask.update({ where: { id: first.tasks[2].id },
+      data: { workRetryAt: new Date(Date.now() + 60_000) } })
+    await prisma.auditExecutionTask.update({ where: { id: second.tasks[1].id },
+      data: { workDispatchState: 'SENT' } })
+    const candidates = await deliveryWindow.pendingBrowserDeliveries()
+    expect(candidates.sort()).toEqual([first.tasks[0].id, second.tasks[0].id].sort())
+    expect(await dispatchReadyTasks(candidates)).toBe(2)
+    expect(await deliveryWindow.pendingBrowserDeliveries()).toEqual([])
+  })
+
   it('rotates yielded continuations so independent HTTP work progresses while another Site awaits browser admission', async () => {
     const { audit, tasks } = await admission([...Array<TaskKind>(16).fill('flow'), 'http'])
     await prisma.auditExecutionTask.updateMany({ where: { auditId: audit.id, workKind: 'flow' }, data: {
@@ -1557,7 +1570,7 @@ run('durable task dispatch with real PostgreSQL, Redis and workers', () => {
   it('retries prescription delivery from completed triage without repeating observations or losing the report', async () => {
     const { audit, tasks } = await admission(['finalize'])
     const userId = 'prescription-delivery-' + randomUUID()
-    await prisma.user.create({ data: { id: userId, email: userId + '@example.test' } })
+    await prisma.user.create({ data: { id: userId, email: userId + '@example.test', plan: 'BUILDER', subscriptionStatus: 'ACTIVE' } })
     const timestamp = new Date()
     await prisma.audit.update({ where: { id: audit.id }, data: { userId, status: 'COMPLETED', includeAi: true,
       triageAt: timestamp, completedAt: timestamp, verdict: 'Recorded triage assessment', score: 72,

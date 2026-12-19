@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { Route } from 'next'
-import { Check, ChevronDown, Flag, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { trackEvent } from '@/lib/analytics/events'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
 import { readSitePreview, SITE_PREVIEW_VERSION, SITE_PREVIEW_VERSION_HEADER, unconfirmedPublicPreviewChecks,
-  type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
+  type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
+import { RecordedTime } from './RecordedTime'
+import { SitePreviewFindings } from './SitePreviewFindings'
 import styles from './SiteResultsGate.module.css'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -17,21 +19,6 @@ import { executeSiteAction, SiteActionError } from '@/lib/sites/client-actions'
 
 export const SITE_RESULTS_GATE_POLL_MS = 3000
 const MAX_STATUS_RETRY_MS = 30_000
-
-function observationCopy(observation: SitePreviewObservation) {
-  const copy = C.checks[observation.check]
-  const response = observation.check === 'page-response' ? observation.pageResponse : undefined
-  const http = C.pageResponse
-  switch (response?.kind) {
-    case 'success': return { body: http.success(response.status) }
-    case 'missing_page': return { body: http.missingPage, action: http.notFoundAction }
-    case 'redirect_loop': return { body: http.redirectLoop, action: http.redirectLoopAction }
-    case 'http_error': return response.status === 404 || response.status === 410
-      ? { body: http.notFound(response.status), action: http.notFoundAction }
-      : { body: http.httpError(response.status), action: http.httpErrorAction }
-    default: return { body: copy[observation.result], action: observation.result === 'attention' ? copy.action : undefined }
-  }
-}
 
 async function fetchPreviewStatus(siteId: string, signal: AbortSignal) {
   const { response, body } = await fetchJsonWithDeadline(`/api/sites/${encodeURIComponent(siteId)}?scope=preview`, {
@@ -139,19 +126,20 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const destination = `/sites/${encodeURIComponent(view.siteId)}`
   const next = encodeURIComponent(destination)
   const primaryHref = (view.continuation === 'claim' ? `/post-login?next=${next}` : `/sign-up?next=${next}`) as Route
-  const observations = unavailable ? [] : [...view.observations].sort((a, b) => Number(b.result === 'attention') - Number(a.result === 'attention'))
+  const observations = unavailable ? [] : view.observations
   const hasObservations = observations.length > 0
   const unconfirmedChecks = !unavailable && !running ? unconfirmedPublicPreviewChecks(observations) : []
   const retryAuditId = view.retryAuditId
   const emptyCompleted = view.state === 'ready' && !hasObservations
   const clearPreview = view.state === 'ready' && hasObservations && !unconfirmedChecks.length &&
     observations.every(observation => observation.result === 'passed')
+  const completed = !unavailable && !running
   const showSave = hasObservations || !running || view.continuation === 'claim'
   const offerNewCheck = !running && !hasObservations && !retryAuditId
   const [title, body] = saved ? [C.saved.title, view.continuation === 'claim' ? C.saved.otherAccount : C.saved.body]
     : unavailable ? [C.noAccess.title, C.noAccess.body]
     : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
-      : view.state === 'ready' ? [C.ready.title(view.host), clearPreview ? C.ready.passed : C.ready.body]
+      : view.state === 'ready' ? [C.ready.title(view.host), clearPreview ? C.ready.passed : null]
         : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
           : queued ? [C.queued.title(view.host), C.queued.body] : [C.running.title(view.host), C.running.body]
   const saveNote = view.state === 'failed' ? C.saveFailedNote
@@ -200,39 +188,14 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
 
   return <div className={styles.gate} aria-labelledby="results-gate-title">
     <section className={styles.card}>
+      {completed && hasObservations && <p className={styles.eyebrow}>{C.ready.body}</p>}
       <h1 ref={heading} id="results-gate-title" tabIndex={-1} aria-live="polite">{title}</h1>
-      <p className={styles.body}>{body}</p>
-      <div aria-live="polite" aria-relevant="additions text">
-        {hasObservations && <section className={styles.observations} aria-labelledby="preview-observations-title">
-          <h2 id="preview-observations-title">{C.observations}</h2>
-          <ul>
-            {observations.map((observation, index) => {
-              const { check, result } = observation
-              const { body, action } = observationCopy(observation)
-              const needsAttention = result === 'attention'
-              return <li key={check} data-result={result}>
-                <span className={styles.resultIcon} aria-hidden>
-                  {needsAttention ? <Flag size={16} /> : <Check size={15} />}
-                </span>
-                <div>
-                  <div className={styles.observationHeading}>
-                    <h3>{C.checks[check].title}</h3>
-                    {needsAttention ? <span>{C.attention}</span> : null}
-                  </div>
-                  <p>{body}</p>
-                  {action && <div className={styles.advice}>
-                    <strong>{index === 0 ? C.firstAction : C.nextAction}</strong>
-                    <p>{action}</p>
-                  </div>}
-                </div>
-              </li>
-            })}
-          </ul>
-        </section>}
-        {hasObservations && unconfirmedChecks.length > 0
-          ? <p className={styles.body}>{C.unconfirmedChecks(unconfirmedChecks.map(check => C.checks[check].title.toLowerCase()))}</p>
-          : null}
-      </div>
+      {completed && <RecordedTime label={C.ready.started} value={view.startedAt} />}
+      {body && <p className={styles.body}>{body}</p>}
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {running && !queued && !disconnected ? C.progressStatus(C.stages[view.stage]) : null}
+      </span>
+      <SitePreviewFindings observations={observations} unconfirmedChecks={unconfirmedChecks} />
       {running && hasObservations ? <details className={styles.progress}>
         <summary ref={progressControl}>{C.progressDetails}<ChevronDown size={16} aria-hidden="true" /></summary>
         {progress}

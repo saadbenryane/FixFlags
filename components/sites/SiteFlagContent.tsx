@@ -11,6 +11,7 @@ import { SiteFlagActions } from './SiteFlagActions'
 import { SitePromptAccessActions } from './SiteActionContinuation'
 import { BoardDetails } from './BoardDetails'
 import { FlagVerificationNotice } from './FlagVerificationNotice'
+import { RecordedTime } from './RecordedTime'
 import { MissingPageObservation } from './MissingPageObservation'
 import { FLAG_PAGE_COPY } from '@/lib/marketing/copy/flag-page'
 import { RecordedPageLink, recordedPathLabel } from './RecordedPageLink'
@@ -50,6 +51,8 @@ export function SiteFlagContent({ siteId, flagId, view, seed, resource }: {
       {resolved && !stale && !failed && flag.checkId === 'broken-internal-links' && view.actions.ownership === 'owner'
         ? <p className="text-sm text-muted-foreground">{MONITORING_COPY.recoveryScope[view.watch.state]}</p> : null}
       {!resolved && !dismissed && !verifying && !stale && flag.verificationFeedback ? <FlagVerificationNotice feedback={flag.verificationFeedback} /> : null}
+      {!resolved && !stale && !failed && !(showObservation && observation.detectedAt) &&
+        <RecordedTime label={FLAG_PAGE_COPY.recorded} value={flag.recordedAt} />}
       {showObservation && <MissingPageObservation observation={observation} siteId={siteId}
         open={!needsReview && !verifying} fromRelease={data?.fromRelease} releaseReportedAt={data?.releaseReportedAt} />}
       {!needsReview ? repairActions : null}

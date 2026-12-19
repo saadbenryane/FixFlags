@@ -1,3 +1,4 @@
+import { PreviewCapacityError } from '@/lib/audit/preview-capacity'
 import { ProductAdmissionBusy } from '@/lib/billing/product-transaction'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 import { NextResponse } from 'next/server'
@@ -86,6 +87,12 @@ export function handleRouteError(err: unknown, fallback = 'Something went wrong'
       requestId,
     })
     response.headers.set('Retry-After', String(err.retryAfter))
+    return response
+  }
+
+  if (err instanceof PreviewCapacityError) {
+    const response = apiError(AUDIT_ERRORS.previewBusy, 503, { code: 'PREVIEW_BUSY', action: 'retry', requestId })
+    response.headers.set('Retry-After', '300')
     return response
   }
 

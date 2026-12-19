@@ -12,6 +12,8 @@ import { runIssueRollup } from '@/lib/growth/issue-rollup'
 import { runGscPull } from '@/lib/growth/gsc-pull'
 import { runGaPull } from '@/lib/growth/ga-pull'
 import { deleteExpiredProductSignals } from '@/lib/signals/product-signals'
+import { runPreviewArchives } from '@/lib/audit/preview-archive/worker'
+import { runPreviewRetention } from '@/lib/audit/preview-retention'
 import { runDataRetention } from '@/lib/audit/run-data-retention'
 import { storagePressure } from '@/lib/health/storage-pressure'
 import { logger } from '@/lib/logger'
@@ -270,6 +272,8 @@ export function startRecoveryScheduler() {
     [analyticsTick, 120_000, ANALYTICS_INTERVAL_MS],
     [signalRetentionTick, 150_000, SIGNAL_RETENTION_INTERVAL_MS],
     [providerRetentionTick, 155_000, SIGNAL_RETENTION_INTERVAL_MS],
+    [leasedRecovery('anonymous-preview-archives', signal => runPreviewArchives({ signal })), 30_000, 60_000],
+    [leasedRecovery('anonymous-preview-retention', signal => runPreviewRetention({ signal })), 25_000, 5 * 60_000],
     [runDataRetentionTick, 180_000, RUN_DATA_RETENTION_INTERVAL_MS],
   ]
   for (const [tick, initial, interval] of jobs) {

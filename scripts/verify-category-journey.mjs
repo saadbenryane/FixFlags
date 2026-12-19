@@ -18,6 +18,7 @@ const supportedJourneys = [
   'e2e/public-journeys.spec.ts',
   'e2e/anonymous-preview.spec.ts',
   'e2e/anonymous-claim.spec.ts',
+  'e2e/anonymous-capacity.spec.ts',
   'e2e/settings-drafts.spec.ts',
 ]
 if (!supportedJourneys.includes(journeySuite)) throw new Error('Choose a supported local customer journey')

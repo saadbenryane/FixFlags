@@ -28,6 +28,7 @@ const reliabilityEmailDomain = 'fixflags.local'
 const isReliabilityRecipient = (email?: string) => email?.startsWith('reliability-') && email.endsWith(`@${reliabilityEmailDomain}`)
 const objects = new Map<string, Buffer>()
 const messages: Array<Record<string, unknown>> = []
+let refuseArchiveReads = false
 let broken = false, missingTitle = false, fixtureEnabled = false, checkoutForm = false
 let rejectCheckoutOutcomeId: string | null = null
 const requests: Array<{ method: string; path: string; status: number }> = []
@@ -59,6 +60,14 @@ const server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(403); res.end(); return }
     if (req.method === 'POST') {
       const update = JSON.parse(body.toString())
+      if (typeof update.refuseArchiveReads === 'boolean') refuseArchiveReads = update.refuseArchiveReads
+      if (update.archivePreviews === true) {
+        const { runPreviewArchives } = await import('../../lib/audit/preview-archive/worker')
+        const result = await runPreviewArchives({ now: new Date(Date.now() + 120_000) })
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(result))
+        return
+      }
       if (typeof update.broken === 'boolean') broken = update.broken
       if (typeof update.missingTitle === 'boolean') missingTitle = update.missingTitle
       if (typeof update.rejectCheckoutOutcomeId === 'string') rejectCheckoutOutcomeId = update.rejectCheckoutOutcomeId
@@ -92,7 +101,13 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/evidence/')) {
     if (!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) { res.writeHead(403); res.end(); return }
     const key = decodeURIComponent(url.pathname.slice('/evidence/'.length))
+    if (req.method === 'DELETE') { objects.delete(key); res.writeHead(204); res.end(); return }
     if (req.method === 'PUT') { objects.set(key, body); res.writeHead(200, { ETag: '"local-fixture"' }); res.end(); return }
+    if (req.method === 'GET' && key.startsWith('private-preview/') && refuseArchiveReads) {
+      res.writeHead(403, { 'Content-Type': 'application/xml' })
+      res.end('<Error><Code>AccessDenied</Code></Error>')
+      return
+    }
     if (req.method === 'GET' && objects.has(key)) { res.setHeader('Content-Type', 'image/png'); res.end(objects.get(key)); return }
     res.writeHead(404, { 'Content-Type': 'application/xml' }); res.end('<Error><Code>NoSuchKey</Code></Error>'); return
   }

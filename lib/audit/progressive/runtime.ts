@@ -15,6 +15,7 @@ import { accountHandlers } from './accounts'
 import { actionHandlers } from './actions'
 import { registerTaskHandlers } from './registry'
 import { persistTaskPlan, reconcileTasks, dispatchReadyTasks, executeTask, continueTaskGraph, recoverProgressiveTasks, recoverInterruptedTaskDelivery } from './engine'
+import { pendingBrowserDeliveries } from './delivery-window'
 import { TASK_QUEUES } from './queues'
 import { recordProgress } from './events'
 import { ADVERTISED_COVERAGE_REGISTRY } from '../advertised-coverage'
@@ -134,6 +135,19 @@ export function startProgressiveWorkers() {
       concurrency: config.concurrency, lockDuration: 90_000, maxStalledCount: 0,
       ...('limiter' in config ? { limiter: config.limiter } : {}),
     })
+    if (resource === 'browser') {
+      let refilling = false
+      worker.on('drained', () => {
+        if (refilling || closing) return
+        refilling = true
+        const pending = pendingBrowserDeliveries()
+          .then(ids => dispatchReadyTasks(ids, () => !closing))
+          .then(() => undefined)
+          .catch(error => logger.error('Browser queue refill interrupted', error))
+          .finally(() => { refilling = false; continuations.delete(pending) })
+        continuations.add(pending)
+      })
+    }
     worker.on('error', error => logger.error('Execution task worker error', { resource, message: error.message }))
     worker.on('failed', (job, error) => {
       logger.warn('Task delivery interrupted; ledger recovery owns retry',

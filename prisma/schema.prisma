@@ -759,7 +759,36 @@ model Project {
   @@map("projects")
 }
 
+/// A committed report deletion can outlive object storage availability.
+model ExpiredPreviewAssets {
+  auditId       String   @id
+  nextAttemptAt DateTime @default(now())
+
+  @@index([nextAttemptAt])
+  @@map("expired_preview_assets")
+}
+
+/// A detached row is an object deletion obligation, including interrupted uploads.
+model PreviewArchive {
+  id             String    @id
+  auditId        String?   @unique
+  audit          Audit?    @relation(fields: [auditId], references: [id], onDelete: SetNull)
+  digest         String
+  byteLength     Int
+  observations   Json
+  lastActivityAt DateTime?
+  cleanupAt      DateTime
+  createdAt      DateTime  @default(now())
+
+  @@index([cleanupAt])
+  @@map("preview_archives")
+}
+
 model Audit {
+  previewArchive PreviewArchive?
+  previewArchiveAfter DateTime?
+  /// Set only by anonymous preview admission. Null keeps legacy and owned reports outside expiry.
+  anonymousClaimExpiresAt DateTime?
   recoveryUntil              DateTime?
   executionSpec              Json?
   dispatchState              AuditDispatchState           @default(PENDING)
@@ -907,6 +936,8 @@ model Audit {
   @@index([userId, status])
   @@index([projectId, createdAt(sort: Desc)], map: "audits_project_created_idx")
   @@index([parentId])
+  @@index([anonymousClaimExpiresAt])
+  @@index([previewArchiveAfter])
   @@index([normalizedDomain])
   @@index([siteId])
   /// Supports the Watch notification retry sweep, which only ever looks at a

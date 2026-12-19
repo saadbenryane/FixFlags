@@ -122,7 +122,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
   })
 
   it.each(['original', 'retry'])('admits one retry under contention and claims both attempts from the %s signed cookie', async proof => {
-    await prisma.audit.update({ where: { id: auditId }, data: { status: 'FAILED', auditMode: 'SINGLE', reviewDepth: 1, isPublic: false } })
+    await prisma.audit.update({ where: { id: auditId }, data: { status: 'FAILED', auditMode: 'SINGLE', reviewDepth: 1, isPublic: false, anonymousClaimExpiresAt: new Date(Date.now() + 86400_000) } })
     const source = await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })
     const viewer = { userId: null, visitorKey: source.sessionKey, anonymousAuditIds: [auditId] }
     const children = () => prisma.audit.findMany({ where: { parentId: auditId } })
@@ -133,7 +133,7 @@ run('anonymous claim with migrated PostgreSQL', () => {
       expect(attempts.map(attempt => attempt.reused).sort()).toEqual([false, true])
       expect(attempts.every(attempt => attempt.auditId === attempts[0].auditId && attempt.siteId === attempts[0].siteId)).toBe(true)
       const [child] = await children()
-      expect(child).toMatchObject({ url, auditMode: 'SINGLE', reviewDepth: 1, skipUsageCount: true, executionSpec: { publicPreviewRetry: 'v1' } })
+      expect(child).toMatchObject({ url, auditMode: 'SINGLE', anonymousClaimExpiresAt: expect.any(Date), reviewDepth: 1, skipUsageCount: true, executionSpec: { publicPreviewRetry: 'v1' } })
       expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })).toMatchObject({ primaryAuditId: child.id })
 
       await prisma.audit.update({ where: { id: child.id }, data: { status: 'FAILED' } })
@@ -146,8 +146,8 @@ run('anonymous claim with migrated PostgreSQL', () => {
 
       if (proof === 'retry') cookies.get.mockReturnValue({ value: createAnonymousClaim(child.id) })
       expect(await claimAnonymousAudits(userId)).toBe(2)
-      expect(await prisma.audit.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({ userId, projectId, parentId: auditId })
-      expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId, projectId })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({ userId, projectId, parentId: auditId, anonymousClaimExpiresAt: null })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId, projectId, anonymousClaimExpiresAt: null })
       expect(await prisma.provisionalSite.findUniqueOrThrow({ where: { id: provisionalId } })).toMatchObject({ claimedProjectId: projectId, primaryAuditId: child.id })
     } finally { await prisma.audit.deleteMany({ where: { parentId: auditId } }) }
   })

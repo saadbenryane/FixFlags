@@ -214,6 +214,19 @@ runPostgres('visitor-owned anonymous reuse PostgreSQL boundary', () => {
     await prisma.provisionalSite.deleteMany({ where: { sessionKey: { startsWith: visitorKey } } })
   })
 
+  it('preserves a prior preview while refusing new work before consuming an allowance under storage pressure', async () => {
+    const input = { admission: { kind: 'new-check' } as const, url, visitorKey }
+    const first = await createAndEnqueueAudit(input)
+    vi.stubEnv('DATABASE_STORAGE_CAP_BYTES', '1000000')
+    try {
+      expect(await createAndEnqueueAudit(input)).toMatchObject({ auditId: first.auditId, reused: true })
+      await expect(createAndEnqueueAudit({ ...input, visitorKey: visitorKey + '-second' }))
+        .rejects.toThrow('Anonymous preview storage reserve reached')
+      expect(await prisma.audit.count({ where: { url } })).toBe(1)
+      expect(queueAdd).toHaveBeenCalledTimes(1)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('keeps one start receipt and resumes the same pending check for a returning browser after interruption', async () => {
     const input = { admission: { kind: 'new-check' } as const, url, visitorKey }
     const interruption = new Error('Response interrupted while saving browser access')

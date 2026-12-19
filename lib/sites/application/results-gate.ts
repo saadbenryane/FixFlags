@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { readPublicPreviewObservations } from '@/lib/audit/checks/public-site-preview'
-import { unconfirmedPublicPreviewChecks, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
+import { previewObservations, unconfirmedPublicPreviewChecks, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
 import { canRetryPreview } from '@/lib/audit/public-preview-scope'
 
 const STAGE_BY_STATUS: Record<string, SiteResultsGateStage> = {
@@ -20,6 +20,7 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
   const audit = site.primaryAuditId
     ? await prisma.audit.findUnique({ where: { id: site.primaryAuditId }, select: { url: true, status: true, createdAt: true, startedAt: true,
       userId: true, projectId: true, scanAccessEncrypted: true, auditMode: true, isPublic: true, parentId: true,
+      previewArchiveAfter: true, previewArchive: { select: { observations: true, lastActivityAt: true } },
       pipelineEvents: { where: { event: 'projection_changed' }, orderBy: { sequence: 'desc' }, take: 1, select: { occurredAt: true } } } })
     : null
   // A session can expire in the browser that started the check. Once
@@ -31,17 +32,27 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
   }
   const status = audit?.status ?? null
   const state = siteResultsGateState(status)
-  const observations = site.kind === 'provisional' && site.primaryAuditId && audit && status !== 'QUEUED' && state !== 'unavailable'
-    ? await readPublicPreviewObservations(prisma, { auditId: site.primaryAuditId, pageUrl: audit.url })
-    : []
+  let archive = audit?.previewArchive
+  const observations = await (async () => {
+    if (site.kind !== 'provisional' || !site.primaryAuditId || !audit || status === 'QUEUED' || state === 'unavailable') return []
+    if (archive) return previewObservations.parse(archive.observations)
+    const live = await readPublicPreviewObservations(prisma, { auditId: site.primaryAuditId, pageUrl: audit.url })
+    // The atomic handoff can land between the initial read and receipt lookup.
+    if (!live.length && audit.previewArchiveAfter && (state === 'ready' || state === 'failed')) {
+      archive = await prisma.previewArchive.findUnique({ where: { auditId: site.primaryAuditId },
+        select: { observations: true, lastActivityAt: true } })
+      if (archive) return previewObservations.parse(archive.observations)
+    }
+    return live
+  })()
   return {
     kind: 'results_gate',
     siteId: site.siteId,
     host: site.canonicalHost.replace(/^www\./, ''),
     state,
     stage: state !== 'unavailable' && status ? STAGE_BY_STATUS[status] : 0,
-    startedAt: (audit?.startedAt ?? audit?.createdAt)?.toISOString() ?? null,
-    lastActivityAt: (audit?.pipelineEvents?.[0]?.occurredAt ?? audit?.startedAt ?? audit?.createdAt)?.toISOString() ?? null,
+    startedAt: (status === 'QUEUED' ? audit?.createdAt : audit?.startedAt)?.toISOString() ?? null,
+    lastActivityAt: (archive?.lastActivityAt ?? audit?.pipelineEvents?.[0]?.occurredAt ?? audit?.startedAt ?? audit?.createdAt)?.toISOString() ?? null,
     queued: status === 'QUEUED',
     observations,
     limitedCoverage: (state === 'ready' || state === 'failed') && unconfirmedPublicPreviewChecks(observations).length > 0,

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-const CLAIM_TTL_SECONDS = 60 * 60 * 24 * 30
+export const CLAIM_TTL_SECONDS = 60 * 60 * 24 * 30
 /**
  * A signed-out visitor may hold several teaser scans at once (the anonymous
  * allowance repeats weekly), and every one of them is a report they must be able
@@ -53,8 +53,12 @@ function decode(value: string | undefined, now: number): Record<string, unknown>
   }
 }
 
+export function anonymousClaimExpiry(now = Date.now()): Date {
+  return new Date((Math.floor(now / 1000) + CLAIM_TTL_SECONDS) * 1000)
+}
+
 export function createAnonymousClaim(auditId: string, now = Date.now()): string {
-  return encode({ v: 1, auditId, exp: Math.floor(now / 1000) + CLAIM_TTL_SECONDS })
+  return encode({ v: 1, auditId, exp: anonymousClaimExpiry(now).getTime() / 1000 })
 }
 
 /**
@@ -66,7 +70,7 @@ export function createAnonymousClaims(auditIds: string[], now = Date.now()): str
   return encode({
     v: 2,
     auditIds: ordered.slice(0, MAX_TRACKED_IDS),
-    exp: Math.floor(now / 1000) + CLAIM_TTL_SECONDS,
+    exp: anonymousClaimExpiry(now).getTime() / 1000,
   })
 }
 

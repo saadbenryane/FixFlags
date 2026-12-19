@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ watches: vi.fn(), notifications: vi.fn(), contexts: vi.fn(), lock: vi.fn(), dispatch: vi.fn(), progressive: vi.fn(),
-  coordinator: vi.fn(), prescriptions: vi.fn(), retirement: vi.fn(), lease: vi.fn(), stuck: vi.fn(), projections: vi.fn(), runs: vi.fn(), watchSetup: vi.fn(), retention: vi.fn() }))
+  coordinator: vi.fn(), prescriptions: vi.fn(), retirement: vi.fn(), lease: vi.fn(), stuck: vi.fn(), projections: vi.fn(), runs: vi.fn(), watchSetup: vi.fn(), archives: vi.fn(), previews: vi.fn(), retention: vi.fn() }))
 vi.mock('@/lib/queue/lock', () => ({ tryAcquireLock: mocks.lock,
   withSchedulerLease: mocks.lease }))
 vi.mock('@/lib/audit/project-watch', () => ({ processDueProjectWatches: mocks.watches, retryPendingWatchNotifications: mocks.notifications }))
@@ -18,6 +18,8 @@ vi.mock('@/lib/growth/issue-rollup', () => ({ runIssueRollup: async () => ({}) }
 vi.mock('@/lib/growth/gsc-pull', () => ({ runGscPull: async () => {} }))
 vi.mock('@/lib/growth/ga-pull', () => ({ runGaPull: async () => {} }))
 vi.mock('@/lib/signals/product-signals', () => ({ deleteExpiredProductSignals: async () => 0 }))
+vi.mock('@/lib/audit/preview-archive/worker', () => ({ runPreviewArchives: mocks.archives }))
+vi.mock('@/lib/audit/preview-retention', () => ({ runPreviewRetention: mocks.previews }))
 vi.mock('@/lib/audit/run-data-retention', () => ({ runDataRetention: mocks.retention }))
 vi.mock('@/lib/sites/application/run-leases', () => ({ recoverExpiredSiteRuns: mocks.runs }))
 vi.mock('@/lib/sites/application/run-requests', () => ({ reconcileOutcomeRunsForAudit: async () => {} }))
@@ -79,6 +81,8 @@ describe('independent scheduled Site maintenance', () => {
       expect(mocks.watches).toHaveBeenCalledOnce()
       expect(mocks.watchSetup).toHaveBeenCalledTimes(5)
       expect(mocks.notifications).toHaveBeenCalledTimes(5)
+      expect(mocks.archives).toHaveBeenCalledTimes(3)
+      expect(mocks.previews).toHaveBeenCalledOnce()
       expect(mocks.contexts).toHaveBeenCalledOnce()
       expect(mocks.runs).toHaveBeenCalledTimes(2)
     } finally { finish({ processed: 0, enqueued: 0, errors: 0 }); await scheduler.stop() }

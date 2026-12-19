@@ -44,6 +44,22 @@ describe('session lookup recovery', () => {
     expect(result.current.user).toEqual(claimed.user)
   })
 
+  it('preserves the report retry message without exposing storage internals or prompting an upgrade', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 'PREVIEW_UNAVAILABLE', message: 'storage detail' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ user: account(), claimedCount: 1 }))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = ({ children }: PropsWithChildren) => createElement(MeProvider, null, children)
+    const { result } = renderHook(() => useMe({ load: false }), { wrapper })
+    await act(async () => { await result.current.claimAnonymous() })
+    expect(result.current.error).toBe(AUTH.me.claimUnavailable)
+    expect(result.current.claimUpgrade).toBeNull()
+    await act(async () => { await result.current.claimAnonymous() })
+    expect(result.current.error).toBeNull()
+    expect(result.current.user).toEqual(account())
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
   it('retains a refused claim after an older lookup settles and admits an explicit retry', async () => {
     let finishLookup!: (response: Response) => void
     const lookup = new Promise<Response>(resolve => { finishLookup = resolve })

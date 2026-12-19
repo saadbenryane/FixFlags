@@ -81,6 +81,17 @@ describe('durable bounded work contracts', () => {
     expect(priorityForTask('prescription', { ...input, primary: false })).toBeLessThan(priorityForTask('judge', { ...input, primary: false }))
   })
 
+  it('prioritizes the entered page evidence without changing capacity or starving old evaluations', () => {
+    const other = { ...input, module: 'security' }
+    for (const checkModule of ['page-response', 'metadata']) {
+      const first = { ...input, module: checkModule }
+      expect(queueForTask('check', first)).toBe('evaluate')
+      expect(priorityForTask('check', first)).toBeLessThan(priorityForTask('check', other))
+      expect(priorityForTask('check', first)).toBeLessThan(priorityForTask('check', { ...first, primary: false }))
+      expect(priorityForTask('check', other, 0, false, 2 * DELIVERY_RECHECK_MS)).toBe(priorityForTask('check', first))
+    }
+  })
+
   it('keeps unfinished primary observations ahead of new linked captures while aging prevents starvation', () => {
     const linked = { ...input, primary: false }
     expect(priorityForTask('flow', input)).toBeLessThan(priorityForTask('flow', input, 0, true))

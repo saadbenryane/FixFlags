@@ -28,6 +28,7 @@ export async function GET(request: Request, context: { params: Promise<{ siteId:
     const payload = siteFlagPanelSchema.parse({ flag: {
       id: flag.id, sourceFlagId: flag.sourceFlagId ?? null, sourceAuditId: flag.sourceAuditId,
       checkId: flag.checkId,
+      ...(reader && flag.evidenceContext?.recordedAt ? { recordedAt: flag.evidenceContext.recordedAt } : {}),
       problem: flag.problem, evidence: flag.evidence, evidenceMissing: flag.evidenceMissing,
       whyItMatters: flag.whyItMatters, expectedBehavior: flag.expectedBehavior, ...viewerRepairGuidance(flag, true), pageUrl: flag.pageUrl,
       affectedPaths: flag.affectedPaths, viewport: flag.viewport,

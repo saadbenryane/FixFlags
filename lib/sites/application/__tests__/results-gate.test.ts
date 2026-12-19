@@ -20,6 +20,18 @@ describe('Site results gate', () => {
     expect(mocks.receipts).not.toHaveBeenCalled()
   })
 
+  it('uses request time only while queued and never invents a check start from a later event', async () => {
+    const createdAt = new Date('2026-12-19T09:00:00Z')
+    const startedAt = new Date('2026-12-19T09:04:00Z')
+    const occurredAt = new Date('2026-12-19T09:06:00Z')
+    mocks.audit.mockResolvedValue({ status: 'QUEUED', createdAt })
+    expect((await loadSiteResultsGate(site, false)).startedAt).toBe(createdAt.toISOString())
+    mocks.audit.mockResolvedValue({ status: 'COMPLETED', createdAt, startedAt, pipelineEvents: [{ occurredAt }] })
+    expect(await loadSiteResultsGate(site, false)).toMatchObject({ startedAt: startedAt.toISOString(), lastActivityAt: occurredAt.toISOString() })
+    mocks.audit.mockResolvedValue({ status: 'FAILED', createdAt })
+    expect((await loadSiteResultsGate(site, false)).startedAt).toBeNull()
+  })
+
   it.each([null, 'missing-audit'])('stops at an unavailable result when its primary execution is missing (%s)', async primaryAuditId => {
     mocks.audit.mockResolvedValue(null)
     expect(await loadSiteResultsGate({ ...site, primaryAuditId }, false))

@@ -31,7 +31,7 @@ export const AUTH = {
     saving: (hostname?: string | null) => hostname ? `Saving ${hostname}` : 'Saving your Site',
     unlocking: 'Preparing your Flags',
     redirecting: 'Opening your saved Site and its results.',
-    waiting: 'This will only take a moment.',
+    waiting: 'Keep this tab open while we finish.',
     saveError: 'Your account is ready, but we could not save your Site yet.',
     retryCta: 'Try saving again',
   },
@@ -251,6 +251,7 @@ export const AUTH = {
   me: {
     loadError: 'Could not load your account.',
     claimError: 'Could not save your Site to this account.',
+    claimUnavailable: 'We couldn’t retrieve the full report. Your preview is still available. Try saving again in a moment.',
     claimSuccess: (n: number) => n === 1 ? 'Website saved' : `${n} websites saved`,
     claimFailure: 'Could not save this Site to your account. Refresh and try again.',
   },

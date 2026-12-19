@@ -19,7 +19,8 @@ import { parseProductContract } from '@/lib/audit/product-contract'
 import { assertCanCreateProduct, loadSiteCapacity } from '@/lib/billing/product-capacity'
 import { claimProvisionalSitesForProject, migrateProvisionalSiteDataToProject } from '@/lib/sites/ensure-site'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
-import { productTransaction } from '@/lib/billing/product-transaction'
+import { claimTransaction } from './preview-archive/claim'
+import { archiveSelect } from './preview-archive/storage'
 import { ensureDefaultMonitoring } from '@/lib/sites/application/default-monitoring'
 import { initialSiteCheckAddress } from '@/lib/sites/check-address'
 import { ensureOwnedFlagIdentities, ownedFlagIdentityInclude } from '@/lib/improvements/owned-flag-identity'
@@ -74,8 +75,8 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
   const ids = await readClaimedAnonymousIds()
   if (ids.length === 0) return 0
 
-  const { audits, claimedProjects } = await productTransaction(
-    async (tx) => {
+  const { audits, claimedProjects } = await claimTransaction(
+    async (tx, restore) => {
       // The account handoff requires a free slot at the write boundary.
       if (options?.requireFreeSlot) await assertCanCreateProduct(tx, userId)
       const claimableAuthor = { OR: [{ userId: null }, { userId }] }
@@ -103,9 +104,11 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
           url: true,
           projectId: true,
           productContract: true,
+          previewArchive: { select: archiveSelect },
         },
       })
 
+      await restore(claimable)
       const projects = new Map<string, { id: string; canonicalHost: string; auditIds: string[]; importedContext: boolean }>()
       for (const audit of claimable) {
         const canonicalHost = canonicalProductHost(audit.url)
@@ -159,7 +162,7 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
             } })
             claimed.importedContext = true
           }
-          await tx.audit.update({ where: { id: audit.id }, data: { userId, projectId: project.id } })
+          await tx.audit.update({ where: { id: audit.id }, data: { userId, projectId: project.id, anonymousClaimExpiresAt: null, previewArchiveAfter: null } })
         }
         claimed.auditIds.push(audit.id)
         projects.set(project.id, claimed)

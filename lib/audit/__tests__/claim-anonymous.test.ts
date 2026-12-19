@@ -144,7 +144,7 @@ describe('claimAnonymousAudits', () => {
     expect(claimed).toBe(1)
     expect(prismaMock.audit.update).toHaveBeenCalledWith({
       where: { id: 'teaser-1' },
-      data: { userId: 'u1', projectId: 'project-1' },
+      data: { userId: 'u1', projectId: 'project-1', anonymousClaimExpiresAt: null, previewArchiveAfter: null },
     })
     expect(incrementUsageOnCompleteForAudit).toHaveBeenCalledWith('teaser-1', 'u1')
     expect(enqueueAiReview).toHaveBeenCalledWith('teaser-1')
@@ -157,7 +157,7 @@ describe('claimAnonymousAudits', () => {
   it('preserves a successful claim and follow-up when optional measurement storage fails', async () => {
     recordSiteLifecycleEvent.mockRejectedValue(new Error('telemetry unavailable'))
     expect(await claimAnonymousAudits('u1')).toBe(1)
-    expect(prismaMock.audit.update).toHaveBeenCalledWith({ where: { id: 'teaser-1' }, data: { userId: 'u1', projectId: 'project-1' } })
+    expect(prismaMock.audit.update).toHaveBeenCalledWith({ where: { id: 'teaser-1' }, data: { userId: 'u1', projectId: 'project-1', anonymousClaimExpiresAt: null, previewArchiveAfter: null } })
     expect(enqueueAiReview).toHaveBeenCalledWith('teaser-1')
     expect(cookieStore.delete).toHaveBeenCalledWith(ANON_AUDIT_IDS_COOKIE)
   })

@@ -242,7 +242,19 @@ describe('computeInfraOverheadUsd', () => {
     expect(computeInfraOverheadUsd(0, 0)).toBe(0)
   })
 
-  it('charges per pagespeed call', () => {
+  it('counts quota without adding a fee for PageSpeed by default', () => {
+    vi.stubEnv('COST_PAGESPEED_PER_CALL', undefined)
+    expect(computeInfraOverheadUsd(2, 29_791)).toBeCloseTo(0.0029791, 10)
+    expect(computeInfraOverheadUsd(2000, 0)).toBe(0)
+  })
+
+  it.each(['-1', 'NaN', 'Infinity'])('leaves invalid rates unpriced (%s)', rate => {
+    vi.stubEnv('COST_PAGESPEED_PER_CALL', rate)
+    expect(computeInfraOverheadUsd(1, 1000)).toBeNull()
+  })
+
+  it('respects an explicit PageSpeed price', () => {
+    vi.stubEnv('COST_PAGESPEED_PER_CALL', '0.005')
     expect(computeInfraOverheadUsd(1, 0)).toBeCloseTo(0.005, 10)
     expect(computeInfraOverheadUsd(10, 0)).toBeCloseTo(0.05, 10)
   })
@@ -253,6 +265,7 @@ describe('computeInfraOverheadUsd', () => {
   })
 
   it('combines pagespeed and browser costs', () => {
+    vi.stubEnv('COST_PAGESPEED_PER_CALL', '0.005')
     const cost = computeInfraOverheadUsd(3, 15_000)
     expect(cost).toBeCloseTo(3 * 0.005 + 15 * 0.0001, 6)
   })

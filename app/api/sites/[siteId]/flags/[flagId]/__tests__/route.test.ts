@@ -15,7 +15,7 @@ beforeEach(() => {
   mocks.access.mockResolvedValue({ ok: false, status: 401, message: 'Sign in required' })
   mocks.flag.mockResolvedValue({ site: { userId: 'private-user' }, flag: {
     id: 'flag-1', sourceAuditId: 'audit', problem: 'Problem', evidence: 'Observation', evidenceMissing: false,
-    checkId: null,
+    checkId: null, evidenceContext: { recordedAt: '2026-12-18T10:24:00.000Z', references: [{ selector: 'private' }] },
     whyItMatters: 'Reason', expectedBehavior: 'Expected', fix: 'Guidance', repairGuidance: 'ready',
     pageUrl: 'https://example.com/', affectedPaths: ['https://example.com/'], viewport: 'mobile',
     verifying: false, status: 'OPEN', attempts: [{ privateReference: 'not-exposed' }],
@@ -30,6 +30,9 @@ describe('dashboard Flag evidence access', () => {
     mocks.access.mockResolvedValue({ ok: true, decision: { role: 'owner', site: { siteId: 'resolved', projectId: 'project', userId: 'owner' } } })
     const response = await GET(new Request('https://fixflags.com'), context)
     expect(response.status).toBe(200)
+    const { flag } = await response.json()
+    expect(flag.recordedAt).toBe('2026-12-18T10:24:00.000Z')
+    expect(flag).not.toHaveProperty('evidenceContext')
     expect(mocks.read).not.toHaveBeenCalled()
     expect(callbacks).toHaveLength(1)
     await expect(callbacks[0]()).resolves.toBeUndefined()

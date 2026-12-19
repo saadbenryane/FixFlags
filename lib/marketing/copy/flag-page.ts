@@ -28,7 +28,7 @@ export const FLAG_PAGE_COPY = {
   criteria: 'How to verify the fix',
   details: 'Technical details',
   foundBy: 'Found by',
-  found: 'Found',
+  recorded: 'Flag recorded',
   elements: 'Elements',
   connectedTitle: 'Connected context',
   connectedBody: 'These numbers come from an account connected to this Site. They sit beside the Flag.',

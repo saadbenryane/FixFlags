@@ -51,6 +51,7 @@ vi.mock('@/lib/queue/estimate', () => ({
   }),
 }))
 
+import { PreviewCapacityError } from '@/lib/audit/preview-capacity'
 import { POST } from '@/app/api/checks/route'
 import { AuditLimitError } from '@/lib/audit/create-audit'
 import { SITE_URL } from '@/lib/marketing/copy/brand'
@@ -133,6 +134,14 @@ describe('POST /api/checks - billing gating enforcement', () => {
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code: 'HTTP_400' })
     expect(checkAndPlan).not.toHaveBeenCalled()
+  })
+
+  it('reports preview storage pressure as retryable without asking for payment', async () => {
+    checkAndPlan.mockRejectedValueOnce(new PreviewCapacityError())
+    const response = await POST(postReq())
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('300')
+    expect(await response.json()).toMatchObject({ code: 'PREVIEW_BUSY', action: 'retry' })
   })
 
   it('reports a temporary DNS lookup outage as a retryable service interruption', async () => {

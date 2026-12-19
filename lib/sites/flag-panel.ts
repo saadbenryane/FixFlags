@@ -8,7 +8,7 @@ export const flagVerificationStatusSchema = z.object({ auditId: z.string().min(1
 export const siteFlagPanelSchema = z.object({
   flag: z.object({
     id: z.string(), sourceFlagId: z.string().nullable(), sourceAuditId: z.string(),
-    checkId: z.string().nullable(),
+    checkId: z.string().nullable(), recordedAt: z.string().datetime().optional(),
     problem: z.string(), evidence: z.string(), evidenceMissing: z.boolean(),
     whyItMatters: z.string(), expectedBehavior: z.string(), fix: z.string(),
     repairGuidance: z.enum(['ready', 'pending', 'unavailable']),

@@ -263,6 +263,18 @@ describe('Flag verification attempts', () => {
     expect(label.closest('li')?.querySelector('svg')).not.toHaveClass('text-success')
   })
 
+  it('shows the recorded Flag time outside technical details without inferring an outage start', async () => {
+    const detail = await mocks.loadSiteBoardFlag()
+    const recordedAt = '2026-12-18T10:24:00.000Z'
+    mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag,
+      evidenceContext: { source: 'DETERMINISTIC', references: [], recordedAt } } })
+    render(await SiteFlagPage({ params: Promise.resolve({ siteId: 'site-1', flagId: 'flag-1' }), searchParams: Promise.resolve({}) }))
+    const time = screen.getByText('Dec 18, 2026, 10:24 AM UTC')
+    expect(time.closest('details')).toBeNull()
+    expect(time).toHaveAttribute('datetime', recordedAt)
+    expect(time.parentElement).toHaveTextContent('Flag recorded')
+  })
+
   it('does not give a browser-measured input Flag a PageSpeed provenance or action', async () => {
     const detail = await mocks.loadSiteBoardFlag()
     mocks.loadSiteBoardFlag.mockResolvedValue({ ...detail, flag: { ...detail.flag, area: 'performance',

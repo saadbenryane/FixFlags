@@ -1,5 +1,6 @@
 import {
   DeleteObjectsCommand,
+  DeleteObjectCommand,
   ListObjectsV2Command,
   S3Client,
   PutObjectCommand,
@@ -103,7 +104,7 @@ export async function checkR2Connection(options: StorageRequestOptions = {}): Pr
  * access-controlled /api/screenshots route rather than a public URL. Returns
  * null if the object does not exist.
  */
-export async function getPrivateObjectBytes(key: string, options: StorageRequestOptions = {}): Promise<Buffer | null> {
+export async function getPrivateObjectBytes(key: string, options: StorageRequestOptions & { expectedBytes?: number } = {}): Promise<Buffer | null> {
   return withinStorageBudget(options, async (client, signal) => {
     try {
       const res = await client.send(
@@ -111,6 +112,10 @@ export async function getPrivateObjectBytes(key: string, options: StorageRequest
       )
       const body = res.Body
       if (!body) return null
+      if (options.expectedBytes !== undefined && res.ContentLength !== options.expectedBytes) {
+        if (body instanceof Readable) body.destroy()
+        throw new Error('Private object length mismatch')
+      }
       const reading = body.transformToByteArray()
       const abort = () => { if (body instanceof Readable) body.destroy(signal.reason) }
       signal.addEventListener('abort', abort, { once: true })
@@ -125,6 +130,12 @@ export async function getPrivateObjectBytes(key: string, options: StorageRequest
 }
 
 export { getPrivateObjectBytes as getScreenshotBytes }
+
+export async function deletePrivateObject(key: string, options: StorageRequestOptions = {}): Promise<void> {
+  await withinStorageBudget(options, (client, signal) => client.send(
+    new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET_NAME!, Key: key }), { abortSignal: signal }
+  ))
+}
 
 export async function putPrivateObject(key: string, bytes: Buffer, contentType: string,
   options: StorageRequestOptions = {}): Promise<void> {

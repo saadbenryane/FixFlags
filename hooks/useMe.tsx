@@ -173,12 +173,12 @@ export function MeProvider({
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
         })
         if (!response.ok) {
-          // A refused claim is not a transient fault, so the body is read before
-          // falling back. The plan limit keeps its own signal for the UI.
-          const upgrade = claimUpgradeFrom(await parseApiErrorResponse(response, body), response.status)
-          publishClaimUpgrade(upgrade)
-          setState((current) => ({ ...current, isLoading: false, error: AUTH.me.claimError }))
-          if (options?.showToast) toast.error(AUTH.me.claimFailure)
+          const failure = await parseApiErrorResponse(response, body)
+          const unavailable = response.status === 503 && failure.code === 'PREVIEW_UNAVAILABLE'
+          publishClaimUpgrade(claimUpgradeFrom(failure, response.status))
+          const error = unavailable ? AUTH.me.claimUnavailable : AUTH.me.claimError
+          setState((current) => ({ ...current, isLoading: false, error }))
+          if (options?.showToast) toast.error(unavailable ? error : AUTH.me.claimFailure)
           return null
         }
         const data = meClaimResponseSchema.parse(body)

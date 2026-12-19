@@ -360,16 +360,24 @@ export async function reconcileTasks(auditId: string) {
   const dueAt = new Map(tasks.map(task => [task.id, task.workRetryAt?.getTime() ?? 0]))
   const ordered = tasks.filter(task => ready.has(task.id)).map(task => task.id)
     .sort((left, right) => dueAt.get(left)! - dueAt.get(right)!)
-  // Reorder within resource slots, preserving other resources' opportunities
-  // when either browser or PageSpeed dispatch is unavailable.
+  // Order each resource independently before the bounded delivery window.
+  // Parse each task once, preserving the slots of unrelated queues.
+  const candidates = new Map<string, Array<{ id: string; priority: number }>>()
+  const orderedAt = Date.now()
+  for (const task of tasks) {
+    if (!ready.has(task.id)) continue
+    const input = taskInputSchema.safeParse(task.workInput)
+    if (!input.success) continue
+    const kind = task.workKind as TaskKind
+    const resource = queueForTask(kind, input.data)
+    if (resource !== 'browser' && resource !== 'pagespeed' && resource !== 'evaluate') continue
+    const members = candidates.get(resource) ?? []
+    members.push({ id: task.id, priority: priorityForTask(kind, input.data, task.workAttempts,
+      task.workGeneration > task.workAttempts, orderedAt - task.createdAt.getTime()) })
+    candidates.set(resource, members)
+  }
   const replacements = new Map<string, string>()
-  for (const resource of ['browser', 'pagespeed'] as const) {
-    const members = tasks.filter(task => ready.has(task.id)).flatMap(task => {
-      const input = taskInputSchema.safeParse(task.workInput)
-      return input.success && queueForTask(task.workKind as TaskKind, input.data) === resource
-        ? [{ id: task.id, priority: priorityForTask(task.workKind as TaskKind, input.data, task.workAttempts,
-          task.workGeneration > task.workAttempts, Date.now() - task.createdAt.getTime()) }] : []
-    })
+  for (const members of candidates.values()) {
     const ids = new Set(members.map(task => task.id))
     members.sort((left, right) => left.priority - right.priority || dueAt.get(left.id)! - dueAt.get(right.id)!)
     let index = 0

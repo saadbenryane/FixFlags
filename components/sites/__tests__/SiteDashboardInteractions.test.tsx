@@ -29,7 +29,7 @@ function view(owner = false): SiteHomeView {
     { url: flag.affectedPaths[1], title: 'About', status: 'COMPLETED', checkedAt: '2026-10-24T00:00:00Z' }]
   return { ...siteViewFixture(), flags: [flag], checkedPages, counts: siteScopeCounts([flag], checkedPages, 2), actions: siteViewerActions(owner) }
 }
-const detail = { flag: { ...flag, checkId: null, sourceAuditId: 'audit', evidence: 'Description is absent in the rendered page.', evidenceMissing: false,
+const detail = { flag: { ...flag, checkId: null, recordedAt: '2026-12-18T10:24:00.000Z', sourceAuditId: 'audit', evidence: 'Description is absent in the rendered page.', evidenceMissing: false,
   expectedBehavior: 'A unique description is rendered.', viewport: null, supportingObservations: [], supportingEvidenceUnreadable: false,
   performanceEvidenceSource: null, verifying: false, status: 'OPEN' }, capture: null }
 afterEach(() => vi.unstubAllGlobals())
@@ -64,6 +64,7 @@ describe('dashboard reading and handoff', () => {
     render(<SiteFlagPanel siteId="site" flagId="flag-1" view={view()} onClose={vi.fn()} restoreFocus={vi.fn()} />)
     const evidence = await screen.findByRole('region', { name: SITE_BOARD_COPY.flagEvidence })
     expect(within(evidence).getByText(detail.flag.evidence)).toBeVisible()
+    expect(screen.getByText('Dec 18, 2026, 10:24 AM UTC')).toHaveAttribute('datetime', detail.flag.recordedAt)
     expect(screen.getByRole('link', { name: SITE_BOARD_COPY.copyPrompt })).toHaveAttribute('href', '/sign-in?next=%2Fsites%2Fsite%3Fflag%3Dflag-1')
     expect(screen.queryByRole('button', { name: 'Owner fix actions' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Full details and history' })).toHaveAttribute('href', '/sites/site/flags/flag-1')

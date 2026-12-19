@@ -50,13 +50,13 @@ export const CARE_HOME = {
         next: 'See change',
       },
       release: {
-        badge: 'GitHub · 7ad2c9e', title: 'GitHub reported a release',
-        body: '8 min before the failed check. Cause unknown.',
+        badge: 'GitHub · 7ad2c9e', title: 'GitHub reported a deployment',
+        body: 'Deployed 8 minutes before the failed check. The cause is still unknown.',
         next: 'See issue',
       },
       failed: {
         badge: '404 · Page not found', title: 'The signup link is broken',
-        body: '“Get started” takes visitors to a missing page at /signup.',
+        body: '“Get started” led to /signup. Visitors couldn’t reach the signup page.',
         next: 'See the fix',
       },
       fix: {

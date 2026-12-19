@@ -6,6 +6,7 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import { notFound } from 'next/navigation'
 import { CheckCircle2, ChevronLeft, CircleAlert, CircleDashed, History } from 'lucide-react'
+import { RecordedTime } from '@/components/sites/RecordedTime'
 import { MissingPageObservation } from '@/components/sites/MissingPageObservation'
 import { RecordedPageLink, recordedPathLabel } from '@/components/sites/RecordedPageLink'
 import { loadSiteBoardFlag, loadSiteHome } from '@/lib/sites/application/queries'
@@ -67,7 +68,6 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
   }
 
   const { site, flag, capture, missingPage } = detail
-  const timing = missingPage?.detectedAt
   const returnDestination = siteDetailReturnDestination(resolvedId, flag.area, origin)
   const actionFlagId = flag.sourceFlagId ?? flag.id
   const repairGuidance = flag.repairGuidance ?? repairGuidanceState(flag)
@@ -166,6 +166,8 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
           </p>
         </div>
         <FlagResolutionPanel repairGuidance={repairGuidance} resolution={resolution} siteId={resolvedId} flagId={actionFlagId} referenceFlagId={flagId} initial={home} verificationFeedback={ownsSite && !['DISMISSED', 'IGNORED'].includes(flag.status) ? flag.verificationFeedback : null} receipt={{ page: flag.pageUrl, foundAt: flag.latestOccurrenceAt }}>
+          {resolution.kind !== 'proven' && !missingPage?.detectedAt &&
+            <RecordedTime label={FLAG_PAGE_COPY.recorded} value={flag.evidenceContext?.recordedAt} />}
           {relatedOutcome ? (
             <p className="mt-3 text-sm text-muted-foreground">
               {FLAG_PAGE_COPY.affects}{' '}
@@ -225,7 +227,6 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
                   </div> : null}
                       {flag.evidenceContext ? <dl className="space-y-3 text-xs text-muted-foreground">
                       <div><dt>{FLAG_PAGE_COPY.foundBy}</dt><dd className="text-foreground">{SITE_ACTION_COPY.flagEvidence.sources[flag.evidenceContext.source as keyof typeof SITE_ACTION_COPY.flagEvidence.sources] ?? SITE_ACTION_COPY.flagEvidence.unknown}</dd></div>
-                      {flag.evidenceContext.recordedAt && (!timing || resolution.kind === 'proven') ? <div><dt>{FLAG_PAGE_COPY.found}</dt><dd className="text-foreground"><time dateTime={flag.evidenceContext.recordedAt}>{formatEvidenceTimestamp(flag.evidenceContext.recordedAt)}</time></dd></div> : null}
                       {flag.evidenceContext.references.length ? <div><dt>{FLAG_PAGE_COPY.elements}</dt><dd><ul className="mt-1 space-y-2">{flag.evidenceContext.references.map((reference, index) => <li key={index} className="break-words font-mono text-foreground">{[reference.label, reference.selector, reference.device].filter(Boolean).join(', ')}</li>)}</ul></dd></div> : null}
                       </dl> : null}
                     </div>

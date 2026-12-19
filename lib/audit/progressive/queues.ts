@@ -1,3 +1,4 @@
+import { publicPreviewChecks } from '@/lib/sites/results-gate-contract'
 import type { TaskKind, TaskInput } from './contracts'
 import { browserCapacity, publicHttpCapacity, configuredLimit } from './capacity'
 import { Prisma } from '@prisma/client'
@@ -31,6 +32,10 @@ export function priorityForTask(kind: TaskKind, input: TaskInput, attempts = 0, 
     if (ageMs >= 2 * DELIVERY_RECHECK_MS) return 1
     return input.primary ? continuation ? 2 : 1 : continuation ? 4 : 3
   }
+  // Give the entered page's first useful results an early evaluation slot.
+  // Aged work competes at the same priority so a burst cannot starve it.
+  if (kind === 'check' && input.primary && input.module && Object.hasOwn(publicPreviewChecks, input.module)) return 1
+  if (queueForTask(kind, input) === 'evaluate' && ageMs >= 2 * DELIVERY_RECHECK_MS) return 1
   return kind === 'http' ? 1 : kind === 'check' ? 2 : 3
 }
 // First matching rule owns routing for both delivery and capacity accounting.

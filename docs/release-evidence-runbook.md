@@ -87,7 +87,60 @@ If a prior cutover left standalone backup archives on the database volume, confi
 
 Start with data that has explicit retention, including expired uptime probes, Product Signals, provider budget windows and verification messages. Confirm their normal sweeps are healthy. Keep Flag, comparison, occurrence, and delivery evidence. Review exact duplicate terminal observation payloads as a separate compaction candidate and preserve earlier or partial generations.
 
-The scheduled retention job keeps observation payloads from prior generations, even when a newer task result exists. It still expires routine progress rows and old scratch markup. Rehearse the operator command against a disposable PostgreSQL database with the release's migrations before relying on the report. The rehearsal checks that the 7-day and 30-day rules preserve the original observation, the latest progress cursor, protected actions and the independent verification receipt. A second run confirms the cleanup is complete. [Retention integration test](../lib/audit/__tests__/run-data-retention.integration.test.ts)
+### Private preview storage
+
+Apply the expiry and archive migrations before starting the updated web and worker processes. Keep older rows unmarked. Both processes need the same private bucket. Verify private PUT, read, access denial and DELETE on a disposable prefix. Deploy the archive reader before starting the archiving worker. Keep a compatible reader for every retained archive version during deployments and rollbacks. A rollback to a build without the reader would hide archived evidence.
+
+After a minute of inactivity, the worker can compact up to six finished previews per minute while awake. It uploads one versioned Brotli object, verifies a full read against the length and digest, then locks and rechecks the source before committing. Upload failures leave the original rows available. A signed claim downloads outside the database transaction, then rechecks eligibility and restores the original evidence inside the ownership transaction. A failed read leaves both the claim and preview available for a retry. Detached objects retry deletion independently. Allow an hour for cleanup of interrupted uploads.
+
+Use these aggregate checks on the approved read connection to identify delayed compaction and cleanup. Compare overdue work across successive active passes. Check storage credentials, availability and logs before taking action on a growing backlog. Never remove an attached object manually.
+
+```sql
+SELECT count(*) AS due_previews, min("previewArchiveAfter") AS oldest_due
+FROM audits WHERE "previewArchiveAfter" <= now() AND "anonymousClaimExpiresAt" > now()
+  AND status IN ('COMPLETED','FAILED') AND "updatedAt" < now() - interval '1 minute';
+SELECT count("auditId") AS attached, sum("byteLength") AS object_bytes,
+  count(*) FILTER (WHERE "auditId" IS NULL AND "cleanupAt" <= now()) AS due_deletions
+FROM preview_archives;
+```
+
+The default volume budget is 5,000,000,000 bytes. Set `DATABASE_STORAGE_CAP_BYTES` only when the actual limit differs. Admission checks the current database size plus 2 MiB per unfinished check and the proposed new preview. At 80% it pauses new anonymous runs and retries with a retryable HTTP 503. Opening a retained result and claiming a report remain available. The allowance estimates in-flight growth. It does not measure other databases, WAL or filesystem overhead. Continue measuring the provider volume, including when the worker sleeps. Budget for at least 30 days of compact previews plus uploads in progress, renewals, claimed reports, independent analytics, indexes, WAL and vacuum headroom. Measure peak volume use as well as the size of retained rows. During an object storage outage, include the full cost of unarchived checks until compaction catches up.
+
+The active worker checks for expired previews at startup and every five minutes. Each transaction can retire 12 private unclaimed originals and their retries. A full batch of expired reports or pending assets permits another transaction, up to three batches under the same lease. The claim cookie renews every report it contains. Allow one hour after the latest expiry for claims in flight. Claimed, public, shared, active and protected reports stay outside this sweep. Database deletion includes the expired preview's cost receipt. Screenshot deletion retries independently from `expired_preview_assets` after a storage failure. Check the age of overdue records if the backlog grows while the worker is running. An idle worker can defer cleanup until the next wake. [Expiry tests](../lib/audit/__tests__/preview-retention.integration.test.ts)
+
+Rehearse [concurrent visitors](../e2e/anonymous-capacity.spec.ts) only in the disposable customer reliability runtime. Compare time to first evidence and completed reports with unchanged browser concurrency. Verify that new free check receipts have zero model tokens and still count PageSpeed attempts. Leave `COST_PAGESPEED_PER_CALL` unset for quota-only access. Browser capacity multiplied by `COST_BROWSER_PER_SECOND` is an estimate. Reconcile measured compute, network and storage separately against provider usage.
+
+With an authorized local browser test and a prepared verification candidate, use separate disposable databases for ordinary signup, unavailable storage, mobile recheck and concurrent visitors.
+
+```sh
+node scripts/verify-category-journey.mjs e2e/anonymous-claim.spec.ts
+FIXFLAGS_LOCAL_ARCHIVE_OUTAGE=1 node scripts/verify-category-journey.mjs e2e/anonymous-claim.spec.ts
+node scripts/verify-category-journey.mjs e2e/anonymous-preview.spec.ts
+node scripts/verify-category-journey.mjs e2e/anonymous-capacity.spec.ts
+```
+
+For a storage rehearsal, measure the database before admission, at full backlog, after compaction and after ordinary vacuum. Include all indexes. For an estimated month, measure incremental bytes when adding 29,000 compact records to the first 1,000. Keep the original 1,000 object bodies to exercise the real deletion path. Advance the injected clock past their grace period, check that exactly the due records disappear, and verify that no attached archive was removed. Report the observed database high point separately from the estimated live set. A Docker database size excludes the WAL directory and other databases on the volume.
+
+At 1,000 completions a day, the worker must sustain at least 167 archive passes and 28 expiry passes per day at steady state, assuming full batches until the last pass. That budgets 167 and 140 awake minutes respectively, with both schedules running concurrently. These counts exclude retries, failures and time spent waiting for eligibility. Check that actual wake time covers both and that the oldest due record recovers after a burst. Track claim rate separately. A restored report resumes its full storage footprint. Lead, analytics and shared site records have separate lifetimes. An active account or a growing analytics dataset cannot be budgeted as an expiring anonymous preview.
+
+#### Local storage rehearsal, December 19, 2026
+
+The isolated PostgreSQL 16 rehearsal copied a completed browser fixture with 58 tasks and four preview observations. It added two 5,000-character text samples to the page. The worker processed 1,000 full reports against a local file store, then the database received 29,000 additional compact records with distinct IDs. Those extra records model database load only. The worker expired the first 1,000 reports and deleted their 1,000 archive files. A second batch of 1,000 full reports simulated a day of delayed uploads.
+
+| Database state | Database bytes including indexes |
+| --- | ---: |
+| 1,000 full reports before compaction | 569,818,135 |
+| Same reports immediately after compaction | 572,439,575 |
+| 30,000 compact previews after ordinary vacuum and population | 389,079,567 |
+| 29,000 compact previews plus 1,000 full reports | 826,719,255 |
+| After clearing that backlog, before vacuum | 828,375,567 |
+| After ordinary vacuum with 30,000 compact previews | 419,937,303 |
+
+The second expiry pass removed 1,000 reports and 1,000 archive files, leaving 29,000 attached previews. Uploads in this rehearsal ran in consecutive batches without the scheduler delay. In a separate check with the normal scheduler and 29,000 existing previews, two arrivals 86.4 seconds apart returned their first observations in 7.9 and 5.1 seconds and completed in 22.0 and 21.7 seconds. The first scheduled archive appeared without manual intervention. Six simultaneous Chromium visitors during bulk processing saw first findings in 17 to 49 seconds and completed in 84 to 114 seconds. Each received identical settled results across compaction. PageSpeed responses were controlled refusals, and the local storage and email transports were simulated.
+
+Compaction frees rows for reuse. Database files do not shrink immediately. The additional 29,000 compact records grew the database by 247,178,744 bytes. The verified archive bodies averaged 52,302 bytes, which projects to 1.57 GB outside PostgreSQL for 30,000 similar checks, excluding screenshots. The local cluster had a 512 MiB WAL target and used 536,870,912 bytes for WAL at the backlog reading. Check the actual volume separately. Local log size, site complexity, account conversions, provider response sizes and object storage latency can differ in production.
+
+The scheduled run data retention job keeps observation payloads from prior generations, even when a newer task result exists. It still expires routine progress rows and old scratch markup. Rehearse the operator command against a disposable PostgreSQL database with the release's migrations before relying on the report. The rehearsal checks that the 7-day and 30-day rules preserve the original observation, the latest progress cursor, protected actions and the independent verification receipt. A second run confirms the cleanup is complete. [Retention integration test](../lib/audit/__tests__/run-data-retention.integration.test.ts)
 
 On December 2 the 01:17 UTC sweep compacted 307 browser artifacts. A later sample found 189 compacted browser artifacts and no retained full markup in eight reports eligible at that sweep. Eight reports that became eligible afterward still held 187 full browser documents. The same day, a bounded live report isolated HTTP bodies as another storage contributor. In a disposable PostgreSQL 18 benchmark of six HTTP and browser artifacts built from owned public pages, LZ4 used about 18% fewer payload bytes than pglz with identical JSON. The local rehearsal refused the exclusive lock immediately while a reader was active and changed the default encoding for new values without rewriting the table after the reader finished. A live change still needs its own production review. [PostgreSQL compression behavior](https://www.postgresql.org/docs/18/sql-altertable.html)
 

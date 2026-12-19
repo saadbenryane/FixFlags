@@ -5,6 +5,7 @@ const prismaMock = vi.hoisted(() => ({
   audit: {
     findUnique: vi.fn(),
     count: vi.fn(),
+    updateMany: vi.fn(),
     update: vi.fn(),
   },
   user: {
@@ -174,6 +175,12 @@ describe('trackAnonymousAuditId', () => {
     await trackAnonymousAuditId('second-scan')
     const [, written] = cookieStore.set.mock.calls.at(-1)!
     expect(readAnonAuditIds(written as string)).toEqual(['second-scan', 'first-scan'])
+    const expiry = new Date(JSON.parse(Buffer.from(written.split('.')[0], 'base64url').toString()).exp * 1000)
+    expect(prismaMock.audit.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['second-scan', 'first-scan'] }, userId: null, projectId: null,
+        anonymousClaimExpiresAt: { lt: expiry } },
+      data: { anonymousClaimExpiresAt: expiry },
+    })
   })
 
   it('deduplicates a re-tracked id so a retry cannot inflate the count', async () => {

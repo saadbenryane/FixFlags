@@ -30,11 +30,14 @@ export function hasPublicPageFailure(observations: readonly SitePreviewObservati
     observation.pageResponse !== undefined && observation.pageResponse.kind !== 'success')
 }
 
+export const previewObservations = z.array(observation).max(checkNames.length)
+  .refine(rows => new Set(rows.map(row => row.check)).size === rows.length)
+
 const gate = z.object({
   kind: z.literal('results_gate'), siteId: z.string().min(1), host: z.string().min(1),
   state: z.enum(['running', 'ready', 'failed', 'unavailable', 'saved']), stage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   startedAt: z.iso.datetime().nullable().optional(), lastActivityAt: z.iso.datetime().nullable().optional(), queued: z.boolean().optional(),
-  observations: z.array(observation).max(checkNames.length).refine(rows => new Set(rows.map(row => row.check)).size === rows.length),
+  observations: previewObservations,
   limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
   retryAuditId: z.string().min(1).optional(),
 }).strict().refine(view => {

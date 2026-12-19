@@ -55,9 +55,11 @@ import { ANONYMOUS_CHECK_LIMIT_COPY, PLAN_LIMIT_NOTICE } from '@/lib/marketing/c
 import { anonymousReviewDepth, asReviewDepth, type ReviewDepth } from '@/lib/audit/review-depth'
 import type { Plan } from '@prisma/client'
 import { createSiteLifecycleEvent } from '@/lib/analytics/site-events'
+import { assertPreviewCapacity } from './preview-capacity'
+import { anonymousClaimExpiry } from '@/lib/security/anonymous-claim'
 import { PUBLIC_PREVIEW_RETRY_STARTED, PUBLIC_PREVIEW_TELEMETRY_VERSION } from '@/lib/analytics/public-preview-event'
 import { PUBLIC_PREVIEW_RETRY, publicPreviewRoot, privatePublicPreview, publicPreviewRetrySpecWhere } from './public-preview-scope'
-import { hasPublicPageFailure } from '@/lib/sites/results-gate-contract'
+import { hasPublicPageFailure, previewObservations } from '@/lib/sites/results-gate-contract'
 import { readPublicPreviewObservations } from './checks/public-site-preview'
 import { assertAdminDomainActor } from '@/lib/admin/domain-actor'
 import { assertScheduledClaim, staleScheduledClaim, type ScheduledClaimProject } from '@/lib/sites/application/scheduled-admission'
@@ -699,14 +701,17 @@ export async function createAndEnqueueAudit(
       if (previewRetry) {
         if (!visitorKey || !ownedSite || ownedSite.claimedProjectId) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
         const root = await tx.audit.findFirst({ where: { ...publicPreviewRoot, id: options.parentId, url,
-          status: { in: ['COMPLETED', 'FAILED'] } }, select: { id: true, status: true } })
+          status: { in: ['COMPLETED', 'FAILED'] } },
+          select: { id: true, status: true, previewArchive: { select: { observations: true } } } })
         if (!root) throw new ParentAuditError('This check is unavailable for a browser retry.', 409)
         const prior = await tx.audit.findFirst({ where: { ...privatePublicPreview, url, parentId: root.id,
           executionSpec: publicPreviewRetrySpecWhere }, select: { id: true, status: true, parentId: true } })
         if (ownedSite.primaryAuditId !== root.id && (!prior || ownedSite.primaryAuditId !== prior.id))
           throw new ParentAuditError('This website has a newer check. Refresh to see it.', 409)
         if (prior) return packageAudit(tx, { ...prior, reused: true })
-        if (root.status === 'COMPLETED' && !hasPublicPageFailure(await readPublicPreviewObservations(tx, { auditId: root.id, pageUrl: url }))) {
+        if (root.status === 'COMPLETED' && !hasPublicPageFailure(root.previewArchive
+          ? previewObservations.parse(root.previewArchive.observations)
+          : await readPublicPreviewObservations(tx, { auditId: root.id, pageUrl: url }))) {
           throw new ParentAuditError('This check has no recorded page failure to recheck.', 409)
         }
       }
@@ -723,20 +728,22 @@ export async function createAndEnqueueAudit(
         if (!anonCheck.allowed) throw new AuditLimitError(anonCheck.code ?? 'AUTH_REQUIRED', {
           action: anonCheck.action ?? 'signup', message: anonCheck.error, anonymousLimit: 'visitor',
         })
-        if (options.clientId) {
-          try {
-            await enforceAnonymousIpSoftCeiling(options.clientId)
-          } catch (error) {
-            if (!(error instanceof RateLimitError) || error instanceof RateLimitUnavailableError) throw error
-            throw new AuditLimitError('AUTH_REQUIRED', {
-              action: 'signup', message: ANONYMOUS_CHECK_LIMIT_COPY.network, anonymousLimit: 'network',
-            })
-          }
+      }
+      await assertPreviewCapacity(tx)
+      if (!previewRetry && options.clientId) {
+        try {
+          await enforceAnonymousIpSoftCeiling(options.clientId)
+        } catch (error) {
+          if (!(error instanceof RateLimitError) || error instanceof RateLimitUnavailableError) throw error
+          throw new AuditLimitError('AUTH_REQUIRED', {
+            action: 'signup', message: ANONYMOUS_CHECK_LIMIT_COPY.network, anonymousLimit: 'network',
+          })
         }
       }
 
       const created = await tx.audit.create({
-        data,
+        data: { ...data, ...((isAnonTeaser || previewRetry) && executionSpec.scope === 'SITE'
+          ? { anonymousClaimExpiresAt: anonymousClaimExpiry(), previewArchiveAfter: new Date() } : {}) },
         select: { id: true, parentId: true },
       })
       return packageAudit(tx, {

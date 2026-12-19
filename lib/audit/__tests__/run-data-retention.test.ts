@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/db', () => ({ prisma: {} }))
 import { storagePressure } from '@/lib/health/storage-pressure'
-import { runDataRetention, storageCapBytes, type RetentionDatabase } from '../run-data-retention'
+import { RUN_DATA_RETENTION, runDataRetention, storageCapBytes, type RetentionDatabase } from '../run-data-retention'
 
 type Call = { sql: string; values: unknown[] }
 type Rule = 'expired' | 'progress' | 'markup'
@@ -25,7 +25,7 @@ function fakeDatabase(audits: Array<{ id: string; settledBefore: boolean; create
     $executeRawUnsafe: vi.fn(async (sql: string) => { unsafe.push(sql); return 0 }),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const call = sqlOf(strings, values); reads.push(call)
-      return call.sql.includes('pg_database_size') ? [{ bytes: BigInt(sizes.shift() ?? 0) }] : audits
+      return call.sql.includes('pg_database_size') ? [{ bytes: BigInt(sizes.shift() ?? 0) }] : audits.splice(0, RUN_DATA_RETENTION.auditsPerPage)
     }),
   } as unknown as RetentionDatabase
   return { database, calls, unsafe, reads }
@@ -37,7 +37,7 @@ const week = { id: 'audit-week', settledBefore: true, createdBeforeEvents: false
 describe('run data retention', () => {
   const now = new Date('2026-11-29T12:00:00Z')
 
-  it('deletes each audit in bounded batches until a short batch, then vacuums the touched tables', async () => {
+  it('deletes each group in bounded batches until a short batch, then vacuums the touched tables', async () => {
     const { database, calls, unsafe } = fakeDatabase([old], { expired: [10, 10, 3], progress: [4], markup: [2] })
     const result = await runDataRetention({ database, now, batchSize: 10, markupBatchSize: 10 })
     expect(result).toMatchObject({ expiredEvents: 23, progressEvents: 4, compactedMarkup: 2, complete: true,
@@ -71,7 +71,9 @@ describe('run data retention', () => {
   it('applies only the 7 day rules to audits younger than 30 days', async () => {
     const { database, calls } = fakeDatabase([week, { ...week, id: 'audit-unsettled', settledBefore: false }], {})
     await runDataRetention({ database, now })
-    expect(calls.map(call => ruleOf(call.sql))).toEqual(['progress', 'markup', 'progress'])
+    expect(calls.map(call => ruleOf(call.sql))).toEqual(['progress', 'markup'])
+    expect(calls[0].values).toContain('audit-unsettled')
+    expect(calls[1].values).not.toContain('audit-unsettled')
   })
 
   it('skips vacuum when nothing changed and stops between batches when aborted', async () => {
@@ -99,8 +101,8 @@ describe('run data retention', () => {
   })
 
   it('vacuums tasks between markup batches so compaction reuses space', async () => {
-    const audits = Array.from({ length: 4 }, (_, index) => ({ ...week, id: 'audit-' + index }))
-    const { database, unsafe } = fakeDatabase(audits, { markup: [400, 1000, 0, 1000, 0, 1000, 0, 1000, 0] })
+    const audits = Array.from({ length: 4 * RUN_DATA_RETENTION.auditsPerPage }, (_, index) => ({ ...week, id: 'audit-' + index }))
+    const { database, unsafe } = fakeDatabase(audits, { markup: [400, 1000, 0, 1000, 0, 1000, 0] })
     await runDataRetention({ database, now, markupBatchSize: 1000 })
     expect(unsafe.filter(sql => sql === 'VACUUM audit_execution_tasks')).toHaveLength(1)
   })

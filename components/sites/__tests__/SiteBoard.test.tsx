@@ -493,7 +493,9 @@ describe('SiteBoard chrome', () => {
     try {
       expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
       expect(screen.getByRole('link', { name: 'Review email alerts' })).toHaveAttribute('href', '/sites/p_example/settings#notifications')
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on weekly monitoring' }))
+      const activate = screen.getByRole('button', { name: 'Turn on weekly monitoring' })
+      expect(activate).toHaveAccessibleDescription(`${initial.site.url} Website review every week Availability check every 10 minutes`)
+      fireEvent.click(activate)
       await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sites/p_example/watch/activate', expect.objectContaining({
         method: 'POST', body: JSON.stringify({ interval: 'weekly', initialTarget: initial.site.url }),
       })))

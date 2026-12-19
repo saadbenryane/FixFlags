@@ -1,5 +1,6 @@
 export const AUDIT_ERRORS = {
   checkFailedTitle: 'Check failed',
+  previewBusy: 'Free website checks are temporarily paused. Please try again later.',
   admissionBusy: 'This website request could not finish. Try again in a moment.',
   visitorCookieRequired: 'Allow essential cookies to keep your check open, then try again.',
   retryCta: 'Retry',

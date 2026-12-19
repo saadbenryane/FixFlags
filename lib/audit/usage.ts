@@ -4,7 +4,7 @@ import { hasUnlimitedScans, isDevUnlimitedScans } from '@/lib/auth/permissions'
 import type { UsageLimitResult } from '@/lib/audit/check-limit'
 import { consumePurchasedCredit } from '@/lib/billing/credits'
 import { enforceRateLimit } from '@/lib/security/rate-limit'
-import { createAnonymousClaims, readAnonymousClaimIds } from '@/lib/security/anonymous-claim'
+import { anonymousClaimExpiry, CLAIM_TTL_SECONDS, createAnonymousClaims, readAnonymousClaimIds } from '@/lib/security/anonymous-claim'
 import { sharedCookieDomain } from '@/lib/http/site-host'
 import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 import { rollUserUsagePeriod } from '@/lib/billing/usage-period'
@@ -149,10 +149,18 @@ export async function trackAnonymousAuditId(auditId: string): Promise<void> {
   const domain = sharedCookieDomain(undefined, await requestHostname())
   const secure = process.env.NODE_ENV === 'production'
   const existing = readAnonAuditIdsFromStore(cookieStore)
-  const value = createAnonymousClaims([auditId, ...existing])
+  const now = Date.now()
+  const value = createAnonymousClaims([auditId, ...existing], now)
+  const expiresAt = anonymousClaimExpiry(now)
+  // Reissuing a cookie renews every included report. Never shorten a concurrent renewal.
+  await prisma.audit.updateMany({
+    where: { id: { in: readAnonymousClaimIds(value, now) }, userId: null, projectId: null,
+      anonymousClaimExpiresAt: { lt: expiresAt } },
+    data: { anonymousClaimExpiresAt: expiresAt },
+  })
   const base = {
     httpOnly: true,
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: CLAIM_TTL_SECONDS,
     sameSite: 'lax' as const,
     path: '/',
     secure,

@@ -21,6 +21,26 @@ describe('Site results gate', () => {
     expect(stages.map(stage => stage.dataset.state)).toEqual(['done', 'active', 'pending', 'pending'])
   })
 
+  it('keeps the check time and puts the page failure before metadata even if it arrived later', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, startedAt: '2026-12-18T10:24:00Z',
+      lastActivityAt: '2026-12-18T10:27:00Z', observations: [
+        { check: 'title-presence', result: 'attention' },
+        { check: 'page-response', result: 'attention', pageResponse: { kind: 'http_error', status: 503 } },
+      ] }} />)
+    expect(screen.getByText('Dec 18, 2026, 10:24 AM UTC')).toHaveAttribute('datetime', '2026-12-18T10:24:00Z')
+    expect(screen.queryByText(/10:27/)).toBeNull()
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(C.pageResponse.errorTitle)
+    expect(screen.getByText(C.firstAction).parentElement).toHaveTextContent(C.pageResponse.httpErrorAction)
+  })
+
+  it('keeps a partial result distinct from a clean page and omits unknown timing', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3,
+      observations: [{ check: 'page-response', result: 'passed' }] }} />)
+    expect(document.querySelector('time')).toBeNull()
+    expect(screen.queryByText(C.ready.passed)).toBeNull()
+    expect(screen.getByText(/couldn’t confirm/)).toBeVisible()
+  })
+
   it('shows recorded checks, an action, and limited coverage before signup', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...running, state: 'ready', stage: 3, limitedCoverage: true,
       observations: [{ check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'attention' }] })))

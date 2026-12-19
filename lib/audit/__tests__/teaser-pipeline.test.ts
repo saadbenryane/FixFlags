@@ -23,7 +23,9 @@ const { prismaMock, queueAddMock, gates } = vi.hoisted(() => ({
     // is considered reusable.
     provisionalSite: { findUnique: vi.fn(async () => null) },
     $executeRaw: vi.fn(async () => 1),
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (query: { sql: string }) => query.sql.includes('RETURNING a.id, a."dispatchLeaseUntil"')
+      ? [{ id: 'audit-new', dispatchLeaseUntil: new Date(), dispatchAttempts: 1, createdAt: new Date(), recoveryUntil: null }]
+      : []),
     $transaction: vi.fn(async (arg: unknown) => {
       if (typeof arg === 'function') return (arg as (tx: unknown) => unknown)(prismaMock)
       if (Array.isArray(arg)) return Promise.all(arg)
@@ -161,8 +163,6 @@ describe('resolveAuditPipelineMode', () => {
 
 describe('createAndEnqueueAudit anonymous teaser stage subset', () => {
   it('creates an anonymous teaser as a SINGLE-page audit and keeps the anon gates', async () => {
-    prismaMock.$queryRaw.mockResolvedValueOnce([{ id: 'audit-new', dispatchLeaseUntil: new Date(), dispatchAttempts: 1,
-      createdAt: new Date(), recoveryUntil: null }])
     await createAndEnqueueAudit({ admission: { kind: 'new-check' },
     url: 'https://example.com',
     clientId: 'ip-1' })
@@ -170,6 +170,7 @@ describe('createAndEnqueueAudit anonymous teaser stage subset', () => {
     const data = createdAuditData()
     expect(data.auditMode).toBe('SINGLE')
     expect(data.reviewDepth).toBe(1)
+    expect(data).toHaveProperty('anonymousClaimExpiresAt', expect.any(Date))
     expect(data.userId).toBeNull()
     expect(data.parentId).toBeNull()
     // Gates still enforced on the anonymous path.
@@ -195,6 +196,7 @@ describe('createAndEnqueueAudit full pipeline for signed-in paths', () => {
     userId: 'user-1' })
 
     const data = createdAuditData()
+    expect(data).not.toHaveProperty('anonymousClaimExpiresAt')
     expect(data.auditMode).toBe('CRITICAL_PATH')
     expect(data.reviewDepth).toBe(3)
     expect(data.userId).toBe('user-1')

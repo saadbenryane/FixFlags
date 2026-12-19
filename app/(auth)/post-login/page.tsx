@@ -40,7 +40,7 @@ function PostLoginRedirect() {
     setLastAction('add')
     await submit(signal => runPostLoginClaimFlow({
       signal,
-      claim: () => claimAnonymous({ showToast: true }),
+      claim: () => claimAnonymous(),
       shouldEnroll: async () => false,
       skipEnrollment: true,
       showEnrollment: () => {},
@@ -89,7 +89,7 @@ function PostLoginRedirect() {
     return (
       <div className="flex max-w-sm flex-col items-center gap-3 text-center" role="alert">
         <p className="font-medium">{isSiteContext ? AUTH.reportContext.saveError : AUTH.postLogin.retryTitle}</p>
-        <p className="text-sm text-muted-foreground">{isSiteContext ? error ?? AUTH.me.claimError : AUTH.postLogin.retryBody}</p>
+        <p className="text-sm text-muted-foreground">{error ?? (isSiteContext ? AUTH.me.claimError : AUTH.postLogin.retryBody)}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button
             onClick={() => void (lastAction === 'add' ? startClaimFlow() : lastAction === 'continue' ? continueWithoutClaim() : peek())}

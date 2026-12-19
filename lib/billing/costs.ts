@@ -36,11 +36,18 @@ function coverageCostFields(metrics: AuditRunCostMetrics) {
       : {}),
   }
 }
-const PAGESPEED_COST_PER_CALL = Number(process.env.COST_PAGESPEED_PER_CALL ?? 0.005)
-const BROWSER_COST_PER_SECOND = Number(process.env.COST_BROWSER_PER_SECOND ?? 0.0001)
 
-export function computeInfraOverheadUsd(pagespeedCalls: number, browserCapacityMs: number): number {
-  return pagespeedCalls * PAGESPEED_COST_PER_CALL + (browserCapacityMs / 1000) * BROWSER_COST_PER_SECOND
+function configuredRate(value: string | undefined, defaultRate: number) {
+  const rate = value?.trim() ? Number(value) : defaultRate
+  return Number.isFinite(rate) && rate >= 0 ? rate : null
+}
+
+export function computeInfraOverheadUsd(pagespeedCalls: number, browserCapacityMs: number): number | null {
+  // PageSpeed uses quota. Only price a call if an explicit metered rate applies.
+  const pageSpeed = configuredRate(process.env.COST_PAGESPEED_PER_CALL, 0)
+  const browser = configuredRate(process.env.COST_BROWSER_PER_SECOND, 0.0001)
+  if (pageSpeed === null || browser === null) return null
+  return pagespeedCalls * pageSpeed + (browserCapacityMs / 1000) * browser
 }
 
 type Measurement = LlmUsage
@@ -209,8 +216,9 @@ export async function persistAuditRunCost(
         : await readBrowserCapacity(tx, auditId)
       : { browserCapacityMs: null, browserCapacityComplete: false }
     const pricedCapacityMs = progressive ? browser.browserCapacityComplete ? browser.browserCapacityMs : null : durationMs
-    const estimatedCostUsd = totalLlmCost === null || pricedCapacityMs === null || !pageSpeed.complete ? null
-      : totalLlmCost + computeInfraOverheadUsd(pageSpeed.calls, pricedCapacityMs)
+    const overhead = pricedCapacityMs === null || !pageSpeed.complete ? null
+      : computeInfraOverheadUsd(pageSpeed.calls, pricedCapacityMs)
+    const estimatedCostUsd = totalLlmCost === null || overhead === null ? null : totalLlmCost + overhead
     const cumulative = {
       durationMs,
       ...browser,

@@ -24,6 +24,22 @@ export function reservedDeliveryQuery(resource: TaskQueue, taskId: string, now: 
       AND (${deliveryResourceSql}) = ${resource} LIMIT ${taskDeliveryWindow(resource)}`
 }
 
+/** The broker can empty while other sites have been waiting outside its
+ * delivery window. Only select due work here. The normal reservation path
+ * still arbitrates fairness, retries and delivery across worker replicas. */
+export async function pendingBrowserDeliveries(now = new Date()) {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT delivery.id FROM audit_execution_tasks delivery JOIN audits a ON a.id = delivery."auditId"
+    WHERE delivery."workState" = 'READY' AND delivery."targetKey" LIKE 'task:%'
+      AND (delivery."workRetryAt" IS NULL OR delivery."workRetryAt" <= ${now})
+      AND (delivery."workDispatchState" IS NULL OR delivery."workDispatchState" = 'PENDING')
+      AND (delivery."workDispatchLeaseUntil" IS NULL OR delivery."workDispatchLeaseUntil" <= ${now})
+      AND a.status NOT IN ('FAILED', 'COMPLETED') AND ${openDeliveryRecoverySql(now)}
+      AND (${deliveryResourceSql}) = 'browser'
+    ORDER BY delivery."workRetryAt" NULLS FIRST, delivery.id LIMIT ${taskDeliveryWindow('browser')}`
+  return rows.map(row => row.id)
+}
+
 /** Reserve delivery before contacting Redis. A lost acknowledgement retains its
  * existing reservation until reconciliation can inspect the same generation. */
 export async function claimTaskDelivery(taskId: string) {

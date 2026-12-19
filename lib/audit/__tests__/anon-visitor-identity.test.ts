@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {  const state = {
 
 vi.mock('@/lib/db', () => {
   const tx = {
+    $queryRaw: async () => [],
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       // The lock key is an interpolated value, not SQL text, so match on either.
       if (strings.join('?').includes('advisory') || String(values[0] ?? '').includes('anon-url-reuse')) {

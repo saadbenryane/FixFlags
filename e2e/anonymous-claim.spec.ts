@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { PrismaClient } from '@prisma/client'
+import { archivePreviews, previewDatabase, runArchiveCycle, waitForPreviewWrites } from './support/preview-archive'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { loadEnvConfig } from '@next/env'
+import { AUTH } from '../lib/marketing/copy/auth'
 import { PUBLIC_SITE_COPY } from '../lib/marketing/copy/public-site'
 import { MONITORING_COPY } from '../lib/marketing/copy/monitoring'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
@@ -22,10 +23,8 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
   test.setTimeout(240_000)
   loadEnvConfig(process.cwd())
   if (!baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname)) throw new Error('Local app required')
-  const database = new URL(process.env.DATABASE_URL!)
-  if (!['127.0.0.1', 'localhost'].includes(database.hostname) || !/^\/fixflags_category_journey_[a-f0-9]+$/.test(database.pathname)) throw new Error('Disposable journey database required')
+  const db = previewDatabase()
   const runtime = JSON.parse(await readFile('.cache/customer-reliability-runtime.json', 'utf8'))
-  const db = new PrismaClient()
   const nonce = randomBytes(8).toString('hex')
   const email = `reliability-${nonce}@${runtime.reliabilityEmailDomain}`
   const password = `Ff1!${randomBytes(18).toString('base64url')}`
@@ -54,6 +53,9 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     await expect(page.getByText(PREVIEW.checks['indexing-directive'].action)).toBeVisible({ timeout: 90_000 })
     await expect(page.getByText(PREVIEW.checks['title-presence'].action)).toBeVisible({ timeout: 90_000 })
     await expect(page.getByRole('heading', { name: PREVIEW.ready.title('example.com'), exact: true })).toBeVisible({ timeout: 150_000 })
+    const provisional = await db.provisionalSite.findUniqueOrThrow({ where: { id: siteId.slice(2) } })
+    const originalAuditId = provisional.primaryAuditId!
+    await waitForPreviewWrites(db, [originalAuditId])
     const preview = await home()
     expect(preview.cache).toBe('private, no-store')
     expect(preview.body).toMatchObject({ kind: 'results_gate', state: 'ready', observations: expect.arrayContaining([
@@ -64,14 +66,15 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     for (const field of ['audit', 'flags', 'captures', 'site', 'execution', 'pageUrl']) expect(preview.body).not.toHaveProperty(field)
     expect(await page.locator('meta[name="robots"]').getAttribute('content')).toMatch(/noindex/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const provisional = await db.provisionalSite.findUniqueOrThrow({ where: { id: siteId.slice(2) } })
-    const originalAuditId = provisional.primaryAuditId!
     const original = await db.audit.findUniqueOrThrow({ where: { id: originalAuditId },
       select: { url: true, userId: true, projectId: true, utmSource: true, utmMedium: true, utmCampaign: true, flags: { select: { id: true, checkId: true } } } })
     expect(original).toMatchObject({ utmSource: 'fixture', utmMedium: 'cpc', utmCampaign: 'search-campaign' })
     expect(original.userId).toBeNull()
     expect(original.projectId).toBeNull()
     expect(original.flags.length).toBeGreaterThan(0)
+    await archivePreviews(page.request, runtime, db, [originalAuditId])
+    expect(await db.flag.count({ where: { auditId: originalAuditId } })).toBe(0)
+    expect((await home()).body).toEqual(preview.body)
     const capturePath = `/api/screenshots/${originalAuditId}/desktop`
     const captureStatus = () => page.evaluate(async path => (await fetch(path, { cache: 'no-store' })).status, capturePath)
     expect(await captureStatus()).toBe(404)
@@ -82,6 +85,17 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     } finally { await stranger.close() }
     await page.getByRole('link', { name: PREVIEW.signUp }).click()
     await page.waitForURL(url => url.pathname === '/sign-up')
+    const setArchiveOutage = async (refuseArchiveReads: boolean) => {
+      const response = await page.request.post(`${runtime.fixtureOrigin}/control`, {
+        headers: { Authorization: `Bearer ${runtime.token}` }, data: { refuseArchiveReads },
+      })
+      expect(response.ok()).toBe(true)
+    }
+    const outage = process.env.FIXFLAGS_LOCAL_ARCHIVE_OUTAGE === '1'
+    if (outage) await setArchiveOutage(true)
+    const claimResponse = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/me/claim' &&
+      response.request().method() === 'POST', { timeout: 100_000 })
+    const claim = claimResponse()
     const userId = await verifyClaimSignup({ page, db, email, password, origin: new URL(baseURL).origin, surface: 'page', hostname: 'example.com',
       stillAnonymous: async () => { expect((await home()).body).toMatchObject({ kind: 'results_gate' }) },
       messages: async () => {
@@ -90,7 +104,22 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
         return (await response.json()).messages
       },
     })
+    if (outage) {
+      expect((await claim).status()).toBe(503)
+      await expect(page.getByRole('alert').filter({ hasText: AUTH.me.claimUnavailable })).toBeVisible()
+      expect(await db.audit.findUniqueOrThrow({ where: { id: originalAuditId } })).toMatchObject({ userId: null, projectId: null })
+      expect(await db.previewArchive.count({ where: { auditId: originalAuditId } })).toBe(1)
+      await setArchiveOutage(false)
+      const retry = claimResponse()
+      await page.getByRole('button', { name: AUTH.reportContext.retryCta, exact: true }).click()
+      expect((await retry).status()).toBe(200)
+    } else {
+      expect((await claim).ok()).toBe(true)
+    }
     await page.waitForURL(url => url.pathname === `/sites/${siteId}`)
+    expect(await db.previewArchive.count({ where: { auditId: originalAuditId } })).toBe(0)
+    expect(await db.auditExecutionTask.count({ where: { auditId: originalAuditId } })).toBeGreaterThan(0)
+    expect(await runArchiveCycle(page.request, runtime)).toMatchObject({ removed: 1 })
     const claimed = (await home()).body as SiteHomeView
     expect(await db.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerified: true } })).toEqual({ emailVerified: true })
     expect(claimed.site.userId).toBe(userId)
@@ -166,7 +195,7 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     } finally { await returning.close() }
     await test.info().attach('ordinary-signup-claim', { contentType: 'application/json', body: Buffer.from(JSON.stringify({
       scope: 'Disposable local database, standalone web app, queue, worker and Chromium with controlled website, storage and email transports.',
-      signupVerified: true, noSessionBeforeVerification: true, verificationEmailRetried: true,
+      signupVerified: true, noSessionBeforeVerification: true, verificationEmailRetried: true, archiveOutageRecovered: outage,
       originalAuditId, originalSiteId: siteId, canonicalProjectId: claimed.site.projectId,
       sameAuditOwned: true, publicPreviewRendered: true, historyAndTrendRetained: true, originalCaptureReadableAfterClaim: true,
       claimLeavesMonitoringOff: true, submittedPageReadyToSelect: true,
