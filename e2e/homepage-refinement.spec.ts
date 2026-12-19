@@ -329,3 +329,15 @@ for (const theme of ['light', 'dark'] as const) test(`workspace reflows with 200
     }
   }
 })
+
+test.describe('Homepage first paint', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
+
+  test('shows the headline, URL entry and incident example before hydration', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(C.hero.headline[0])
+    await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
+    await expect(page.getByLabel('Website URL').first()).toBeVisible()
+    await expect(page.getByRole('complementary', { name: C.hero.example.label })).toBeVisible()
+  })
+})
