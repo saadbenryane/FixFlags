@@ -505,6 +505,47 @@ run('scheduled admission against the current monitoring claim', () => {
     } finally { vi.unstubAllEnvs() }
   })
 
+  it.each(['revoked', 'wrong-site', 'wrong-owner', 'wrong-action', 'expired', 'completed'] as const)(
+    'checks the exact operator receipt at worker admission (%s)', async change => {
+      const actorId = randomUUID(), sessionId = randomUUID()
+      const future = new Date(Date.now() + 300_000)
+      await prisma.user.create({ data: { id: actorId, role: 'admin', email: actorId + '@example.test' } })
+      await prisma.session.create({ data: { id: sessionId, userId: actorId, token: randomUUID(), expiresAt: future } })
+      const operation = await prisma.adminOperation.create({ data: {
+        actorId, actorSessionId: sessionId, actorAuthenticatedAt: new Date(), ownerId: userId, targetId: projectId,
+        targetType: 'SITE', action: 'SITE_RECONCILE', status: 'RUNNING', executionToken: randomUUID(), leaseUntil: future,
+        input: {}, reason: 'Test the queued check', expectedRevision: 'fixture', requestHash: 'fixture',
+        idempotencyKey: randomUUID(), intentExpiresAt: future,
+      } })
+      try {
+        const admitted = await requestScheduledSiteRun({ ...input(), operator: {
+          kind: 'admin', actorId, operationId: operation.id, executionToken: operation.executionToken!,
+        } })
+        const auditId = admitted.auditId!
+        if (change === 'revoked') await prisma.session.delete({ where: { id: sessionId } })
+        else await prisma.adminOperation.update({ where: { id: operation.id }, data:
+          change === 'wrong-site' ? { targetId: randomUUID() } :
+          change === 'wrong-owner' ? { ownerId: actorId } :
+          change === 'wrong-action' ? { action: 'SITE_CHECK' } :
+          change === 'expired' ? { leaseUntil: new Date(0) } :
+          { status: 'SUCCEEDED', completedAt: new Date(), executionToken: null, leaseUntil: null },
+        })
+        const { coordinateProgressiveAudit } = await import('@/lib/audit/progressive/runtime')
+        await coordinateProgressiveAudit(auditId)
+        const audit = await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })
+        if (change === 'completed') {
+          expect(audit.startedAt).toBeInstanceOf(Date)
+          expect(audit.failureCode).toBeNull()
+        } else {
+          expect(audit).toMatchObject({ startedAt: null, failureCode: 'MONITORING_ACCESS_ENDED' })
+          expect(await prisma.auditExecutionTask.count({ where: { auditId } })).toBe(0)
+        }
+      } finally {
+        await prisma.adminOperation.delete({ where: { id: operation.id } })
+        await prisma.user.delete({ where: { id: actorId } })
+      }
+    })
+
   it('refuses deployments and retires queued automatic work when an owner pauses', async () => {
     const admitted = await requestScheduledSiteRun(input())
     await prisma.project.update({ where: { id: projectId }, data: { watchPausedAt: new Date() } })

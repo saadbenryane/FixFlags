@@ -1,3 +1,4 @@
+import { isAdminUser } from '@/lib/auth/permissions'
 import type { AdminOperation, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { assertAdminActor } from "./security";
@@ -126,4 +127,25 @@ export async function lockAdminSiteOperation(scope: AdminSiteOperationScope, tx:
   }
   const operation = await lockAdminDomainActor(scope.actor, scope.userId, scope.projectId, tx, scope.expectedAction);
   if (scope.cleanup && operation.action !== "USER_REMOVE" && operation.action !== "SITE_ACCOUNT_CLEANUP") throw operationAccessDenied();
+}
+
+/** The scheduler records the operator separately from the paying owner. The
+ * operation can finish before its queued check starts. Retain the exact Site,
+ * owner, action, actor and live session through the worker's admission write. */
+export async function lockWatchReconciliation(tx: Prisma.TransactionClient, runId: string, auditId: string) {
+  const [actor] = await tx.$queryRaw<Array<{ id: string; role: string }>>`
+    SELECT u.id, u.role FROM run_requests r
+    JOIN projects p ON p.id = r."projectId"
+    JOIN audits a ON a.id = r."auditId" AND a."projectId" = p.id AND a."userId" = p."userId"
+    JOIN admin_operations op ON op.id = r.context->>'adminOperationId'
+      AND op.action = 'SITE_RECONCILE' AND op."targetType" = 'SITE' AND op."targetId" = p.id
+      AND op."ownerId" = p."userId" AND op."actorId" = r."requestedByUserId"
+    JOIN users u ON u.id = op."actorId" AND u."lifecycleStatus" = 'ACTIVE'
+    JOIN sessions s ON s.id = op."actorSessionId" AND s."userId" = u.id AND s."expiresAt" > NOW()
+    WHERE r.id = ${runId} AND r."auditId" = ${auditId} AND r.source = 'WATCH'
+      AND NOT (r.context ? 'releaseBinding') AND op."createdAt" <= r."requestedAt"
+      AND ((op.status = 'RUNNING' AND op."executionToken" IS NOT NULL AND op."leaseUntil" > NOW())
+        OR (op.status = 'SUCCEEDED' AND op."completedAt" >= r."requestedAt"))
+    FOR SHARE OF op, u, s`
+  return Boolean(actor && isAdminUser(actor))
 }
