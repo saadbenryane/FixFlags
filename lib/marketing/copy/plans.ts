@@ -153,7 +153,7 @@ export const BILLING_PAGE_COPY = {
   title: 'Billing',
   description: 'Manage your plan and subscription',
   betaOffer: 'Manual checks and fixes during open beta. No monthly check quota on one website.',
-  proTitle: `Pro · ${PLANNED_PAID_PRICING.BUILDER.price} USD/month`,
+  proTitle: PRO_MONITORING.priceLine,
   proBody: `${PRO_MONITORING.summary} ${PRO_MONITORING.deploys}. ${PRO_MONITORING.weekly}. ${PRO_MONITORING.uptime}.`,
   lastInvoice: (amount: string) => `Last paid invoice ${amount}`,
   standardPrice: (price: string) => `Standard price ${price}`,

@@ -210,12 +210,17 @@
     "postcss-selector-parser": "7.1.6",
     "shell-quote": "1.12.0",
     "deepmerge-ts": "8.0.0",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "qs": "6.17.0",
     "gaxios": "7.3.0",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.3"
-    }
+      "minimatch": "11.0.19"
+    },
+    "bullmq": {
+      "semver": "7.8.6"
+    },
+    "cross-spawn": "7.1.2",
+    "css-what": "8.1.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.3.1",

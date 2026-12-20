@@ -1171,7 +1171,7 @@ describe('SiteBoard chrome', () => {
     })
     view.monitoringTrend = view.monitoringHistory.map(entry => ({ ...entry, evidenceAt: entry.checkedAt }))
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} viewMode="timeline" /></MeProvider>)
-    const event = screen.getByText('Check incomplete').closest('li')!
+    const event = screen.getByText('Check finished with partial coverage').closest('li')!
     expect(within(event).getByText('Scheduled check, Website check')).toBeVisible()
     expect(within(event).getByText('We couldn’t read all the links on some pages. Link discovery didn’t finish.')).toBeVisible()
     expect(within(event).getByRole('link', { name: 'Pricing page is unavailable' })).toHaveAttribute('href', '/sites/p_example/flags/flag-1?view=timeline')

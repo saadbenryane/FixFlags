@@ -80,7 +80,7 @@ function readDestinationContent(html: string) {
   const $ = load(html)
   // Both decisions use the same active document. Hydration payloads, inactive
   // fragments and SVG labels cannot supply an error or access-wall message.
-  $('script, style, template, noscript, svg').remove()
+  $('script, style, template, noscript, svg, [hidden], [inert]').remove()
   const text = (value: string) => value.replace(/\s+/g, ' ').trim()
   const labels = (selector: string) => $(selector).toArray().map(element => text($(element).text()))
   return { titles: labels('head > title'), headings: labels('body h1'), text: text($('body').text()).slice(0, 2_000) }

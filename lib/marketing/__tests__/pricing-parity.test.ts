@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { PLAN_DEFINITIONS, LEGACY_PRICE_ALLOWANCES, planLabel } from '@/lib/billing/plans'
 import { PLANNED_ADD_ON_PRICING, PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 import { WAITLIST_PLAN_BY_SEGMENT, waitlistPathForPlan } from '@/lib/billing/waitlist-path'
-import { PLANS, PRICING, WAITLIST_PAGE, BILLING_ACTION_COPY } from '@/lib/marketing/copy/plans'
+import { PLANS, PRICING, WAITLIST_PAGE, BILLING_ACTION_COPY, BILLING_PAGE_COPY } from '@/lib/marketing/copy/plans'
 import { PRICING_ADD_ONS, PRICING_PAGE_FAQ, PRICING_PLAN_TABLE, PRICING_TIERS } from '@/lib/marketing/copy/pricing-page'
 import { PUBLIC_OFFER } from '@/lib/marketing/copy/public-offer'
 import { AUTH } from '@/lib/marketing/copy/auth'
@@ -12,6 +12,10 @@ import { SEO } from '@/lib/marketing/copy/seo'
 import { FAQ } from '@/lib/marketing/copy/faq'
 import { LEGAL_PAGE_META, TERMS_SECTIONS } from '@/lib/marketing/copy/legal'
 import { HELP_ARTICLES } from '@/lib/help/catalog'
+
+it('shows the same Pro launch terms in Billing and early access', () => {
+  expect(BILLING_PAGE_COPY.proTitle).toBe(WAITLIST_PAGE.plans.pro.priceLine)
+})
 
 const PAID_TIERS = [
   { id: 'pro', name: 'Pro', source: PLANNED_PAID_PRICING.BUILDER, segment: 'pro' },
@@ -106,7 +110,7 @@ describe('one pricing model across every surface', () => {
     expect(planLabel('TEAM')).toBe('Team')
     expect(WAITLIST_PAGE.plans.agency.detail).toBe(PRICING_TIERS[3].summary)
     expect(PRICING.pickerStudioCta).toBe('Join Team waitlist')
-    expect(words({ PLANS, PRICING, WAITLIST_PAGE, BILLING_ACTION_COPY, AUTH, PRICING_TIERS, PRICING_PAGE_FAQ, PLAN_DEFINITIONS })).not.toMatch(OLD_MODEL)
+    expect(words({ PLANS, PRICING, WAITLIST_PAGE, BILLING_ACTION_COPY, BILLING_PAGE_COPY, AUTH, PRICING_TIERS, PRICING_PAGE_FAQ, PLAN_DEFINITIONS })).not.toMatch(OLD_MODEL)
   })
 
   it('keeps purchased allowances and enforcement unchanged', () => {

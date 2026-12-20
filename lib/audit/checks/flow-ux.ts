@@ -36,7 +36,7 @@ export function runFlowUXChecks(flowScan: FlowScanResult | null): DeterministicF
       })
     }
 
-    if (ux.contentComplete !== false && !ux.ctaPromisesMatch && ux.headline && flowScan.ctaText) {
+    if (ux.contentComplete !== false && ux.ctaPromisesMatch === false && ux.headline && flowScan.ctaText) {
       findings.push({
         checkId: 'flow-cta-message-mismatch',
         rubric: 'MESSAGE',

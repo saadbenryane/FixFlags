@@ -29,7 +29,8 @@ function historyCoverage(item: MonitoringHistoryEntry) {
 function timelineCheckStatus(item: MonitoringHistoryEntry) {
   const state = historyCoverage(item)
   const complete = state === 'complete'
-  const coverage = state === 'failed' ? B.history.failed : complete ? B.complete : B.incomplete
+  const partial = item.executionState === 'COMPLETED' && item.completionState === 'PARTIAL'
+  const coverage = state === 'failed' ? B.history.failed : complete ? B.complete : partial ? B.partial : B.incomplete
   // The targeted receipt can confirm a failure even if collection was partial.
   const confirmedFailure = item.afterFix && item.result === 'FLAG' && item.completionState === 'COMPLETED' && state !== 'failed'
   const result = !complete && item.result === 'CLEAR' ? 'COULD_NOT_VERIFY' : item.result

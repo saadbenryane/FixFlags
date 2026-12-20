@@ -12,7 +12,7 @@ export interface DestinationUXQuality {
   hasClearHeadline: boolean
   hasPrimaryCTA: boolean
   ctaText: string | null
-  ctaPromisesMatch: boolean
+  ctaPromisesMatch: boolean | null
   headline: string | null
   pageType: string | null
   /** Total visible CTA elements on the destination page. */
@@ -46,6 +46,24 @@ export interface DestinationUXQuality {
     contentAbsentThroughMs?: number
   }
 }
+const genericWords = new Set(['get', 'start', 'free', 'try', 'your', 'now', 'for', 'the', 'and', 'our', 'with', 'more', 'learn', 'book', 'view', 'see', 'join', 'sign', 'up', 'log', 'in', 'click', 'here', 'out', 'all'])
+
+function meaningfulWords(text: string) {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length > 3 && !genericWords.has(word))
+}
+
+/** Partial wording is inconclusive. It can neither raise a Flag nor verify a fix. */
+export function compareActionHeadline(action: string | null, headline: string | null, href: string | null): boolean | null {
+  if (!action || !headline) return null
+  const words = meaningfulWords(action)
+  const heading = new Set(meaningfulWords(headline))
+  if (!words.length || !heading.size) return null
+  if (words.every(word => heading.has(word))) return true
+  if (words.some(word => heading.has(word))) return null
+  if (href && meaningfulWords(href).some(word => word.length > 4 && heading.has(word))) return null
+  return false
+}
+
 /** Inspect the actual reached document. Transport and load observations already
  * belong to the navigation; probing the destination never repeats either. */
 export async function runDestinationUXProbes(
@@ -80,18 +98,7 @@ export async function runDestinationUXProbes(
   const distinctCtaCount = new Set(actionableCtas.filter(control => CTA_TEXT.test(control.text))
     .map(control => control.text.toLowerCase().replace(/\s+/g, ' ').trim())).size
   const liveTrust = sameDocument && trust?.pageUrl === url ? trust : null
-  const ctaPromisesMatch = (() => {
-    if (!originCtaText || !headline) return true
-    const ctaLower = originCtaText.toLowerCase(), heading = headline.toLowerCase()
-    const genericWords = new Set(['get', 'start', 'free', 'try', 'your', 'now', 'for', 'the', 'and', 'our', 'with', 'more', 'learn', 'book', 'view', 'see', 'join', 'sign', 'up', 'log', 'in', 'click', 'here', 'out', 'all'])
-    const words = ctaLower.split(' ').filter(word => word.length > 3 && !genericWords.has(word))
-    if (words.length && words.every(word => heading.includes(word))) return true
-    if (originCtaHref) {
-      const meaningful = originCtaHref.toLowerCase().split(/[/-]/).filter(word => word.length > 4 && !genericWords.has(word))
-      if (meaningful.some(word => heading.includes(word))) return true
-    }
-    return words.length === 0
-  })()
+  const ctaPromisesMatch = compareActionHeadline(originCtaText, headline, originCtaHref)
   return {
     contentComplete, controlsComplete, controlsVersion: 3, hasClearHeadline: Boolean(headline && headline.length > 5), hasPrimaryCTA: primaryCta !== null,
     ctaText: primaryCta?.text ?? null, ctaPromisesMatch, headline, pageType: null,

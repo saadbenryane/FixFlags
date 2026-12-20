@@ -4,7 +4,7 @@ import { runFlowChecks } from './flow'
 import { scopedAssertionForTarget } from './verification'
 import { checkReceiptSchema } from './receipt'
 import type { PrimaryActionEvidence } from '../flow/primary-action-evidence'
-import type { DestinationUXQuality } from '../flow/destination-ux-probes'
+import { compareActionHeadline, type DestinationUXQuality } from '../flow/destination-ux-probes'
 import type { FlowScanResult } from '../flow/run-flow-scan'
 
 const pageUrl = 'https://example.com/signup'
@@ -60,6 +60,20 @@ describe('destination content recovery', () => {
     expect(scopedAssertionForTarget({ ...input, receipt: receipt(ux(), { ...action, controlContext: 'flow:control:' + 'c'.repeat(64) }) })).toBeUndefined()
     expect(scopedAssertionForTarget({ ...input, receipt: receipt(ux(), action, pageUrl + '/other') })).toBeUndefined()
     expect(scopedAssertionForTarget({ ...input, flag: { ...flag, evidenceTargets: flag.evidenceTargets!.map(target => ({ ...target, device: 'mobile' as const })) } })).toBeUndefined()
+  })
+
+  it('does not infer a mismatch or a repair from partial headline overlap', () => {
+    const headline = 'What our platform checks'
+    const action = 'See the checks and their limits'
+    const ctaPromisesMatch = compareActionHeadline(action, headline, '/coverage')
+    expect(ctaPromisesMatch).toBeNull()
+    const result = { ...scan(ux({ headline, ctaPromisesMatch })), ctaText: action }
+    expect(runFlowChecks(result).some(flag => flag.checkId === 'flow-cta-message-mismatch')).toBe(false)
+    expect(destinationContentObservations(result).find(item => item.key === 'destination-promise'))
+      .toMatchObject({ complete: false, passed: false })
+    expect(compareActionHeadline('See pricing', 'Pricing for teams', '/plans')).toBe(true)
+    expect(compareActionHeadline('Download brochure', 'Contact sales', '/contact')).toBeNull()
+    expect(compareActionHeadline('Download brochure', 'Contact sales', '/next')).toBe(false)
   })
 
   it('does not certify unfinished content, a different next action, or an unscoped promise', () => {

@@ -139,6 +139,18 @@ describe('open-check', () => {
       expect(result).toMatchObject({ outcome, status, shouldFlagDead })
     })
 
+  it.each([
+    '<h1>Know what broke.</h1><aside>Example: 404 · Page not found</aside>',
+    '<h1>How to repair a 404 error</h1><p>Page not found messages explained.</p>',
+    '<h1>Product 4042</h1><p>One size is no longer available.</p>',
+    '<h1 hidden>404</h1><div inert>We could not find this page</div><h1>Store</h1>',
+  ])('keeps visible examples and unrelated error text out of link findings: %s', async content => {
+    const result = await openCheckDestination('https://example.com/', {
+      fetchImpl: async () => jsonResponse(200, '<title>Store</title>' + content, { 'content-type': 'text/html' }, 'https://example.com/'),
+    })
+    expect(result).toMatchObject({ outcome: 'reachable', shouldFlagDead: false })
+  })
+
   it('Flags a 200 soft-404', async () => {
     const html = '<html><title>Page not found</title><h1>Page not found</h1></html>'
     expect(detectSoft404(html, 200)).toBe(true)
@@ -169,7 +181,11 @@ describe('open-check', () => {
     expect(deadDestinationFlags([result], 'https://example.com/')).toEqual([])
   })
 
-  it.each(['<h1>Page not found</h1>', '<h1>404</h1>', '<h1>Useful service</h1><p>We couldn&#39;t find this page.</p>'])(
+  it('recognizes a branded missing-page title in the document head', () => {
+    expect(detectSoft404('<head><title>Page not found | Store</title></head><body><h1>Oops!</h1></body>', 200)).toBe(true)
+  })
+
+  it.each(['<h1>404 · Page not found</h1>', '<h1>Page not found</h1>', '<h1>404</h1>', '<h1>Useful service</h1><p>We couldn&#39;t find this page.</p>'])(
     'retains missing-page evidence in the active document: %s', missing => {
       const html = '<!doctype html><html><head><title>Useful service</title></head><body><main>' + missing + '</main></body></html>'
       expect(detectSoft404(html, 200)).toBe(true)

@@ -39,6 +39,7 @@ export const BOARD_PREVIEW_COPY = {
   incompleteTrend: 'Incomplete checks leave a gap. They do not count as zero Flags.',
   complete: 'Check completed',
   incomplete: 'Check incomplete',
+  partial: 'Check finished with partial coverage',
   history: {
     summary: 'Saved summary',
     detailsPruned: 'Findings are saved. Detailed test logs were cleared for this older check.',

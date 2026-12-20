@@ -39,7 +39,7 @@ export function destinationContentObservations(result: Pick<FlowScanResult, 'sta
       ux.hasPrimaryCTA || ux.frictionSignals.ctaCount > 0, controls, controlContext),
     observed('destination-promise', 'Destination promise', 'The destination headline agrees with the clicked action',
       ux.headline && result.ctaText ? `Action "${result.ctaText}" reached headline "${ux.headline}".` : 'The action and headline were not both recorded.',
-      ux.ctaPromisesMatch, headline && Boolean(ux.headline) && Boolean(result.ctaText), context),
+      ux.ctaPromisesMatch === true, headline && typeof ux.ctaPromisesMatch === 'boolean' && Boolean(ux.headline) && Boolean(result.ctaText), context),
     observed('destination-action-count', 'Destination action count', 'The reached page has one primary action',
       ux.frictionSignals.tooManyCTAs ? `${ux.frictionSignals.distinctCtaCount ?? ux.frictionSignals.ctaCount} competing actions were recorded.` : 'Competing actions were not recorded.',
       !ux.frictionSignals.tooManyCTAs, controls, controlContext),
