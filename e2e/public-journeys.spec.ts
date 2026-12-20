@@ -232,6 +232,7 @@ test('/help/mcp redirects to the MCP guide', async ({ request }) => {
 test('keyboard focus stays visible on pricing questions', async ({ page }) => {
   await page.goto('/pricing')
   const question = page.getByRole('button', { name: PRICING_PAGE_FAQ[0].question, exact: true })
+  await expect(question).toBeEnabled()
   await question.focus()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Shift+Tab')

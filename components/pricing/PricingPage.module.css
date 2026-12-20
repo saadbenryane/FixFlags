@@ -4,7 +4,12 @@
 .page a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .page a:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 4px; }
 .faq { display: grid; gap: 36px; max-width: 800px; width: 100%; margin-inline: auto; }
-.faq :global([data-faq-item]) { background: hsl(var(--muted) / .7); box-shadow: none; backdrop-filter: none; }
+.faq :global([data-faq-item]) { background: transparent; box-shadow: none; backdrop-filter: none; }
+.faq :global([data-faq-item] button[aria-expanded]) {
+  background: hsl(var(--muted) / .7);
+  border-radius: var(--radius-card);
+}
+.faq :global([data-faq-item] [role="region"]) { padding-top: 12px; }
 @media (max-width: 767px) {
   .sections { gap: 80px; }
 }
