@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { trackEvent, type ReportAccessState, type ReportSurface } from '@/lib/analytics/events'
-import { isUsableFixPrompt } from '@/lib/audit/priority-flags'
+import { isUsableFixPrompt } from '@/lib/audit/fix-prompt-text'
 import { CLIPBOARD_COPY } from '@/lib/marketing/copy/terminology'
 
 export type CopyKind = 'flag' | 'plan' | 'export' | 'command' | 'link'
