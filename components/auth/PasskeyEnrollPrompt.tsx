@@ -2,7 +2,6 @@
 
 import { Fingerprint } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { authClient } from '@/lib/auth-client'
 import { AUTH } from '@/lib/marketing/copy-barrel'
@@ -40,32 +39,33 @@ export function PasskeyEnrollPrompt({ onComplete, ownerId }: Props) {
   }
 
   return (
-    <Card className="border-0 p-5 shadow-card">
-      <div className="space-y-4 text-center">
-        <Fingerprint className="mx-auto h-8 w-8 text-brand" aria-hidden />
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-board-panel bg-muted/40 px-4 py-3">
+      <div className="flex min-w-0 flex-1 basis-72 items-center gap-3">
+        <Fingerprint className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <div className="space-y-1">
-          <p className="font-medium">{AUTH.passkeyEnroll.title}</p>
-          <p className="text-sm text-muted-foreground">{AUTH.passkeyEnroll.body}</p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-          <Button
-            onClick={() => void handleCreate()}
-            loading={busy}
-            disabled={!ownerId}
-            loadingLabel={AUTH.passkeyEnroll.cta}
-            className="min-h-11"
-          >
-            {!busy && (
-              <Fingerprint className="mr-2 h-4 w-4" />
-            )}
-            {AUTH.passkeyEnroll.cta}
-          </Button>
-          <Button variant="ghost" onClick={onComplete} disabled={busy} className="min-h-11">
-            {AUTH.passkeyEnroll.skip}
-          </Button>
+          <p className="text-sm font-medium">{AUTH.passkeyEnroll.title}</p>
+          <p className="text-caption text-muted-foreground">{AUTH.passkeyEnroll.body}</p>
         </div>
       </div>
-    </Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          onClick={() => void handleCreate()}
+          loading={busy}
+          disabled={!ownerId}
+          loadingLabel={AUTH.passkeyEnroll.cta}
+          className="min-h-11"
+        >
+          {!busy && (
+            <Fingerprint className="h-4 w-4" aria-hidden />
+          )}
+          {AUTH.passkeyEnroll.cta}
+        </Button>
+        <Button variant="ghost" onClick={onComplete} disabled={busy} className="min-h-11">
+          {AUTH.passkeyEnroll.skip}
+        </Button>
+      </div>
+    </div>
   )
 }
 

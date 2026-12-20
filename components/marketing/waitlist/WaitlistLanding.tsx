@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Route } from 'next'
-import { CheckCircle2 } from 'lucide-react'
+import { ArrowRight, Check, CheckCircle2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Container } from '@/components/ui/container'
@@ -12,42 +12,14 @@ import { Section } from '@/components/ui/section'
 import { Body, Heading } from '@/components/ui/typography'
 import { MarketingEyebrow } from '@/components/marketing/MarketingEyebrow'
 import { SegmentedControl } from '@/components/ui/segmented-control'
-import { useMe } from '@/hooks/useMe'
 import { WAITLIST_PAGE, BILLING_ACTION_COPY } from '@/lib/marketing/copy-barrel'
 import { trackEvent } from '@/lib/analytics/events'
-import { submitWaitlistJoin, type CheckoutPlan } from '@/lib/billing/client-checkout'
+import { submitWaitlistJoin } from '@/lib/billing/client-checkout'
 import { consentedCampaignAttribution } from '@/lib/analytics/campaign-attribution'
+import { EarlyPricing } from '@/components/pricing/EarlyPricing'
 import { MarketingPageViewTracker } from '@/components/marketing/MarketingPageViewTracker'
 import { WAITLIST_PLAN_BY_SEGMENT, waitlistPathForSegment, type WaitlistPlanSegment } from '@/lib/billing/waitlist-path'
-
-const PENDING_KEY = 'ff_waitlist_pending'
-
-interface PendingJoin {
-  email: string
-  plan: CheckoutPlan
-  source?: string
-  campaign?: string
-}
-
-function readPendingJoin(): PendingJoin | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as PendingJoin
-    if (!parsed?.email || !parsed.plan) return null
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-function clearPendingJoin() {
-  try {
-    sessionStorage.removeItem(PENDING_KEY)
-  } catch {
-    // sessionStorage unavailable (private mode): the join still completes.
-  }
-}
+import s from './WaitlistLanding.module.css'
 
 interface WaitlistLandingProps {
   segment: WaitlistPlanSegment
@@ -56,9 +28,12 @@ interface WaitlistLandingProps {
 const SEGMENTS: readonly WaitlistPlanSegment[] = ['pro', 'team', 'agency']
 
 export function WaitlistLanding({ segment }: WaitlistLandingProps) {
+  return <PlanWaitlist key={segment} segment={segment} />
+}
+
+function PlanWaitlist({ segment }: WaitlistLandingProps) {
   const router = useRouter()
   const inputId = useId()
-  const { user, isLoading } = useMe()
   // Segment is a server-passed prop (/waitlist, /waitlist/pro, /waitlist/team, /waitlist/agency).
   const plan = WAITLIST_PLAN_BY_SEGMENT[segment]
   const copy = WAITLIST_PAGE.plans[segment]
@@ -69,124 +44,115 @@ export function WaitlistLanding({ segment }: WaitlistLandingProps) {
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const completingRef = useRef(false)
+  const confirmation = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (submitted) confirmation.current?.focus()
+  }, [submitted])
 
-  async function completeJoin(pending: PendingJoin) {
-    if (completingRef.current) return
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault()
+    const trimmed = email.trim()
+    if (!trimmed || submitting || submitted || completingRef.current) return
     completingRef.current = true
     setSubmitting(true)
     setError(null)
     try {
-      const outcome = await submitWaitlistJoin({
-        email: pending.email,
-        plan: pending.plan,
-        source: pending.source ?? 'waitlist',
-        campaign: pending.campaign,
-      })
+      const campaign = consentedCampaignAttribution(new URLSearchParams(window.location.search))?.utmCampaign
+      const outcome = await submitWaitlistJoin({ email: trimmed, plan, source, campaign })
       if (outcome.kind === 'error') {
         setError(outcome.message)
         return
       }
-      trackEvent('waitlist_joined', { plan: pending.plan, source: pending.source ?? 'waitlist' })
-      clearPendingJoin()
       setSubmitted(true)
+      trackEvent('waitlist_joined', { plan, source })
     } finally {
       setSubmitting(false)
       completingRef.current = false
     }
   }
 
-  // SSO round-trip: the browser left for the provider and came back signed in.
-  // Complete the pending waitlist join recorded before the dialog opened.
-  useEffect(() => {
-    if (!user || isLoading || submitted) return
-    const pending = readPendingJoin()
-    if (!pending) return
-    void completeJoin(pending)
-  }, [user, isLoading, submitted])
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault()
-    const trimmed = email.trim()
-    if (!trimmed) return
-    const campaign = consentedCampaignAttribution(new URLSearchParams(window.location.search))?.utmCampaign
-    await completeJoin({ email: trimmed, plan, source, campaign })
-  }
-
-  const planLabel = copy.label
-
   return (
     <Section spacing="tight" className="relative overflow-hidden">
       <MarketingPageViewTracker page={waitlistPathForSegment(segment)} />
-      <Container variant="marketing" className="mx-auto max-w-2xl px-4 py-14 sm:px-6 sm:py-20">
-        <MarketingEyebrow>{WAITLIST_PAGE.eyebrow}</MarketingEyebrow>
+      <Container variant="marketing" className="mx-auto max-w-2xl px-4 sm:px-6 sm:py-6">
+        {!copy.available && <MarketingEyebrow>{WAITLIST_PAGE.eyebrow}</MarketingEyebrow>}
         <Heading
           as="h1"
-          className="mt-4 font-display text-balance text-4xl font-bold leading-display tracking-display sm:text-5xl"
+          className="mt-3 font-display text-balance text-3xl font-bold leading-display tracking-display sm:text-5xl"
         >
-          {WAITLIST_PAGE.headline}
+          {submitted ? WAITLIST_PAGE.confirmation : segment === 'pro' ? WAITLIST_PAGE.proHeadline : WAITLIST_PAGE.headline}
         </Heading>
-        <Body className="mt-4 max-w-xl text-muted-foreground text-pretty sm:text-lg">
+        {!submitted && !copy.available && <Body className="mt-3 max-w-xl text-muted-foreground text-pretty sm:text-lg">
           {WAITLIST_PAGE.subhead}
-        </Body>
+        </Body>}
 
         <SegmentedControl
           size="md"
           value={segment}
           onValueChange={(value) => router.push(waitlistPathForSegment(value as WaitlistPlanSegment) as Route)}
-          items={SEGMENTS.map((value) => ({ value, label: WAITLIST_PAGE.plans[value].label }))}
-          aria-label="Plan"
-          className="mt-8"
+          items={SEGMENTS.map((value) => ({ value, label: WAITLIST_PAGE.plans[value].label, disabled: submitting }))}
+          aria-label={WAITLIST_PAGE.planLabel}
+          className="mt-5"
         />
 
-        <div className="mt-3 flex items-baseline gap-2 text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground">{planLabel}</span>
-          <span>{copy.detail}</span>
-        </div>
-
-        {submitted ? (
-          <div
-            className="mt-8 flex items-center justify-center gap-2 rounded-card border border-border/60 bg-background/80 px-4 py-6 text-sm text-foreground shadow-sm"
-            role="status"
-          >
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
-            {WAITLIST_PAGE.success}
-          </div>
-        ) : (
-          <form
-            onSubmit={handleSubmit}
-            className="mt-8 space-y-2 rounded-card border border-border/60 bg-background/80 p-4 shadow-sm sm:p-5"
-          >
-            <label htmlFor={inputId} className="sr-only">
-              Email address
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id={inputId}
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder={WAITLIST_PAGE.emailPlaceholder}
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-                disabled={submitting}
-                aria-describedby={error ? `${inputId}-error` : undefined}
-                className="min-w-0 flex-1"
-              />
-              <Button
-                type="submit"
-                loading={submitting}
-                loadingLabel={BILLING_ACTION_COPY.waitlist.submitting}
-                disabled={!email.trim()}
-              >
-                {copy.submit}
-              </Button>
+        <section aria-label={copy.label} className={s.panel}>
+          <h2 className="font-semibold tracking-tight">{copy.priceLine}</h2>
+          {!submitted && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy.detail}</p>}
+          {copy.available ? <Button asChild className="mt-6"><Link href={copy.href as Route}>{copy.submit}</Link></Button> : submitted ? (
+            <div className={s.confirmation}>
+              <p ref={confirmation} role="status" tabIndex={-1} className={s.success}>
+                <CheckCircle2 size={19} className="shrink-0 text-success" aria-hidden />
+                {WAITLIST_PAGE.success}
+              </p>
+              <p className="text-sm text-muted-foreground">{WAITLIST_PAGE.chooseLater}</p>
+              <p className="pt-3 text-sm leading-relaxed">{WAITLIST_PAGE.nowBody}</p>
+              <Button asChild variant="brand"><Link href="/new">{WAITLIST_PAGE.startNow}<ArrowRight aria-hidden /></Link></Button>
+              {segment === 'pro' && <Link href="/billing" className="flex min-h-11 w-fit items-center text-sm font-medium underline underline-offset-4">{WAITLIST_PAGE.linkAccount}</Link>}
             </div>
-            {error && <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
-          </form>
-        )}
-
-        <Link href="/new" className="mt-6 inline-flex min-h-11 items-center underline underline-offset-4">{WAITLIST_PAGE.tryFree}</Link>
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="mt-6 space-y-2"
+            >
+              <label htmlFor={inputId} className="text-sm font-medium">
+                {WAITLIST_PAGE.emailLabel}
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id={inputId}
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder={WAITLIST_PAGE.emailPlaceholder}
+                  value={email}
+                  onChange={(event) => { setEmail(event.target.value); setError(null) }}
+                  required
+                  disabled={submitting}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? `${inputId}-error` : `${inputId}-note`}
+                  className="min-h-11 min-w-0 flex-1 text-base"
+                />
+                <Button
+                  type="submit"
+                  variant="brand"
+                  loading={submitting}
+                  loadingLabel={BILLING_ACTION_COPY.waitlist.submitting}
+                >
+                  {copy.submit}
+                </Button>
+              </div>
+              <p id={`${inputId}-note`} className="text-caption text-muted-foreground">{WAITLIST_PAGE.contactNote}</p>
+              {error && <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
+            </form>
+          )}
+          {!submitted && <ul className="mt-6 grid list-none gap-3 text-sm text-muted-foreground sm:grid-cols-2">
+            {copy.features.map(feature => <li key={feature} className="flex items-start gap-2">
+              <Check size={16} className="mt-0.5 shrink-0 text-brand" aria-hidden />{feature}
+            </li>)}
+          </ul>}
+          {segment === 'pro' && !copy.available && <EarlyPricing />}
+        </section>
+        {!submitted && <Link href="/new" className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline underline-offset-4">{WAITLIST_PAGE.tryFree}<ArrowRight size={15} aria-hidden /></Link>}
       </Container>
     </Section>
   )

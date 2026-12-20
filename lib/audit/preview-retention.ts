@@ -9,32 +9,38 @@ export const PREVIEW_MAX_BATCHES = 3
 const ASSET_BATCH_SIZE = PREVIEW_BATCH_SIZE * 2
 const ASSET_RETRY_MS = 15 * 60_000
 
-async function expireReports(now: Date) {
-  const { cutoff, retryAllowed, rootAllowed } = expiryPolicy(now)
+async function expireReports(now: Date, signal?: AbortSignal) {
+  const { cutoff, rootAllowed } = expiryPolicy(now)
+  // Search without holding row locks or spending the write transaction's deadline.
+  // Leave room for another worker to have locked a full batch.
+  const [, candidates] = await prisma.$transaction([
+    prisma.$executeRaw`SET LOCAL jit = off`,
+    prisma.$queryRaw<{ id: string }[]>`
+      SELECT root.id FROM audits root WHERE ${rootAllowed}
+      ORDER BY root."anonymousClaimExpiresAt", root.id LIMIT ${PREVIEW_BATCH_SIZE * 2}`,
+  ])
+  if (!candidates.length || signal?.aborted) return 0
+
   return prisma.$transaction(async tx => {
-    // These short, indexed anti-joins can cross PostgreSQL's JIT cost
-    // threshold on stale statistics. Never compile a fresh plan per batch.
     await tx.$executeRaw`SET LOCAL jit = off`
     // Lock parents before inspecting children. A new retry needs the parent FK lock.
     const roots = await tx.$queryRaw<{ id: string }[]>`
       SELECT root.id FROM audits root
-      WHERE ${rootAllowed}
+      WHERE root.id IN (${Prisma.join(candidates.map(row => row.id))})
       ORDER BY root."anonymousClaimExpiresAt", root.id LIMIT ${PREVIEW_BATCH_SIZE}
       FOR UPDATE OF root SKIP LOCKED`
     if (!roots.length) return 0
     const rootIds = roots.map(row => row.id)
-    const retries = await tx.$queryRaw<{ id: string; parentId: string; allowed: boolean | null }[]>`
-      SELECT a.id, a."parentId", (${retryAllowed}) AS allowed
-      FROM audits a WHERE a."parentId" IN (${Prisma.join(rootIds)}) FOR UPDATE OF a`
-    const blocked = new Set(retries.filter(row => !row.allowed).map(row => row.parentId))
-    const ids = [...rootIds.filter(id => !blocked.has(id)),
-      ...retries.filter(row => !blocked.has(row.parentId)).map(row => row.id)]
-    if (!ids.length) return 0
-    // The child lock may have waited on a share or claim. Check the
-    // family again with both parent and child locks held before cascading.
+    const retries = await tx.$queryRaw<{ id: string; parentId: string }[]>`
+      SELECT a.id, a."parentId" FROM audits a
+      WHERE a."parentId" IN (${Prisma.join(rootIds)}) FOR UPDATE OF a`
+    // Candidates may have been claimed, shared or renewed. Only the policy
+    // evaluated with the whole family locked can authorize deletion.
     const stillEligible = await tx.$queryRaw<{ id: string }[]>`
       SELECT root.id FROM audits root WHERE root.id IN (${Prisma.join(rootIds)}) AND ${rootAllowed}`
-    if (stillEligible.length !== rootIds.length) return 0
+    const eligible = new Set(stillEligible.map(row => row.id))
+    const ids = [...eligible, ...retries.filter(row => eligible.has(row.parentId)).map(row => row.id)]
+    if (!ids.length || signal?.aborted) return 0
     // Only remove the provisional workspace when this is still its primary report.
     await tx.provisionalSite.deleteMany({ where: { primaryAuditId: { in: ids }, claimedProjectId: null } })
     // Occurrences reference a flag by unique ID without a foreign key.
@@ -71,7 +77,7 @@ export async function runPreviewRetention({
   // Catch up after sleep without increasing the polling rate or transaction size.
   // Only a full batch justifies another pass under the same scheduler lease.
   for (let batch = 0; batch < PREVIEW_MAX_BATCHES && !signal?.aborted; batch++) {
-    const retired = await expireReports(now)
+    const retired = await expireReports(now, signal)
     expired += retired
     if (signal?.aborted) break
     const cleared = await clearExpiredAssets(now, removeAssets, signal)

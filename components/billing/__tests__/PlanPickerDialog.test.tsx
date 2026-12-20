@@ -78,7 +78,7 @@ describe('PlanPickerDialog', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Current plan')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start free' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Join Pro waitlist' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Get early access' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Join Team waitlist' })).toBeInTheDocument()
     await waitFor(() =>
       expect(trackEvent).toHaveBeenCalledWith(
@@ -161,7 +161,7 @@ describe('PlanPickerDialog', () => {
       <PlanPickerDialog open onOpenChange={onOpenChange} source="billing" />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Join Pro waitlist' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Get early access' }))
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/waitlist/pro'))
     expect(onOpenChange).toHaveBeenCalledWith(false)

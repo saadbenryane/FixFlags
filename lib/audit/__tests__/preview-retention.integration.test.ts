@@ -68,6 +68,25 @@ database('anonymous retention on disposable PostgreSQL', () => {
     expect(await prisma.expiredPreviewAssets.count()).toBe(0)
   })
 
+  it('skips a locked batch being renewed and still expires the next eligible report', async () => {
+    const ids = await seedBacklog(PREVIEW_BATCH_SIZE + 1)
+    const removed: string[] = []
+    const removeAssets = async (batch: string[]) => { removed.push(...batch) }
+    const renewed = await prisma.$transaction(async tx => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM audits WHERE "anonymousClaimExpiresAt" = ${yesterday}
+        ORDER BY id LIMIT ${PREVIEW_BATCH_SIZE} FOR UPDATE`
+      const locked = rows.map(row => row.id)
+      expect(locked).toHaveLength(PREVIEW_BATCH_SIZE)
+      await tx.audit.updateMany({ where: { id: { in: locked } }, data: { anonymousClaimExpiresAt: now } })
+      expect(await runPreviewRetention({ now, removeAssets })).toEqual({ expired: 1, assetsCleared: 1 })
+      return locked
+    })
+    expect(removed).toEqual(ids.filter(id => !renewed.includes(id)))
+    expect(await runPreviewRetention({ now, removeAssets })).toEqual({ expired: 0, assetsCleared: 0 })
+    expect(await prisma.audit.count({ where: { id: { in: renewed } } })).toBe(PREVIEW_BATCH_SIZE)
+  })
+
   it('stops between batches on lease loss and resumes on the next run', async () => {
     const controller = new AbortController()
     await seedBacklog(PREVIEW_BATCH_SIZE + 1)

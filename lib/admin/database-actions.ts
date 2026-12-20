@@ -264,7 +264,7 @@ export async function performAdminDatabaseAction(
       const invite = await tx.waitlistInvite.create({
         data: {
           code: randomBytes(18).toString('base64url'),
-          inviteeEmail: entry.email ?? entry.user.email,
+          inviteeEmail: entry.user.email.toLowerCase(),
           plan: entry.plan,
           batch: entry.batch,
           inviterUserId: operation.actorId,

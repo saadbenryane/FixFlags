@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { hashPassword } from 'better-auth/crypto'
 import { randomBytes } from 'node:crypto'
+import { GETTING_STARTED } from '../lib/marketing/copy/getting-started'
+import { BILLING_PAGE_COPY, WAITLIST_PAGE } from '../lib/marketing/copy/plans'
 import { AUTH } from '../lib/marketing/copy/auth'
 import { APP_NAV_COPY } from '../lib/marketing/copy/navigation'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
@@ -19,10 +21,44 @@ test('Settings retains Back/Forward drafts, deliberately discards both forms and
   const user = await db.user.create({ data: { email, name: originalName, emailVerified: true } })
   await db.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: await hashPassword(password) } })
   try {
+    await page.goto('/waitlist/pro')
+    await page.getByRole('textbox', { name: WAITLIST_PAGE.emailLabel }).fill(email)
+    await page.getByRole('button', { name: WAITLIST_PAGE.plans.pro.submit }).click()
+    await expect(page.getByText(WAITLIST_PAGE.success)).toBeFocused()
+    await page.screenshot({ path: test.info().outputPath('early-access-confirmation.png'), animations: 'disabled' })
+    await expect(page.getByRole('link', { name: WAITLIST_PAGE.startNow })).toHaveAttribute('href', '/new')
     expect((await page.request.post('/api/auth/sign-in/email', { headers: { Origin: baseURL }, data: { email, password } })).ok()).toBe(true)
+    await page.goto('/billing')
+    await page.getByRole('button', { name: BILLING_PAGE_COPY.link, exact: true }).click()
+    await expect(page.getByText(BILLING_PAGE_COPY.alreadyJoined)).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(BILLING_PAGE_COPY.alreadyJoined)).toBeVisible()
+    const early = await db.paidPlanWaitlistEntry.findUniqueOrThrow({ where: { userId_plan: { userId: user.id, plan: 'BUILDER' } } })
+    expect(early).toMatchObject({ discountTier: 1, accessGrantedAt: null, convertedAt: null })
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).plan).toBe('FREE')
     await page.goto('/dashboard')
     const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
     if (await consent.isVisible()) await consent.click()
+    const size = page.viewportSize()!
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 830 })
+      const guide = page.getByRole('region', { name: GETTING_STARTED.title })
+      await guide.getByRole('tab', { name: GETTING_STARTED.steps[0].label }).click()
+      for (const [index, step] of GETTING_STARTED.steps.entries()) {
+        await expect(guide.getByRole('tab', { selected: true })).toHaveText(step.label)
+        await expect(guide.getByText(step.result)).toBeVisible()
+        if (index === 0) await page.screenshot({ path: test.info().outputPath(`example-${width}.png`), fullPage: true, animations: 'disabled' })
+        if (index < GETTING_STARTED.steps.length - 1) await guide.getByRole('button', { name: step.next }).click()
+      }
+      await expect(guide.getByText(GETTING_STARTED.pro)).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: test.info().outputPath(`guide-${width}.png`), fullPage: true, animations: 'disabled' })
+      await guide.getByRole('button', { name: GETTING_STARTED.try }).click()
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.locator('#audit-url-dashboard')).toBeFocused()
+    }
+    expect(await db.audit.count({ where: { userId: user.id } })).toBe(0)
+    await page.setViewportSize(size)
     const openAccount = async () => {
       await page.getByRole('button', { name: 'Account menu', exact: true }).click()
       await page.getByRole('menuitem', { name: APP_NAV_COPY.account, exact: true }).click()

@@ -20,7 +20,7 @@ it('keeps the check address editable without offering paid alert controls on Fre
   render(<SiteSettingsControls siteId="site-1" onRefresh={refresh} initial={settings}
     watch={{ ...watch, eligible: false }} websiteAddress="https://example.com/" />)
   expect(screen.getByRole('textbox', { name: 'Page to check' })).toBeEnabled()
-  expect(screen.getByRole('link', { name: 'Join the monitoring waitlist' })).toHaveAttribute('href', '/waitlist/pro')
+  expect(screen.getByRole('link', { name: 'Get early access' })).toHaveAttribute('href', '/waitlist/pro')
   expect(screen.queryByText('Email me when a fix is verified')).not.toBeInTheDocument()
 })
 

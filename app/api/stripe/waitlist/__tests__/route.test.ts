@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NextRequest } from 'next/server'
 
+const redeemInvite = vi.hoisted(() => vi.fn())
 const getSession = vi.hoisted(() => vi.fn())
 const enforceRateLimit = vi.hoisted(() => vi.fn())
 const requestClientId = vi.hoisted(() => vi.fn(() => 'client-1'))
@@ -14,8 +15,9 @@ vi.mock('@/lib/security/rate-limit', () => ({
   enforceRateLimit,
   requestClientId,
 }))
-vi.mock('@/lib/billing/waitlist', () => ({ upsertPaidPlanWaitlistEntry }))
-vi.mock('@/lib/email/client', () => ({ resend: null }))
+vi.mock('@/lib/billing/waitlist', () => ({ upsertPaidPlanWaitlistEntry, redeemInvite }))
+const send = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }))
+vi.mock('@/lib/email/client', () => ({ resend: { emails: { send } } }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 
 import { POST } from '../route'
@@ -35,6 +37,18 @@ describe('POST /api/stripe/waitlist', () => {
       id: 'entry-1',
       discountTier: 1,
     })
+  })
+
+  it('accepts a personal invitation only for the current account and returns an account receipt', async () => {
+    getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com' } })
+    redeemInvite.mockResolvedValue({ ok: true, mode: 'entry', batch: 1 })
+    const response = await POST(postReq({ plan: 'BUILDER', code: 'abcdefgh', email: 'contact@example.com' }))
+    expect(redeemInvite).toHaveBeenCalledWith({
+      userId: 'user-1', plan: 'BUILDER', code: 'abcdefgh', email: 'owner@example.com',
+    })
+    expect(await response.json()).toEqual({ ok: true, mode: 'redeemed', account: true })
+    expect(upsertPaidPlanWaitlistEntry).not.toHaveBeenCalled()
+    expect(changeEmail).not.toHaveBeenCalled()
   })
 
   it('requires a signed-in session', async () => {
@@ -83,7 +97,7 @@ describe('POST /api/stripe/waitlist', () => {
     })
   })
 
-  it('attaches a differing captured email to the account (SSO private relay case)', async () => {
+  it('keeps a different contact address separate from the account sign-in address', async () => {
     getSession.mockResolvedValue({
       user: { id: 'user-1', email: 'xyz@privaterelay.appleid.com', name: 'Builder' },
     })
@@ -91,10 +105,8 @@ describe('POST /api/stripe/waitlist', () => {
       postReq({ plan: 'BUILDER', email: 'real@example.com' })
     )
     expect(response.status).toBe(200)
-    expect(changeEmail).toHaveBeenCalledWith({
-      body: { newEmail: 'real@example.com', callbackURL: '/waitlist' },
-      headers: expect.any(Headers),
-    })
+    expect(changeEmail).not.toHaveBeenCalled()
+    expect(upsertPaidPlanWaitlistEntry).toHaveBeenCalledWith(expect.objectContaining({ email: 'real@example.com' }))
   })
 
   it('does not attach when the captured email equals the account email', async () => {
@@ -106,14 +118,14 @@ describe('POST /api/stripe/waitlist', () => {
     expect(changeEmail).not.toHaveBeenCalled()
   })
 
-  it('never fails the join when email attachment errors (no existence leak)', async () => {
-    getSession.mockResolvedValue({
-      user: { id: 'user-1', email: 'account@example.com', name: 'Builder' },
-    })
-    changeEmail.mockRejectedValue(new Error('email already in use'))
-    const response = await POST(postReq({ plan: 'BUILDER', email: 'other@example.com' }))
+  it('keeps Agency pricing in the receipt while retaining the shared Team cohort', async () => {
+    getSession.mockResolvedValue({ user: { id: 'user-1', email: 'account@example.com' } })
+    const response = await POST(postReq({ plan: 'TEAM', source: 'waitlist-agency' }))
     expect(response.status).toBe(200)
-    expect(upsertPaidPlanWaitlistEntry).toHaveBeenCalledTimes(1)
+    expect(upsertPaidPlanWaitlistEntry).toHaveBeenCalledWith(expect.objectContaining({ plan: 'TEAM', source: 'waitlist-agency' }))
+    expect(recordSiteLifecycleEvent).toHaveBeenCalledWith(expect.objectContaining({
+      properties: expect.objectContaining({ plan: 'AGENCY', plannedPrice: '$399' }),
+    }))
   })
 
   it('rejects invalid plans', async () => {
@@ -121,4 +133,17 @@ describe('POST /api/stripe/waitlist', () => {
     const response = await POST(postReq({ plan: 'FREE' }))
     expect(response.status).toBe(400)
   })
+})
+
+it('keeps the recorded join when confirmation delivery fails and includes no account or discount claim', async () => {
+  vi.clearAllMocks()
+  getSession.mockResolvedValue({ user: { id: 'user-1', name: 'Private name', email: 'account@example.com' } })
+  upsertPaidPlanWaitlistEntry.mockResolvedValue({ id: 'record', discountTier: null, batch: null })
+  send.mockRejectedValueOnce(new Error('Delivery unavailable'))
+  const response = await POST(postReq({ plan: 'BUILDER', email: 'contact@example.com' }))
+  expect(await response.json()).toEqual({ ok: true })
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'contact@example.com', subject: expect.stringContaining('Pro') }))
+  const receipt = send.mock.calls.find(([message]) => message.to === 'contact@example.com')![0]
+  expect(receipt.html).not.toMatch(/Private name|spot is locked|25% off|free account stays active/)
+  expect(changeEmail).not.toHaveBeenCalled()
 })

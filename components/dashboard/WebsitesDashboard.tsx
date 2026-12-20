@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Plus } from 'lucide-react'
+import { GettingStarted } from '@/components/sites/GettingStarted'
 import { AuditInput } from '@/components/audit/AuditInput'
 import { SitesOverviewGrid } from '@/components/sites/SitesOverviewGrid'
 import { Button } from '@/components/ui/button'
@@ -64,18 +65,16 @@ export function WebsitesDashboard({ initialSites, ownerId, readAt, resumedUrl, a
   if (sites === null) return feedback ?? <p role="status" className="text-sm text-muted-foreground">{C.loading}</p>
   const firstWebsite = sites.length === 0
   const handoff = user?.id === ownerId ? resumedUrl : null
+  const showGuide = firstWebsite && !handoff && !accountChanged && !authRequired && user?.id === ownerId
   return <div ref={dashboard} key={user?.id} className="space-y-6">
     {feedback}
     <SitesOverviewGrid sites={sites} action={atSiteLimit ? undefined : <Button asChild variant="outline" size="sm"><a href="#analyze-heading"><Plus aria-hidden />{C.analyzeTitle}</a></Button>} />
-    {atSiteLimit && !firstWebsite ? <p className={styles.limit}>{C.limitNote}{' '}<Link href="/waitlist">{C.limitAction}<ArrowRight size={14} aria-hidden /></Link></p> : null}
+    {atSiteLimit && !firstWebsite ? <p className={styles.limit}>{C.limitNote}{' '}<Link href="/waitlist/team">{C.limitAction}<ArrowRight size={14} aria-hidden /></Link></p> : null}
     {atSiteLimit && !firstWebsite ? null : <section aria-labelledby="analyze-heading" className={styles.entry} data-first={firstWebsite}>
       <h2 id="analyze-heading" tabIndex={-1} className={`${styles.title} scroll-mt-24 rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>{firstWebsite ? C.firstTitle : C.analyzeTitle}</h2>
       <p className={styles.description}>{handoff ? SCAN_HANDOFF.resuming(handoff) : C.analyzeBody}</p>
       <AuditInput idSuffix="-dashboard" source="dashboard" initialUrl={handoff ?? undefined} autoStart={Boolean(handoff)} />
-      {firstWebsite && !handoff ? <ol className={styles.steps}>{C.firstSteps.map((step, index) => <li key={step.title}>
-        <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-        <div><h3>{step.title}</h3><p>{step.body}</p></div>
-      </li>)}</ol> : null}
     </section>}
+    {showGuide && !atSiteLimit ? <GettingStarted paid={Boolean(user.entitlements?.canWatchProduct)} inputId="audit-url-dashboard" /> : null}
   </div>
 }

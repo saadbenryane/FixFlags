@@ -11,6 +11,8 @@ import { DEFAULT_WAITLIST_CAMPAIGN } from '@/lib/billing/discount-tiers'
 function txMock(overrides: Record<string, unknown> = {}) {
   return {
     $executeRaw: vi.fn(),
+    waitlistPosition: { upsert: vi.fn().mockResolvedValue({ lastPosition: 1 }) },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
     paidPlanWaitlistEntry: {
       findUnique: vi.fn(),
       count: vi.fn(),
@@ -34,7 +36,7 @@ describe('upsertPaidPlanWaitlistEntry', () => {
   it('takes a per-plan advisory lock inside the transaction', async () => {
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(0)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 1 })
     tx.paidPlanWaitlistEntry.create.mockResolvedValue({ id: 'entry-1' })
     await runWith(tx)
 
@@ -55,7 +57,7 @@ describe('upsertPaidPlanWaitlistEntry', () => {
   ])('assigns tier from existing count of %i -> position %i tier', async (count, expectedTier) => {
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(count)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: count + 1 })
     tx.paidPlanWaitlistEntry.create.mockImplementation(async ({ data }) => ({
       id: 'entry-new',
       ...data,
@@ -73,7 +75,7 @@ describe('upsertPaidPlanWaitlistEntry', () => {
     // function of the count observed under the lock.
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(1000)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 1001 })
     tx.paidPlanWaitlistEntry.create.mockResolvedValue({ id: 'entry-1001' })
     await runWith(tx)
     expect(tx.paidPlanWaitlistEntry.create).toHaveBeenCalledWith({
@@ -92,7 +94,7 @@ describe('upsertPaidPlanWaitlistEntry', () => {
     tx.paidPlanWaitlistEntry.update.mockResolvedValue({ id: 'entry-existing' })
     await runWith(tx)
 
-    expect(tx.paidPlanWaitlistEntry.count).not.toHaveBeenCalled()
+    expect(tx.waitlistPosition.upsert).not.toHaveBeenCalled()
     expect(tx.paidPlanWaitlistEntry.create).not.toHaveBeenCalled()
     expect(tx.paidPlanWaitlistEntry.update).toHaveBeenCalledWith({
       where: { id: 'entry-existing' },
@@ -106,7 +108,7 @@ describe('upsertPaidPlanWaitlistEntry', () => {
   it('updates the captured email on re-join and stores it on create', async () => {
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(0)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 1 })
     tx.paidPlanWaitlistEntry.create.mockResolvedValue({ id: 'entry-new' })
     prismaMock.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) =>
       fn(tx)

@@ -43,7 +43,7 @@
 .rowRecheck { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
 .rowRecheck :is(a, button) { white-space: normal; overflow-wrap: anywhere; }
 .rowHeaderRecheck { display: inline-flex; }
-.rowHeaderRecheck :is(a, button) { min-height: 36px; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
+.rowHeaderRecheck :is(a, button) { min-height: 44px; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
 .rowHeaderRecheck :is(a, button):hover { color: hsl(var(--foreground)); }
 .rowStatus { display: inline-flex; flex-shrink: 0; min-width: 0; max-width: 100%; }
 .rowStatus .signal { flex-shrink: 1; max-width: 100%; }
@@ -252,3 +252,9 @@
 .cardWithLinks .flagPreviewList { gap: 2px; }
 .cardWithLinks .flagPreviewList li::before { top: 19px; }
 .previewCopyAction { display: flex; flex-wrap: wrap; padding-block: 4px 8px; pointer-events: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .summaryAction, .rowResultAction, .rowMoreAction { transition: background-color var(--motion-fast) var(--ease-out); }
+  .rowArrow svg { transition: transform var(--motion-fast) var(--ease-out); }
+  .rowResultAction:is(:hover, :focus-visible) .rowArrow svg { transform: translateX(2px); }
+}

@@ -11,10 +11,10 @@ export const NURTURE_EMAILS = {
     html: (name: string) =>
       layout(`
   <p>Hi${name ? ` ${escapeEmailHtml(name)}` : ''},</p>
-  <p>Keep one website in your free account. See what needs attention, why it matters, and what to do next.</p>
-  <p>Add your website to get started.</p>
-  <p><a href="${SITE_URL}/dashboard" style="${ctaStyle}">Check your first website</a></p>
-  <p style="font-size: 13px; color: ${p.mutedForeground};">Common first checks: your landing page, a client site before handoff, a store that should still take orders.</p>
+  <p>Start with the page your customers rely on. Your free account includes manual checks and rechecks on one website.</p>
+  <p>Open a Flag to see the evidence. Copy the fix instructions for your developer or AI builder. After publishing, verify the change in FixFlags.</p>
+  <p><a href="${SITE_URL}/dashboard" style="${ctaStyle}">Open my websites</a></p>
+  <p style="font-size: 13px; color: ${p.mutedForeground};">Your free checks run when you request them. Automatic checks require a paid plan and separate setup.</p>
 `),
   },
   firstAuditNudge: {
@@ -22,7 +22,7 @@ export const NURTURE_EMAILS = {
     html: (name: string, unsubscribeUrl?: string) =>
       layout(`
   <p>Hi${name ? ` ${escapeEmailHtml(name)}` : ''},</p>
-  <p>You signed up for ${BRAND.name} yesterday. Add the website you want to monitor.</p>
+  <p>You signed up for ${BRAND.name} yesterday. Add a website to run a free check.</p>
   <p>Paste your website address. We’ll show you any problems we find, with details and steps to help you fix them.</p>
   <p><a href="${SITE_URL}" style="${ctaStyle}">Paste a URL</a></p>
 `, { preferencesUrl: unsubscribeUrl, preferencesLabel: NOTIFICATIONS_COPY.unsubscribe.action }),
@@ -73,13 +73,12 @@ export const BILLING_EMAILS = {
 export const WAITLIST_EMAILS = {
   joined: (planLabel: string) => ({
     subject: `You're on the ${planLabel} waitlist`,
-    html: (name: string) =>
+    html: () =>
       layout(`
-  <p>Hi${name ? ` ${escapeEmailHtml(name)}` : ''},</p>
-  <p>You're on the ${planLabel} waitlist. Your free account stays active while paid checkout is closed.</p>
-  <p>Launch discounts are assigned by join order: the first 500 waitlisters per plan get <strong>25% off for 12 months</strong> from launch, and the next 500 get <strong>15% off</strong>. Your spot is locked in from the moment you joined.</p>
-  <p>We'll email you when checkout opens.</p>
-  <p><a href="${SITE_URL}/dashboard" style="${ctaStyle}">Back to your dashboard</a></p>
+  <p>You're on the ${escapeEmailHtml(planLabel)} waitlist.</p>
+  <p>We’ll email you when your plan opens. You’ll see your price before subscribing. There’s no charge today.</p>
+  <p>While you wait, check a page for free, copy instructions for any Flag and recheck after you publish.</p>
+  <p><a href="${SITE_URL}/new" style="${ctaStyle}">Check my website free</a></p>
 `),
   }),
   invited: (planLabel: string) => ({
@@ -87,9 +86,9 @@ export const WAITLIST_EMAILS = {
     html: (name: string) =>
       layout(`
   <p>Hi${name ? ` ${escapeEmailHtml(name)}` : ''},</p>
-  <p><strong>${planLabel} checkout is open.</strong> You can upgrade now from pricing or your dashboard.</p>
-  <p>Your launch discount is applied automatically at checkout: <strong>25% off for 12 months</strong> for the first 500 waitlisters, <strong>15% off</strong> for the next 500. Everyone else pays list price.</p>
-  <p><a href="${SITE_URL}/pricing" style="${ctaStyle}">Open pricing</a></p>
+  <p><strong>${planLabel} checkout is open.</strong> Sign in with your invited account to review the offer.</p>
+  <p>Review the price in Billing before subscribing. Any eligible launch discount ends twelve months after the plan launches. You choose when to turn on automatic checks.</p>
+  <p><a href="${SITE_URL}/billing" style="${ctaStyle}">Review my plan</a></p>
 `),
   }),
 } as const

@@ -45,3 +45,14 @@ li[data-result='attention'] .resultIcon { background: hsl(var(--brand-control));
   .observations ul { grid-template-columns: minmax(0, 1fr); }
   .advice { grid-column: 1 / -1; }
 }
+.comparison { margin-top: 20px; }
+.comparison h2 { font-size: var(--text-lg); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.comparison dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; margin-top: 12px; }
+.comparison dl > div { padding: 14px; border-radius: var(--radius-control); background: hsl(var(--muted) / .45); }
+.comparison [data-response='attention'] { background: hsl(var(--brand) / .09); }
+.comparison [data-response='passed'] { background: hsl(var(--success) / .12); }
+.comparison dt, .comparison time { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
+.comparison time { display: block; font-variant-numeric: tabular-nums; }
+.comparison strong { display: flex; align-items: center; gap: 8px; margin-block: 6px; font-size: var(--text-md); font-weight: 600; }
+.comparison strong svg { flex-shrink: 0; }
+.comparison p { margin-top: 12px; font-size: var(--text-sm); line-height: 1.5; }

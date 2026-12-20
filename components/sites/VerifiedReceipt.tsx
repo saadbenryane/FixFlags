@@ -1,11 +1,12 @@
-import { Check } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import type { FlagProofNote } from '@/lib/sites/flag-resolution'
 import { SITE_DASHBOARD_COPY } from '@/lib/marketing/copy/site-dashboard'
+import s from './VerifiedReceipt.module.css'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
 
 const C = SITE_DASHBOARD_COPY.verifiedReceipt
 
-/** How long the fix took, from the recorded problem to the confirming recheck. Null when either time is missing or out of order. */
+/** Time between observations, independent of when a change was made. Null when either time is missing or out of order. */
 export function fixedInLabel(foundAt: string | null, verifiedAt: string | null): string | null {
   if (!foundAt || !verifiedAt) return null
   const minutes = Math.round((Date.parse(verifiedAt) - Date.parse(foundAt)) / 60_000)
@@ -17,7 +18,10 @@ export function fixedInLabel(foundAt: string | null, verifiedAt: string | null):
 
 function pathOf(url: string | null) {
   if (!url) return null
-  try { return new URL(url).pathname || '/' } catch { return url }
+  try {
+    const path = new URL(url, 'https://example.invalid').pathname
+    return path === '/' ? SITE_DASHBOARD_COPY.homepage : path
+  } catch { return null }
 }
 
 /** The receipt for a proven fix: what, where, when it was found and when an independent recheck confirmed it. */
@@ -26,19 +30,28 @@ export function VerifiedReceipt({ heading, proof, page, foundAt }: { heading: st
   const fixedIn = fixedInLabel(foundAt, proof.observedAt)
   const rows: { label: string; value: React.ReactNode }[] = []
   if (path) rows.push({ label: C.page, value: path })
-  if (foundAt) rows.push({ label: C.found, value: <time dateTime={foundAt}>{formatEvidenceTimestamp(foundAt)}</time> })
-  if (proof.observedAt) rows.push({ label: C.verified, value: <time dateTime={proof.observedAt}>{formatEvidenceTimestamp(proof.observedAt)}</time> })
+  const observed = formatEvidenceTimestamp(foundAt, 'second')
+  const verified = formatEvidenceTimestamp(proof.observedAt, 'second')
+  if (observed && foundAt) rows.push({ label: C.found, value: <time dateTime={foundAt}>{observed}</time> })
+  if (verified && proof.observedAt) rows.push({ label: C.verified, value: <time dateTime={proof.observedAt}>{verified}</time> })
   if (fixedIn) rows.push({ label: C.fixedIn, value: fixedIn })
-  return <section className="mt-4 rounded-2xl bg-success-muted p-5" aria-labelledby="flag-proof-heading">
-    <p className="inline-flex -rotate-2 items-center gap-1.5 rounded-md bg-background px-2.5 py-1 text-xs font-bold tracking-wide text-foreground shadow-sm" aria-label={C.label}>
-      <Check className="h-3.5 w-3.5 text-success" strokeWidth={3} aria-hidden="true" />{C.stamp}
-    </p>
-    <h2 id="flag-proof-heading" className="mt-3 text-lg font-semibold text-foreground">{heading}</h2>
-    {rows.length ? <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-sm">
-      {rows.map(row => <div key={row.label} className="contents"><dt className="text-muted-foreground">{row.label}</dt><dd className="font-medium text-foreground">{row.value}</dd></div>)}
+  return <section className={s.receipt} aria-labelledby="flag-proof-heading">
+    <div role="status" className={s.status}>
+      <span aria-hidden><Check size={19} strokeWidth={3} /></span>
+      <div>
+        <h2 id="flag-proof-heading">{heading}</h2>
+        <p>{proof.observation}</p>
+      </div>
+    </div>
+    {rows.length ? <dl>
+      {rows.map(row => <div key={row.label}>
+        <dt>{row.label}</dt>
+        <dd>{row.value}</dd>
+      </div>)}
     </dl> : null}
-    <p className="mt-3 text-sm text-muted-foreground">{proof.observation}</p>
-    <p className="mt-1 text-xs text-muted-foreground">{C.independent}</p>
-    {proof.showAuditId ? <details className="mt-2 text-xs text-muted-foreground"><summary className="min-h-11 cursor-pointer py-3">{SITE_DASHBOARD_COPY.checkDetails}</summary><p className="break-all">{C.reference(proof.auditId)}</p></details> : null}
+    {proof.showAuditId ? <details>
+      <summary>{SITE_DASHBOARD_COPY.checkDetails}<ChevronDown size={14} aria-hidden /></summary>
+      <p>{C.reference(proof.auditId)}</p>
+    </details> : null}
   </section>
 }

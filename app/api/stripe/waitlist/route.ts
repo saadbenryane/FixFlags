@@ -1,3 +1,4 @@
+import { escapeEmailHtml } from '@/lib/email/layout'
 import { emailContent } from '@/lib/email/content'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -15,7 +16,7 @@ import { logger } from '@/lib/logger'
 import { recordSiteLifecycleEvent } from '@/lib/analytics/site-events'
 import { PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 
-async function recordInterest(id: string | undefined, plan: 'BUILDER' | 'TEAM', userId?: string) {
+async function recordInterest(id: string | undefined, plan: 'BUILDER' | 'TEAM' | 'AGENCY', userId?: string) {
   if (!id) return
   await recordSiteLifecycleEvent({
     name: 'waitlist_interest_recorded', idempotencyKey: `beta-waitlist:${id}:${plan}`,
@@ -30,6 +31,7 @@ const ADMIN_EMAIL = process.env.ADMIN_NOTIFICATION_EMAIL
 const schema = z.object({
   email: z.string().email().optional(),
   plan: z.enum(['BUILDER', 'TEAM']),
+  action: z.literal('link').optional(),
   name: z.string().max(100).optional(),
   source: z.string().max(64).optional(),
   campaign: z.string().max(100).optional(),
@@ -48,30 +50,17 @@ function batchAdminLabel(batch: number | null): string {
   return batch == null ? 'Unassigned' : `Batch ${batch}`
 }
 
-/**
- * Best-effort email attachment: when the email entered on the waitlist page
- * differs from the account email (e.g. Apple SSO private relay), register it on
- * the account through better-auth. This is fire-and-forget: a failure never
- * blocks the waitlist join, and the route never reveals whether an email is
- * already registered to another account (changeEmail returns the same status
- * for both cases).
- */
-async function attachEmailToAccountIfDifferent(
-  userId: string,
-  sessionEmail: string,
-  enteredEmail: string | undefined
-): Promise<void> {
-  if (!enteredEmail) return
-  const normalized = enteredEmail.toLowerCase()
-  if (normalized === sessionEmail.toLowerCase()) return
+// The join has committed. A delivery error must not prompt another submission.
+async function confirmJoin(to: string, planLabel: string) {
+  if (!resend) return
+  const message = WAITLIST_EMAILS.joined(planLabel)
   try {
-    const requestHeaders = await headers()
-    await auth.api.changeEmail({
-      body: { newEmail: normalized, callbackURL: '/waitlist' },
-      headers: requestHeaders,
+    const result = await resend.emails.send({
+      from: FROM_EMAIL, to, subject: message.subject, ...emailContent(message.html()),
     })
-  } catch (error) {
-    logger.warn(`Could not attach email ${normalized} to account ${userId}`, error)
+    if (result.error) logger.warn('Waitlist confirmation rejected by provider')
+  } catch {
+    logger.warn('Waitlist confirmation delivery failed')
   }
 }
 
@@ -108,13 +97,19 @@ export async function POST(req: NextRequest) {
     }
 
     const { plan, source, campaign, code } = parsed.data
-    const planLabel = plan === 'TEAM' ? 'Team' : 'Pro'
+    if (parsed.data.action === 'link') {
+      if (!session?.user?.id) return apiError('Sign in to link early access', 401)
+      if (plan !== 'BUILDER' || code || parsed.data.email) return apiError('Invalid early access request', 400)
+      if (!await waitlist.linkProAccess(session.user.id)) return apiError('Refresh Billing to check your early access.', 409)
+      return NextResponse.json({ ok: true, mode: 'linked' })
+    }
+    const offer = plan === 'TEAM' && source === 'waitlist-agency' && !code ? 'AGENCY' : plan
+    const planLabel = offer === 'AGENCY' ? 'Agency' : plan === 'TEAM' ? 'Team' : 'Pro'
 
     // One-time invite redeem (signed-in or email-only). Grants immediate access.
     if (code) {
       const sessionEmail = session?.user?.email
-      const redeemEmail =
-        parsed.data.email?.trim() || sessionEmail
+      const redeemEmail = sessionEmail || parsed.data.email?.trim()
       const redeemed = await waitlist.redeemInvite({
         code,
         plan,
@@ -129,7 +124,8 @@ export async function POST(req: NextRequest) {
           REVOKED: 'This invite link has been revoked. Join the waitlist to hold your spot.',
           ALREADY_REDEEMED:
             'This invite link has already been used. Checkout may already be open for you.',
-          EMAIL_REQUIRED: 'Enter your email to redeem this invite link.',
+          EMAIL_REQUIRED: 'Sign in with the invited account to accept this invitation.',
+          ACCOUNT_MISMATCH: 'Sign in with the verified account that received this invitation.',
         }
         return apiError(message[redeemed.reason], 400, {
           code: 'INVITE_REDEEM_FAILED',
@@ -137,23 +133,14 @@ export async function POST(req: NextRequest) {
       }
 
       const to = redeemEmail
-      if (resend && to) {
-        const waitlistEmail = WAITLIST_EMAILS.joined(planLabel)
-        await resend.emails.send({
-          from: FROM_EMAIL,
-          to,
-          subject: waitlistEmail.subject,
-          ...emailContent(waitlistEmail.html(session?.user?.name ?? '')),
-        })
-      }
       await notifyAdmin(`
-        <p><strong>${to ?? 'unknown'}</strong> redeemed an invite for <strong>${planLabel}</strong>.</p>
+        <p><strong>${escapeEmailHtml(to ?? 'unknown')}</strong> redeemed an invite for <strong>${planLabel}</strong>.</p>
         <p>Batch: ${batchAdminLabel(redeemed.batch)}. Access granted.</p>
         <p style="font-size: 13px; color: ${BRAND_HEX.mutedForeground};">
           <a href="${SITE_URL}/admin/waitlist">Open waitlist admin</a>
         </p>
       `)
-      return NextResponse.json({ ok: true, mode: 'redeemed' })
+      return NextResponse.json({ ok: true, mode: 'redeemed', account: redeemed.mode === 'entry' })
     }
 
     // Email-only pre-account capture: no session, email required.
@@ -166,22 +153,13 @@ export async function POST(req: NextRequest) {
         })
       }
       const lead = await waitlist.upsertWaitlistLead({ email, plan, source, campaign })
-      await recordInterest(lead?.id, plan)
-
-      if (resend) {
-        const waitlistEmail = WAITLIST_EMAILS.joined(planLabel)
-        await resend.emails.send({
-          from: FROM_EMAIL,
-          to: email,
-          subject: waitlistEmail.subject,
-          ...emailContent(waitlistEmail.html('')),
-        })
-      }
+      await recordInterest(lead?.id, offer)
+      await confirmJoin(email, planLabel)
       await notifyAdmin(`
-        <p><strong>${email}</strong> joined the <strong>${planLabel}</strong> waitlist (email only, pre-account).</p>
-        ${source ? `<p>Source: ${source}</p>` : ''}
-        ${campaign ? `<p>Campaign: ${campaign}</p>` : ''}
-        <p>They will be attached to an account on signup.</p>
+        <p><strong>${escapeEmailHtml(email)}</strong> joined the <strong>${planLabel}</strong> waitlist (email only, pre-account).</p>
+        ${source ? `<p>Source: ${escapeEmailHtml(source)}</p>` : ''}
+        ${campaign ? `<p>Campaign: ${escapeEmailHtml(campaign)}</p>` : ''}
+        <p>Email-only interest recorded.</p>
         <p style="font-size: 13px; color: ${BRAND_HEX.mutedForeground};">
           <a href="${SITE_URL}/admin/waitlist">Open waitlist admin</a>
         </p>
@@ -198,26 +176,13 @@ export async function POST(req: NextRequest) {
       source,
       campaign,
     })
-    await recordInterest(entry.id, plan, session.user.id)
-
-    // Fire-and-forget: attach the entered email to the account when it differs
-    // (SSO case). Never blocks the join and never leaks email existence.
-    await attachEmailToAccountIfDifferent(session.user.id, session.user.email, capturedEmail)
-
-    if (resend) {
-      const waitlistEmail = WAITLIST_EMAILS.joined(planLabel)
-      await resend.emails.send({
-        from: FROM_EMAIL,
-        to: capturedEmail,
-        subject: waitlistEmail.subject,
-        ...emailContent(waitlistEmail.html(session.user.name ?? '')),
-      })
-    }
+    await recordInterest(entry.id, offer, session.user.id)
+    await confirmJoin(capturedEmail, planLabel)
 
     await notifyAdmin(`
-      <p><strong>${capturedEmail}</strong> joined the <strong>${planLabel}</strong> waitlist.</p>
-      ${source ? `<p>Source: ${source}</p>` : ''}
-      ${campaign ? `<p>Campaign: ${campaign}</p>` : ''}
+      <p><strong>${escapeEmailHtml(capturedEmail)}</strong> joined the <strong>${planLabel}</strong> waitlist.</p>
+      ${source ? `<p>Source: ${escapeEmailHtml(source)}</p>` : ''}
+      ${campaign ? `<p>Campaign: ${escapeEmailHtml(campaign)}</p>` : ''}
       <p>Discount tier: ${tierAdminLabel(entry.discountTier as DiscountTier | null)}</p>
       <p>Batch: ${batchAdminLabel(entry.batch)}</p>
       <p style="font-size: 13px; color: ${BRAND_HEX.mutedForeground};">

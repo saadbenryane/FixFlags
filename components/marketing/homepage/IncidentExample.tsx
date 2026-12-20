@@ -28,7 +28,7 @@ export function IncidentExample() {
       <span className={s.url}><LockKeyhole size={12} aria-hidden />{C.site}</span>
       <span className={s.sample}>{C.sample}</span>
     </div>
-    <div className={s.preview} aria-hidden="true">
+    <div className={s.preview} data-summit-scene="" aria-hidden="true">
       <SummitLandscape className={s.landscape} />
       <div className={s.summit}><Mountain strokeWidth={2.25} />{C.name}</div>
       <div className={s.target}>

@@ -2,12 +2,10 @@ import { PRO_DEPLOY_CHECKS, PLANNED_ADD_ON_PRICING as ADD_ON, PLANNED_PAID_PRICI
 import type { FaqEntry } from './faq'
 import { PRODUCT_STORY } from './product-story'
 
-import { isPaidOpenClient } from '@/lib/billing/paid-open'
+import { PRO_FEATURES, PRO_MONITORING as pro } from './pro-monitoring'
 
-const open = isPaidOpenClient()
-const proAction = open
-  ? { label: 'Get Pro', href: '/billing' } as const
-  : { label: 'Join Pro waitlist', href: '/waitlist/pro' } as const
+const open = pro.available
+const proAction = { label: pro.pricingAction, href: pro.href } as const
 
 /** "1 website", "5 websites". */
 export function websitesLabel(count: number): string {
@@ -34,14 +32,14 @@ export type PricingTier = {
 export const PRICING_TIERS = [
   {
     id: 'free', name: 'Free', price: '$0', period: '', websites: 1, priceLabel: 'During open beta', status: 'Available now', available: true,
-    summary: 'Check one website on demand, save the evidence and verify your fixes.',
+    summary: 'Check a live page on demand. Get instructions for your developer or AI builder, then verify the fix.',
     features: [{ label: websitesLabel(1) }, { label: 'Manual website checks' }, { label: 'Saved results' }, { label: 'Fix instructions and rechecks' }],
     cta: { label: PRODUCT_STORY.action, href: '#pricing-website-check' },
   },
   {
-    id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: open ? 'USD per month, plus applicable tax' : 'USD per month at launch', status: open ? 'Available now' : 'Coming soon', available: open,
-    summary: 'Get scheduled checks and downtime alerts for one website.',
-    features: [{ label: websitesLabel(PAID.BUILDER.websites) }, { label: 'Weekly website checks' }, { label: `${PRO_DEPLOY_CHECKS} deploy or integration checks per billing month` }, { label: 'Uptime checks every 10 minutes' }, { label: 'Problem and recovery emails' }],
+    id: 'pro', name: 'Pro', ...PAID.BUILDER, priceLabel: pro.priceLabel, status: pro.status, available: open,
+    summary: pro.summary,
+    features: [websitesLabel(pro.websites), ...PRO_FEATURES].map(label => ({ label })),
     cta: proAction,
   },
   {
@@ -92,7 +90,7 @@ export const PRICING_PLAN_TABLE = {
 
 export const PRICING_STORY = {
   title: `${PRODUCT_STORY.loop.join('. ')}.`,
-  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings and independent rechecks. Paid plans add scheduled monitoring.',
+  body: 'A first check shows what we can confirm about one public page. Save the website for detailed findings and independent rechecks. Pro checks for new problems between visits.',
   areasLabel: 'Areas FixFlags can look after',
   link: { label: 'See what gets checked', href: '/coverage' },
   compareLink: { label: 'How FixFlags compares', href: '/compare' },
@@ -100,7 +98,8 @@ export const PRICING_STORY = {
 
 export const PRICING_PAGE_FAQ: readonly FaqEntry[] = [
   { question: 'What do I get during open beta?', answer: 'Check one website on demand during beta, with no monthly check quota. Scheduled checks, uptime monitoring and checks after a deploy require a paid plan.', learnMore: { href: '/help/account-and-billing/free-and-pro', label: 'The beta offer' } },
-  { question: 'Can I buy monitoring now?', answer: open ? 'Yes. Subscribe in Billing, then turn on monitoring for your website. You can pause it anytime.' : 'New subscriptions are on a waitlist. Joining does not start monitoring or charge you.', learnMore: proAction },
+  { question: 'What happens after I publish?', answer: 'Connect a supported integration and configure deployment checks. Pro includes five deployment or integration checks each billing month. A recent release can help you investigate a failure. Timing alone cannot prove what caused it.', learnMore: { href: '/docs/site-care', label: 'How scheduled checks work' } },
+  { question: 'Can I buy monitoring now?', answer: open ? 'Yes. Subscribe in Billing, then turn on monitoring for your website. You can pause it anytime.' : 'Request early access now. We’ll email you when you can subscribe. You choose whether to pay and when to turn on monitoring.', learnMore: proAction },
   { question: 'Is pricing per website?', answer: 'No. Paid plans are priced per account. The first monitoring offer is for one website. Existing subscribers keep their billing terms.', learnMore: { href: '/docs/getting-started', label: 'Getting started' } },
   { question: 'What counts as a check, and what is a recheck?', answer: 'A check tests the pages and actions in its scope. A recheck tests again after you publish a fix so you can see whether it worked.', learnMore: { href: '/coverage', label: 'What FixFlags checks' } },
   { question: 'Does uptime count as a check?', answer: 'No. Paid plans include uptime checks every 10 minutes. Turn on monitoring in Site settings to start it.', learnMore: { href: '/coverage#uptime', label: 'Uptime coverage' } },

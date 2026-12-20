@@ -1,5 +1,6 @@
 import { OPEN_BETA_ACCESS, PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 import { PRICING_TIERS, websitesLabel } from './pricing-page'
+import { PRO_FEATURES, PRO_MONITORING } from './pro-monitoring'
 import { PUBLIC_OFFER } from './public-offer'
 
 const pro = PRICING_TIERS[1]
@@ -7,10 +8,10 @@ const tier = (id: (typeof PRICING_TIERS)[number]['id']) => PRICING_TIERS.find(en
 function paidPlan(id: 'pro' | 'team', plan: 'BUILDER' | 'TEAM', persona: string) {
   const source = tier(id)
   return {
-    name: source.name, plan, price: source.available ? source.price : 'Waitlist', period: source.available ? source.period : '', persona,
+    name: source.name, plan, price: source.price, period: source.period, persona,
     audits: `${websitesLabel(source.websites)} included`, products: websitesLabel(source.websites),
     features: source.features.slice(0, 3).map(feature => feature.label),
-    cta: source.cta.label, href: source.cta.href, highlight: false, priceLabel: 'Paid monitoring',
+    cta: source.cta.label, href: source.cta.href, highlight: false, priceLabel: source.available ? 'Monthly subscription' : 'Planned price',
   }
 }
 
@@ -22,19 +23,19 @@ export const PLANS = [
     features: ['1 website', 'Manual website checks', 'Fix instructions and rechecks', 'No monthly check quota during beta'],
     cta: 'Start free', href: '/sign-up', highlight: true, priceLabel: 'During open beta',
   },
-  paidPlan('pro', 'BUILDER', 'Automatic checks for one website'),
+  paidPlan('pro', 'BUILDER', 'Catch problems after you publish'),
   // Internal plan TEAM (formerly Studio) displays as Team.
   paidPlan('team', 'TEAM', 'A few websites that change often'),
 ] as const
 
 export const PRICING = {
   // The homepage owns the promise; pricing leads with the offer.
-  plansTitle: 'Plans', label: 'Open beta', headline: 'Free checks. Paid monitoring.',
-  paidOptionsTitle: 'Planned options for ongoing care',
+  plansTitle: 'Plans', label: 'Open beta', headline: 'Check for free. Catch what changes.',
+  paidOptionsTitle: 'Managing more than one website?',
   plannedPricingTitle: 'Compare all planned options and add-ons',
   plannedPricingBody: 'Join the waitlist for one important website or for the client sites you manage. Paid access opens separately.',
-  headlineLead: 'Free checks.', headlineAccent: 'Paid monitoring.',
-  subhead: pro.available ? 'Check one website for free. Upgrade to Pro for weekly checks, downtime alerts and recovery emails.' : 'Check one website and verify fixes for free. Join the waitlist for automatic checks and downtime alerts.',
+  headlineLead: 'Check for free.', headlineAccent: 'Catch what changes.',
+  subhead: 'Check one website for free. Pro adds automatic checks after deployments and emails you when something breaks.',
   signupNote: 'No credit card. No automatic charge.',
   trustBadge: 'Manual checks on one website',
   assurances: ['No credit card.', 'No automatic charge.', 'We’ll tell you before the beta offer changes.'] as const,
@@ -48,8 +49,8 @@ export const PRICING = {
   upgradeSteps: 'Join the waitlist. No subscription or charge.', upgradeStepsLoggedIn: 'Join the waitlist. No subscription or charge.', checkoutRedirecting: 'Opening waitlist…',
   allPlansInclude: 'Free includes manual checks and fixes.',
   pickerEyebrow: 'Open beta', pickerTitle: 'Start free on one website',
-  pickerSubtitle: pro.available ? 'Choose free manual checks or Pro monitoring.' : 'Check your website manually for free. Join the waitlist for paid monitoring.',
-  pickerBody: pro.available ? 'Pro checks your website weekly and checks uptime every 10 minutes.' : 'Start free. Join the waitlist for monitoring or more websites.',
+  pickerSubtitle: pro.available ? 'Check on demand or let Pro check after you publish.' : 'Start with one website. Get early access to checks after you publish.',
+  pickerBody: pro.available ? 'Pro checks your website weekly and checks uptime every 10 minutes.' : 'Start free. Choose Pro for automatic checks or Team for more websites.',
   pickerBodyWithReport: 'Create a free account and your first check starts right away.',
   pickerCreditNote: 'One website. Manual checks and fixes. No monthly check quota during open beta.',
   pickerReportNote: 'Choosing Free returns you to your Site.', pickerFootnote: 'Need more detail?', pickerCompareLink: 'See pricing.',
@@ -62,14 +63,38 @@ function waitlistPlan(id: 'pro' | 'team' | 'agency') {
   return {
     label: source.name,
     detail: source.summary,
+    priceLine: id === 'pro' ? PRO_MONITORING.priceLine : `${source.name} · ${source.price} USD/month planned`,
+    available: source.available,
+    href: source.cta.href,
+    features: id === 'pro' ? PRO_FEATURES : [websitesLabel(source.websites)],
     submit: source.cta.label,
   }
 }
 
 export const WAITLIST_PAGE = {
-  eyebrow: 'Paid plan waitlist',
-  headline: 'Get an update when paid plans open.',
-  subhead: 'We’ll send pricing and coverage details before you subscribe. Joining is free and leaves monitoring off.',
+  invitation: {
+    eyebrow: 'Private invitation',
+    title: (plan: string) => `Your ${plan} invitation`,
+    description: 'Accept with the verified account that received the invitation. This won’t charge you or turn on monitoring.',
+    invalid: 'This invitation link is incomplete or for a different plan. Open the original link or request a new one.',
+    signIn: 'Sign in to review invitation',
+    accept: 'Accept invitation',
+    submitting: 'Accepting invitation…',
+    loading: 'Checking your account…',
+    retry: 'Try again',
+    failed: 'We couldn’t confirm this invitation. Check your account and try again.',
+    success: 'Invitation accepted. You can review plan availability in billing.',
+    billing: 'Go to billing',
+    back: 'See plans',
+  },
+  eyebrow: 'Early access',
+  headline: 'Choose your plan.',
+  proHeadline: 'Catch problems after you publish.',
+  confirmation: 'You’re on the list.',
+  subhead: 'We’ll email you when you can subscribe. No card or commitment.',
+  emailLabel: 'Email address',
+  contactNote: 'Use the email you’ll sign in with.',
+  planLabel: 'Plan',
   /** One entry per waitlist address: /waitlist/pro, /waitlist/team, /waitlist/agency. */
   plans: {
     pro: waitlistPlan('pro'),
@@ -78,7 +103,11 @@ export const WAITLIST_PAGE = {
   },
   emailPlaceholder: 'you@example.com',
   tryFree: 'Check your website for free',
-  success: 'You’re on the list. We’ll email you when paid access is available.',
+  success: 'We’ll send your invitation by email when this plan opens.',
+  linkAccount: 'Already have an account? Review early access',
+  startNow: 'Start with a free check',
+  nowBody: 'Try your signup page now. See where broken links lead and how to fix them.',
+  chooseLater: 'No charge today. You decide whether to subscribe.',
 } as const
 
 export const BILLING_ACTION_COPY = {
@@ -96,7 +125,7 @@ export const BILLING_ACTION_COPY = {
     submitStudio: 'Join waitlist',
     submitting: 'Opening waitlist…',
     failed: 'Could not open the waitlist. Try again.',
-    success: 'You’re on the list. We’ll email you when paid access is available.',
+    success: 'You’re on the list. We’ll email you when you can subscribe.',
     description:
       'Manual checks and fixes are free on one website. Monitoring requires a paid plan.',
     gatedProCta: 'Join waitlist',
@@ -109,7 +138,7 @@ export const BILLING_ACTION_COPY = {
     submitStudio: tier('team').cta.label,
     submitting: 'Joining waitlist…',
     failed: 'Could not join the waitlist. Try again.',
-    success: 'You’re on the list. We’ll email you when paid access is available.',
+    success: 'You’re on the list. We’ll email you when you can subscribe.',
     description: `${PUBLIC_OFFER.paid} Joining does not start a subscription or charge you.`,
   },
   tierOffers: {
@@ -125,7 +154,7 @@ export const BILLING_PAGE_COPY = {
   description: 'Manage your plan and subscription',
   betaOffer: 'Manual checks and fixes during open beta. No monthly check quota on one website.',
   proTitle: `Pro · ${PLANNED_PAID_PRICING.BUILDER.price} USD/month`,
-  proBody: 'Weekly checks, uptime every 10 minutes and email alerts for one website. Includes five deploy or integration checks per billing month. Turn on monitoring in your website overview after checkout.',
+  proBody: `${PRO_MONITORING.summary} ${PRO_MONITORING.deploys}. ${PRO_MONITORING.weekly}. ${PRO_MONITORING.uptime}.`,
   lastInvoice: (amount: string) => `Last paid invoice ${amount}`,
   standardPrice: (price: string) => `Standard price ${price}`,
   launchDiscount: (percent: number, invoices: number) => {
@@ -157,7 +186,13 @@ statusLabel: 'Billing status',
   planName: (name: string) => `${name} plan`,
   pastDuePlanName: (name: string) => `${name} (${OPEN_BETA_ACCESS ? 'payment past due' : 'payment past due: features paused'})`,
   paidFeaturesPaused: OPEN_BETA_ACCESS ? ' (open beta access available)' : ' (paid features paused)',
-  upgradeCta: 'Join waitlist',
+  upgradeCta: PRO_MONITORING.pricingAction,
+  linkBody: 'We found a Pro early access request for your verified email. Link it to keep your original signup date. Your plan won’t change.',
+  link: 'Link early access',
+  linking: 'Linking early access…',
+  linked: 'Early access linked.',
+  linkError: 'We couldn’t confirm the link. Refresh Billing to check your status.',
+  alreadyJoined: 'Early access requested. We’ll email you when Pro opens. Your current plan stays the same.',
   changePlanCta: 'Change plan',
   activating: 'Activating subscription…',
   activatingHint: 'This usually takes a few seconds after checkout.',
@@ -179,7 +214,7 @@ statusLabel: 'Billing status',
   historyHelpCta: 'How invoices work',
   state: {
     free: 'Free',
-    waitlisted: 'Waitlisted',
+    waitlisted: 'Early access requested',
     checkout_available: 'Checkout available',
     pending_activation: 'Pending activation',
     active: 'Active',

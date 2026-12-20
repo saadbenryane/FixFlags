@@ -12,13 +12,12 @@ const prismaMock = vi.hoisted(() => ({
   waitlistInvite: {
     findUnique: vi.fn(),
     create: vi.fn(),
-    update: vi.fn(),
+    updateMany: vi.fn(),
   },
   waitlistLead: {
     findUnique: vi.fn(),
-    findFirst: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
+    upsert: vi.fn(),
+    updateManyAndReturn: vi.fn().mockResolvedValue([]),
   },
 }))
 vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
@@ -26,7 +25,6 @@ vi.mock('@/lib/db', () => ({ prisma: prismaMock }))
 import {
   DEFAULT_BATCH_SIZE,
   batchForPosition,
-  claimWaitlistLead,
   generateWaitlistInvite,
   grantBatchAccess,
   hasPlanAccessGranted,
@@ -39,6 +37,10 @@ import {
 function txMock(overrides: Record<string, unknown> = {}) {
   return {
     $executeRaw: vi.fn(),
+    waitlistPosition: { upsert: vi.fn().mockResolvedValue({ lastPosition: 1 }) },
+    user: { findUnique: vi.fn().mockResolvedValue({ email: 'x@example.com' }) },
+    waitlistInvite: prismaMock.waitlistInvite,
+    waitlistLead: prismaMock.waitlistLead,
     paidPlanWaitlistEntry: {
       findUnique: vi.fn(),
       count: vi.fn(),
@@ -186,7 +188,7 @@ describe('upsertPaidPlanWaitlistEntry batch snapshot', () => {
   it('assigns batch from join position on create', async () => {
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(0)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 1 })
     tx.paidPlanWaitlistEntry.create.mockImplementation(async ({ data }) => ({
       id: 'entry-new',
       ...data,
@@ -254,6 +256,11 @@ describe('generateWaitlistInvite', () => {
 })
 
 describe('redeemInvite', () => {
+  beforeEach(() => {
+    prismaMock.$transaction.mockImplementation(async fn => fn(txMock()))
+    prismaMock.waitlistInvite.updateMany.mockResolvedValue({ count: 1 })
+  })
+
   const pendingInvite = {
     id: 'invite-1',
     inviteeEmail: 'x@example.com',
@@ -269,7 +276,7 @@ describe('redeemInvite', () => {
     prismaMock.waitlistInvite.findUnique.mockResolvedValue(pendingInvite)
     const tx = txMock()
     tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
-    tx.paidPlanWaitlistEntry.count.mockResolvedValue(10)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 11 })
     tx.paidPlanWaitlistEntry.create.mockImplementation(async ({ data }) => ({
       id: 'entry-invited',
       batch: data.batch,
@@ -295,7 +302,7 @@ describe('redeemInvite', () => {
         source: 'invite',
       }),
     })
-    expect(prismaMock.waitlistInvite.update).toHaveBeenCalledWith(
+    expect(prismaMock.waitlistInvite.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'JOINED', joinedUserId: 'user-1' }),
       })
@@ -304,8 +311,7 @@ describe('redeemInvite', () => {
 
   it('captures an anonymous invitee email-only with the grant preserved on the lead', async () => {
     prismaMock.waitlistInvite.findUnique.mockResolvedValue(pendingInvite)
-    prismaMock.waitlistLead.findUnique.mockResolvedValue(null)
-    prismaMock.waitlistLead.create.mockImplementation(async ({ data }) => ({
+    prismaMock.waitlistLead.upsert.mockImplementation(async ({ create: data }) => ({
       id: 'lead-1',
       ...data,
     }))
@@ -317,20 +323,20 @@ describe('redeemInvite', () => {
     })
 
     expect(result).toMatchObject({ ok: true, mode: 'lead', batch: 1 })
-    expect(prismaMock.waitlistLead.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(prismaMock.waitlistLead.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
         email: 'x@example.com',
         plan: 'BUILDER',
         batch: 1,
         accessGrantedAt: expect.any(Date),
       }),
-    })
-    expect(prismaMock.waitlistInvite.update).toHaveBeenCalledWith(
+    }))
+    expect(prismaMock.waitlistInvite.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'JOINED', redeemedAt: expect.any(Date) }),
       })
     )
-    expect(prismaMock.waitlistInvite.update.mock.calls[0][0].data.joinedUserId).toBeUndefined()
+    expect(prismaMock.waitlistInvite.updateMany.mock.calls[0][0].data.joinedUserId).toBeNull()
   })
 
   it('rejects unknown, revoked, already-redeemed, and wrong-plan codes', async () => {
@@ -389,48 +395,44 @@ describe('grantBatchAccess', () => {
   })
 })
 
-describe('claimWaitlistLead (attach-on-signup)', () => {
-  it('claims the lead and carries the invite grant onto the member entry', async () => {
-    prismaMock.waitlistLead.findFirst.mockResolvedValue({
-      id: 'lead-1',
-      email: 'x@example.com',
-      plan: 'BUILDER',
-      batch: 1,
-      accessGrantedAt: new Date('2026-09-01T00:00:00Z'),
-      status: 'PENDING',
-      claimedUserId: null,
-    })
-    prismaMock.waitlistLead.update.mockResolvedValue({ id: 'lead-1' })
-    prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({
-      id: 'entry-1',
-      batch: null,
-      accessGrantedAt: null,
-    })
-    prismaMock.paidPlanWaitlistEntry.update.mockResolvedValue({ id: 'entry-1' })
-
-    const result = await claimWaitlistLead('user-1', 'X@Example.com', 'BUILDER')
-
-    expect(result).toEqual({
-      entryId: 'entry-1',
-      inheritedBatch: 1,
-      accessGranted: true,
-    })
-    expect(prismaMock.waitlistLead.update).toHaveBeenCalledWith({
-      where: { id: 'lead-1' },
-      data: expect.objectContaining({
-        status: 'CLAIMED',
-        claimedUserId: 'user-1',
-        claimedAt: expect.any(Date),
-      }),
-    })
-    expect(prismaMock.paidPlanWaitlistEntry.update).toHaveBeenCalledWith({
-      where: { id: 'entry-1' },
-      data: expect.objectContaining({ batch: 1, accessGrantedAt: expect.any(Date) }),
-    })
+describe('pre-account lead ownership', () => {
+  function fixture(account: { email: string } | null, leads: object[]) {
+    const tx = {
+      ...txMock(),
+      user: { findUnique: vi.fn().mockResolvedValue(account) },
+      waitlistLead: { updateManyAndReturn: vi.fn().mockResolvedValue(leads) },
+    }
+    tx.paidPlanWaitlistEntry.findUnique.mockResolvedValue(null)
+    tx.waitlistPosition.upsert.mockResolvedValue({ lastPosition: 501 })
+    tx.paidPlanWaitlistEntry.create.mockImplementation(async ({ data }) => ({ id: 'entry-1', batch: data.batch, accessGrantedAt: data.accessGrantedAt }))
+    tx.paidPlanWaitlistEntry.update.mockImplementation(async ({ data }) => ({ id: 'entry-1', ...data }))
+    prismaMock.$transaction.mockImplementation(fn => fn(tx))
+    return tx
+  }
+  const join = () => upsertPaidPlanWaitlistEntry({ userId: 'user-1', email: 'X@example.com', plan: 'BUILDER' })
+  it('claims a pending lead and carries its reserved access in the entry transaction', async () => {
+    const accessGrantedAt = new Date()
+    const tx = fixture({ email: 'x@example.com' }, [{ batch: 1, accessGrantedAt }])
+    expect(await join()).toEqual({ id: 'entry-1', batch: 1, accessGrantedAt })
+    expect(tx.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'user-1', emailVerified: true, lifecycleStatus: 'ACTIVE' },
+    }))
+    expect(tx.waitlistLead.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
+      where: { email: 'x@example.com', plan: 'BUILDER', status: 'PENDING', claimedUserId: null },
+      data: { status: 'CLAIMED', claimedUserId: 'user-1', claimedAt: expect.any(Date) },
+    }))
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
   })
 
-  it('returns null when no unclaimed lead matches', async () => {
-    prismaMock.waitlistLead.findFirst.mockResolvedValue(null)
-    expect(await claimWaitlistLead('user-1', 'x@example.com', 'BUILDER')).toBeNull()
+  it.each([null, { email: 'other@example.com' }])('keeps alternate or unverified contacts separate from grants (%j)', async account => {
+    const tx = fixture(account, [{ batch: 1, accessGrantedAt: new Date() }])
+    expect(await join()).toMatchObject({ batch: 2, accessGrantedAt: null })
+    expect(tx.waitlistLead.updateManyAndReturn).not.toHaveBeenCalled()
+  })
+
+  it('keeps the original batch when no pending lead matches', async () => {
+    const tx = fixture({ email: 'x@example.com' }, [])
+    expect(await join()).toMatchObject({ batch: 2, accessGrantedAt: null })
+    expect(tx.paidPlanWaitlistEntry.update).not.toHaveBeenCalled()
   })
 })

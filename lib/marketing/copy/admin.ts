@@ -1,4 +1,17 @@
 export const ADMIN_COPY = {
+  earlyAccess: {
+    title: 'Early access',
+    description: 'Pro is the first paid offer. Team and Agency share a list. The account table and authorized export below exclude email-only requests.',
+    closed: 'Checkout is closed.',
+    pilot: (batch: number) => `Invitation mode. ${batch ? `Batches through ${batch} are open.` : 'Individual grants only.'} Live purchases also require pilot approval.`,
+    public: 'Public checkout is configured. Verify the payment flow before announcing availability.',
+    interest: 'Pro launch audience',
+    accounts: 'Account contacts',
+    guests: 'Email only',
+    duplicates: 'Duplicate requests',
+    excluded: 'Excluded addresses',
+    note: 'One address per contact. Excludes suppressed addresses, inactive accounts and existing or converted subscribers. These counts measure interest. No email has been sent from this review.',
+  },
   operations: {
     uptime: 'Uptime monitoring gaps',
     uptimeInconclusive: 'Observation remains inconclusive',

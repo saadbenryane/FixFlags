@@ -289,3 +289,37 @@
   --stage-foreground: 0 0% 98%;
   --stage-muted: 240 5% 64%;
 }
+
+/* Summit is the fictional site used in the homepage and in-app repair walkthrough. */
+[data-summit-scene] {
+  --summit-sky: #93c5d4;
+  --summit-horizon: #fce1bd;
+  --summit-sunset: #ffa35e;
+  --summit-glow: #ffbc60;
+  --summit-halo: #ffc778;
+  --summit-haze: #ffe9c4;
+  --summit-peak: #485e78;
+  --summit-alpenglow: #d68669;
+  --summit-shadow: #0b2027;
+  --summit-pines: #1e3e46;
+  --summit-slope: #285860;
+  --summit-sun: #fff6ce;
+  --summit-clouds: #fff5da;
+  --summit-foothills: #df9673;
+  --summit-sunlight: #ffbf84;
+  --summit-snow: #ffe2bd;
+  --summit-ridge: #566278;
+  --summit-valley: #637080;
+  --summit-hill: #365664;
+  --summit-river: #77929a;
+  --summit-reflection: #ffcf90;
+  --summit-bank: #244855;
+  --summit-bluff: #31515c;
+  --summit-forest: #183844;
+  --summit-ink: #102933;
+  --summit-foreground: #081e26;
+  --summit-birds: #284554;
+  --summit-shade: #07232c99;
+  --summit-cursor: #0d161c;
+  --summit-badge-shadow: #06121436;
+}

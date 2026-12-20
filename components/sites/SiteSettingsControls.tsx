@@ -8,6 +8,7 @@ import { ACCOUNT_CHECK_COPY as A } from '@/lib/marketing/copy/account-checks'
 import type { AccountChecksView } from '@/lib/sites/accounts/contracts'
 import { MONITORING_COPY as M } from '@/lib/marketing/copy/monitoring'
 import { SiteMonitoringSchedule } from './SiteMonitoringSchedule'
+import { SiteMonitoringOffer } from './SiteMonitoringOffer'
 import Link from 'next/link'
 import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
@@ -120,11 +121,10 @@ export function SiteSettingsControls({
       </section> : null}
       {watch.eligible === false ? <section id="watch" className="space-y-3 rounded-card bg-muted/50 p-5">
         <h2 className="font-semibold">{M.paidTitle}</h2>
-        <p className="text-sm text-muted-foreground">{M.paidBody}</p>
-        <Button asChild variant="outline"><Link href={M.paidHref}>{M.paidLink}</Link></Button>
         {watch.interval && !watch.nextRunAt && !paused ? <>
           <p className="text-sm">{M.savedSchedule}</p>
           <Button variant="ghost" disabled={busy} onClick={() => void setMonitoringPaused(true)}>{M.pauseSaved}</Button></> : null}
+        <SiteMonitoringOffer />
       </section> : <SiteMonitoringSettingsPanel label={watch.label} paused={paused} scheduled={Boolean(watch.interval)}
         attention={needsAttention}
         pendingCadence={firstCheckPending ? scheduleLabel(scheduleFromWatch(watch.interval, watch.everyMinutes)) : null}

@@ -9,7 +9,10 @@ import {
   waitlistGrantCounts,
   waitlistTierCounts,
 } from '@/lib/billing/waitlist-segments'
-import { openBatch } from '@/lib/billing/paid-open'
+import { adminRead } from '@/lib/admin/workspace-queries'
+import { proInterest } from '@/lib/billing/early-access'
+import { ADMIN_COPY } from '@/lib/marketing/copy/admin'
+import { openBatch, isPaidOpenServer } from '@/lib/billing/paid-open'
 import { Container } from '@/components/ui/container'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -20,11 +23,15 @@ export default async function AdminWaitlistPage({
 }: {
   searchParams: Promise<{ plan?: string }>
 }) {
-  await requireAdminPage()
+  const actor = await requireAdminPage()
   const params = await searchParams
   const planFilter = params.plan === 'BUILDER' || params.plan === 'TEAM' ? params.plan : undefined
 
-  const rows = await listWaitlistRows(planFilter)
+  const [rows, interest] = await Promise.all([
+    listWaitlistRows(planFilter),
+    planFilter === 'TEAM' ? null : adminRead(actor, proInterest),
+  ])
+  const copy = ADMIN_COPY.earlyAccess
   const proCount = await prisma.paidPlanWaitlistEntry.count({ where: { plan: 'BUILDER' } })
   const studioCount = await prisma.paidPlanWaitlistEntry.count({ where: { plan: 'TEAM' } })
   const proTiers = await waitlistTierCounts('BUILDER')
@@ -72,31 +79,21 @@ export default async function AdminWaitlistPage({
 
   return (
     <Container variant="wide" className="space-y-6 py-8">
-      <PageHeader
-        title="Paid plan waitlist"
-        description="Pro, Team and Agency waitlist with usage signals. Agency joins record TEAM with source waitlist-agency. T1 = first 500 (25% off), T2 = next 500 (15% off), None = list price. B1/B2 = access batches; checkout requires a released batch (WAITLIST_OPEN_BATCH) or an explicit grant."
-      />
-
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-card border border-border/60 bg-background/80 px-4 py-3 text-sm"
-        role="status"
-      >
-        <span className="font-medium text-foreground">Release state</span>
-        {releasedBatch >= 1 ? (
-          <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-            Batch {releasedBatch} open (WAITLIST_OPEN_BATCH={releasedBatch})
-          </span>
-        ) : (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            No batch open (checkout still waitlist-gated)
-          </span>
-        )}
-        {releasedBatch >= 2 && (
-          <span className="text-xs text-muted-foreground">
-            General release: every waitlist member may check out.
-          </span>
-        )}
-      </div>
+      <PageHeader title={copy.title} description={copy.description} />
+      <p role="status" className="text-sm font-medium">
+        {!isPaidOpenServer() ? copy.closed : process.env.STRIPE_ENROLLMENT === 'invite'
+          ? copy.pilot(releasedBatch) : copy.public}
+      </p>
+      {interest && <section className="space-y-4 rounded-card bg-muted/40 p-5">
+        <h2 className="font-semibold">{copy.interest}</h2>
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {([['accounts', interest.accounts], ['guests', interest.guests], ['duplicates', interest.duplicates],
+            ['excluded', interest.excluded]] as const).map(([key, value]) =>
+            <div key={key}><dt className="text-sm text-muted-foreground">{copy[key]}</dt>
+              <dd className="text-2xl font-semibold tabular-nums">{value}</dd></div>)}
+        </dl>
+        <p className="text-sm text-muted-foreground">{copy.note}</p>
+      </section>}
 
       <div className="flex flex-wrap items-center gap-3">
         <AdminActionButton
@@ -114,11 +111,7 @@ export default async function AdminWaitlistPage({
             Team ({studioCount}) {planFilter === 'TEAM' && batchBadge(studioBatches)}
           </Link>
         </Button>
-        <Button variant="outline" size="sm" asChild>
-          <a href={`/api/admin/waitlist/export${planFilter ? `?plan=${planFilter}` : ''}`}>
-            Export CSV
-          </a>
-        </Button>
+
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

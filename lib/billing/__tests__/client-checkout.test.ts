@@ -226,6 +226,16 @@ describe('submitWaitlistJoin', () => {
     ).resolves.toEqual({ kind: 'error', message: BILLING_ACTION_COPY.waitlist.failed })
   })
 
+  it('requires an account redemption receipt for an invitation and sends no contact address', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, mode: 'lead' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, mode: 'redeemed', account: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    const input = { plan: 'BUILDER' as const, code: 'abcdefgh' }
+    expect((await submitWaitlistJoin(input)).kind).toBe('error')
+    expect((await submitWaitlistJoin(input)).kind).toBe('submitted')
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(input)
+  })
+
   it('includes campaign and source in payload when provided', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

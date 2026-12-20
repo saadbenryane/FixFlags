@@ -1,0 +1,22 @@
+.receipt { container: receipt / inline-size; padding: clamp(16px, 3cqi, 26px); border-radius: var(--radius-board-panel); background: hsl(var(--success-muted)); }
+.status { display: flex; align-items: flex-start; gap: 12px; }
+.status > span { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border-radius: 50%; background: hsl(var(--success) / .12); color: hsl(var(--success)); }
+.status h2 { font-size: var(--text-lg); font-weight: 600; letter-spacing: var(--tracking-heading); }
+.status p { margin-top: 2px; font-size: var(--text-sm); line-height: 1.55; text-wrap: pretty; overflow-wrap: anywhere; }
+.receipt dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px; margin-top: 18px; }
+.receipt dl > div { min-width: 0; padding: 13px 14px; border-radius: var(--radius-control); background: hsl(var(--surface-board) / .73); }
+.receipt dt, .receipt details { color: hsl(var(--muted-foreground)); font-size: var(--text-xs); }
+.receipt dd { margin: 5px 0 0; font-variant-numeric: tabular-nums; font-size: var(--text-caption); font-weight: 550; overflow-wrap: anywhere; }
+.receipt summary { width: fit-content; display: flex; gap: 6px; align-items: center; min-height: 44px; border-radius: 6px; list-style: none; cursor: pointer; }
+.receipt summary::-webkit-details-marker { display: none; }
+.receipt summary:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.receipt details[open] svg { transform: rotate(180deg); }
+.receipt details p { overflow-wrap: anywhere; font-family: var(--font-mono), monospace; }
+@container receipt (min-width: 54rem) {
+  .receipt dl:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.25fr)) minmax(0, .8fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status svg path { stroke-dasharray: 26; animation: tick 380ms var(--ease-out); }
+  .receipt details svg { transition: transform var(--motion-fast) var(--ease-out); }
+}
+@keyframes tick { from { stroke-dashoffset: 26; } to { stroke-dashoffset: 0; } }

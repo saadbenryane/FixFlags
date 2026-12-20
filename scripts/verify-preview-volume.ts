@@ -96,8 +96,11 @@ async function exerciseDay(now: Date, wave: number, measure: (stage: string) => 
   const due = new Date(+now + 2 * 86_400_000)
   assert.equal((await previewBacklog(due)).expiries, 1000)
   let expired = 0, removed = 0, assets = 0
+  let slowestRetentionPassMs = 0
   while (expired < 1000) {
+    const started = performance.now()
     const batch = await runPreviewRetention({ now: due, removeAssets: async ids => { assets += ids.length } })
+    slowestRetentionPassMs = Math.max(slowestRetentionPassMs, Math.ceil(performance.now() - started))
     assert(batch.expired > 0)
     expired += batch.expired
   }
@@ -113,7 +116,7 @@ async function exerciseDay(now: Date, wave: number, measure: (stage: string) => 
   assert.equal(await prisma.previewArchive.count({ where: { auditId: { not: null } } }), 30000)
   assert.equal(await prisma.expiredPreviewAssets.count(), 0)
   assert.deepEqual(await previewBacklog(due), { archives: 0, expiries: 0, objects: 0, ageMs: 0 })
-  console.log({ passes, expired, removed })
+  console.log({ passes, expired, removed, slowestRetentionPassMs })
   await measure('after expiry')
 }
 void verify().finally(() => prisma.$disconnect())

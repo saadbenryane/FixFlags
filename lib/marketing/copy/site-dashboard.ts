@@ -6,14 +6,11 @@ export const SITE_DASHBOARD_COPY = {
   agentReview: 'Ask my connected agent',
   agentHandoffAction: 'Connect an agent',
   verifiedReceipt: {
-    stamp: 'Verified',
-    label: 'Verified receipt',
     page: 'Page',
     found: 'Observed',
     verified: 'Verified',
     fixedIn: 'Until verified',
     duration: (value: number, unit: 'minute' | 'hour' | 'day') => `${value} ${unit}${value === 1 ? '' : 's'}`,
-    independent: 'An independent FixFlags recheck of the same page confirmed it.',
     reference: (auditId: string) => `Check reference: ${auditId}`,
   },
   /** The root path in plain words wherever a page is named. */

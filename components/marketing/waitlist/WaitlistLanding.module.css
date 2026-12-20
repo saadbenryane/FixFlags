@@ -1,0 +1,14 @@
+.panel { margin-top: 18px; padding: clamp(18px, 4vw, 32px); border-radius: var(--radius-card); background: hsl(var(--window)); box-shadow: var(--shadow-window); }
+.panel h2 { text-wrap: balance; }
+.panel p { text-wrap: pretty; }
+.panel form button { min-height: 44px; }
+.panel form input { scroll-margin-block: 100px; }
+.confirmation { display: grid; justify-items: start; gap: 12px; }
+.success { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 18px; padding: 14px; border-radius: var(--radius-control); background: hsl(var(--success-muted)); font-size: var(--text-sm); line-height: 1.5; }
+.success:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .confirmation { animation: reveal var(--motion-fast) var(--ease-out); }
+  .success svg { animation: confirm 300ms var(--ease-out); }
+}
+@keyframes reveal { from { opacity: 0; } }
+@keyframes confirm { from { transform: scale(.85); } 70% { transform: scale(1.06); } }

@@ -130,7 +130,9 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const hasObservations = observations.length > 0
   const unconfirmedChecks = !unavailable && !running ? unconfirmedPublicPreviewChecks(observations) : []
   const retryAuditId = view.retryAuditId
-  const emptyCompleted = view.state === 'ready' && !hasObservations
+  const comparison = !unavailable && view.previousPage && view.startedAt
+    ? { previous: view.previousPage, startedAt: view.startedAt } : undefined
+  const emptyCompleted = view.state === 'ready' && !hasObservations && !comparison
   const clearPreview = view.state === 'ready' && hasObservations && !unconfirmedChecks.length &&
     observations.every(observation => observation.result === 'passed')
   const completed = !unavailable && !running
@@ -139,7 +141,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const [title, body] = saved ? [C.saved.title, view.continuation === 'claim' ? C.saved.otherAccount : C.saved.body]
     : unavailable ? [C.noAccess.title, C.noAccess.body]
     : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
-      : view.state === 'ready' ? [C.ready.title(view.host), clearPreview ? C.ready.passed : null]
+      : view.state === 'ready' ? [C.ready.title(view.host), clearPreview && !comparison ? C.ready.passed : null]
         : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
           : queued ? [C.queued.title(view.host), C.queued.body] : [C.running.title(view.host), C.running.body]
   const saveNote = view.state === 'failed' ? C.saveFailedNote
@@ -190,12 +192,12 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
     <section className={styles.card}>
       {completed && hasObservations && <p className={styles.eyebrow}>{C.ready.body}</p>}
       <h1 ref={heading} id="results-gate-title" tabIndex={-1} aria-live="polite">{title}</h1>
-      {completed && <RecordedTime label={C.ready.started} value={view.startedAt} />}
+      {completed && !comparison && <RecordedTime label={C.ready.started} value={view.startedAt} />}
       {body && <p className={styles.body}>{body}</p>}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {running && !queued && !disconnected ? C.progressStatus(C.stages[view.stage]) : null}
       </span>
-      <SitePreviewFindings observations={observations} unconfirmedChecks={unconfirmedChecks} />
+      <SitePreviewFindings comparison={comparison} observations={observations} unconfirmedChecks={unconfirmedChecks} />
       {running && hasObservations ? <details className={styles.progress}>
         <summary ref={progressControl}>{C.progressDetails}<ChevronDown size={16} aria-hidden="true" /></summary>
         {progress}

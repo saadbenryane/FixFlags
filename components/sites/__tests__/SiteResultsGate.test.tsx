@@ -346,3 +346,48 @@ it('returns a signed-out visitor to the saved check without offering a second cl
   expect(screen.queryByRole('link', { name: C.signUp })).not.toBeInTheDocument()
   expect(screen.queryByText(C.saveEmptyNote)).not.toBeInTheDocument()
 })
+
+describe('page response comparison', () => {
+  const previousPage = { startedAt: '2026-12-18T10:24:01Z', response: { kind: 'http_error', status: 503 } } as const
+  const retry = { ...running, state: 'ready', stage: 3, previousPage, startedAt: '2026-12-18T10:24:48Z' } as const
+
+  it('dates both checks to the second and preserves outstanding findings after a successful response', () => {
+    render(<SiteResultsGate initial={{ ...retry, observations: [
+      { check: 'page-response', result: 'passed', pageResponse: { kind: 'success', status: 200 } },
+      { check: 'title-presence', result: 'attention' },
+    ] }} />)
+    expect(screen.getByRole('heading', { name: C.comparison.recovered })).toBeVisible()
+    expect(screen.getByText('Server error · HTTP 503')).toBeVisible()
+    expect(screen.getByText('Success · HTTP 200')).toBeVisible()
+    expect(screen.getByText(/10:24:01 AM UTC/)).toHaveAttribute('datetime', previousPage.startedAt)
+    expect(screen.getByText(/10:24:48 AM UTC/)).toHaveAttribute('datetime', retry.startedAt)
+    expect(screen.getByText(C.checks['title-presence'].action)).toBeVisible()
+    expect(screen.queryByText(C.ready.passed)).toBeNull()
+    expect(document.querySelectorAll('time')).toHaveLength(2)
+  })
+
+  it('explains the new failure when the response changes', () => {
+    render(<SiteResultsGate initial={{ ...retry, observations: [
+      { check: 'page-response', result: 'attention', pageResponse: { kind: 'redirect_loop' } },
+    ] }} />)
+    expect(screen.getByText(C.comparison.repeated)).toBeVisible()
+    expect(screen.getByText(C.pageResponse.redirectLoopAction)).toBeVisible()
+    expect(screen.queryByText(C.pageResponse.httpErrorAction)).toBeNull()
+  })
+
+  it('does not infer recovery from an absent response', () => {
+    render(<SiteResultsGate initial={{ ...retry, observations: [] }} />)
+    expect(screen.getByText(C.comparison.unconfirmed)).toBeVisible()
+    expect(screen.queryByText(C.comparison.recovered)).toBeNull()
+  })
+
+  it('rejects out-of-order, unrelated, overexposed and nonterminal comparisons', () => {
+    const parse = (fields: object) => readSitePreview({ ...retry, ...fields }, retry.siteId)
+    expect(parse({})).toEqual(retry)
+    expect(parse({ startedAt: previousPage.startedAt })).toBeNull()
+    expect(parse({ startedAt: null })).toBeNull()
+    expect(parse({ previousPage: { ...previousPage, url: 'https://private.example/' } })).toBeNull()
+    expect(parse({ previousPage: { ...previousPage, response: { kind: 'success', status: 200 } } })).toBeNull()
+    for (const state of ['running', 'unavailable', 'saved']) expect(parse({ state })).toBeNull()
+  })
+})

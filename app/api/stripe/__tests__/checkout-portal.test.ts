@@ -26,7 +26,7 @@ vi.mock('@/lib/billing/checkout-readiness', async importOriginal => ({
   checkoutReadiness: async () => ({ ok: true }),
 }))
 vi.mock('@/lib/billing/paid-open', () => ({ isPaidOpenServer: () => true, isPaidOpenClient: () => true }))
-vi.mock('@/lib/billing/waitlist', () => ({ hasPlanAccessGranted: () => true }))
+vi.mock('@/lib/billing/waitlist', () => ({ hasPlanAccessGranted: () => true, pendingProAccess: async () => null }))
 vi.mock('@/lib/billing/discount-tiers', () => ({ tierCheckoutDiscounts }))
 vi.mock('@/lib/billing/plans', () => ({
   PLAN_DEFINITIONS: {

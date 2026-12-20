@@ -59,8 +59,10 @@ describe('/pricing', () => {
     expect(pro.queryByRole('link', { name: 'Get Pro' })).not.toBeInTheDocument()
     expect(pro.getByText('Weekly website checks')).toBeVisible()
     expect(pro.getByText('Uptime checks every 10 minutes')).toBeVisible()
-    expect(pro.getByRole('link', { name: 'Join Pro waitlist' })).toHaveAttribute('href', '/waitlist/pro')
-    expect(document.body.textContent).not.toMatch(/add-ons|Agency|Team/)
+    expect(pro.getByRole('link', { name: 'Get early access' })).toHaveAttribute('href', '/waitlist/pro')
+    expect(screen.getByRole('link', { name: 'Join Team waitlist' })).toHaveAttribute('href', '/waitlist/team')
+    expect(screen.getByRole('link', { name: 'Join Agency waitlist' })).toHaveAttribute('href', '/waitlist/agency')
+    expect(screen.getByText('Early pricing')).toBeVisible()
     expect(document.querySelector('a[href="/billing"]')).toBeNull()
   })
 

@@ -17,6 +17,21 @@ export const SITE_RESULTS_GATE = {
     started: 'Started',
     passed: 'These page basics passed. The full report covers more checks.',
   },
+  comparison: {
+    earlier: 'First check started',
+    later: 'Recheck started',
+    recovered: 'The page responded successfully on recheck',
+    repeated: 'The page still has a problem',
+    unconfirmed: 'We couldn’t confirm a recovery',
+    unknown: 'No confirmed response',
+    missing: 'Missing page',
+    redirect: 'Redirect loop',
+    status: (code: number) => {
+      const label = code === 404 || code === 410 ? 'Page missing' : code >= 500 ? 'Server error' : 'Success'
+      return `${label} · HTTP ${code}`
+    },
+    next: 'Open the page in a private window to check what visitors see.',
+  },
   noObservations: {
     title: (host: string) => `No results to show for ${host}`,
     body: 'We couldn’t verify the page basics. A missing result doesn’t mean the page failed.',
@@ -102,7 +117,7 @@ export const SITE_RESULTS_GATE = {
   },
   signUp: 'Save this check for free',
   claim: 'Save this check to your account',
-  saveNote: 'Save your report and fix instructions before this 30-day preview expires. Monitoring requires a paid plan.',
+  saveNote: 'Keep the full report and fix instructions after this 30-day preview. Monitoring requires a paid plan.',
   savePendingNote: 'Keep this check in your account while it runs.',
   saveEmptyNote: 'Save this check to revisit it from your account.',
   saveFailedNote: 'Keep the available results and retry from your account.',

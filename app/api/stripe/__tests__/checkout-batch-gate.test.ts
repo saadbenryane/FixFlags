@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 const prismaMock = vi.hoisted(() => ({
   user: { findUnique: vi.fn(), updateMany: vi.fn() },
   project: { count: vi.fn() },
+  waitlistLead: { findUnique: vi.fn().mockResolvedValue(null) },
   paidPlanWaitlistEntry: { findUnique: vi.fn() },
 }))
 const getSession = vi.hoisted(() => vi.fn())
@@ -73,6 +74,7 @@ describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
     getAppUrl.mockReturnValue('http://localhost:3000')
     prismaMock.user.findUnique.mockResolvedValue({
       id: 'user-1',
+      email: 'customer@example.test',
       plan: 'FREE',
       stripeCustomerId: null,
       stripeSubscriptionId: null,
@@ -100,6 +102,15 @@ describe('checkout batch gate (403 BATCH_ACCESS_REQUIRED)', () => {
     const response = await postCheckout('BUILDER')
     expect(response.status).toBe(403)
     expect((await response.json()).code).toBe('BATCH_ACCESS_REQUIRED')
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it('requires the customer to review pending early access before creating a full-price session', async () => {
+    prismaMock.paidPlanWaitlistEntry.findUnique.mockResolvedValue({ batch: 1, accessGrantedAt: new Date() })
+    prismaMock.waitlistLead.findUnique.mockResolvedValueOnce({ id: 'pending' })
+    const response = await postCheckout('BUILDER')
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('EARLY_ACCESS_PENDING')
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
   })
 

@@ -99,8 +99,8 @@ describe('one pricing model across every surface', () => {
 
   it('shows in-app plans and billing labels from the same tiers', () => {
     expect(PLANS.map(plan => plan.plan)).toEqual(['FREE', 'BUILDER', 'TEAM'])
-    expect(PLANS[1]).toMatchObject({ name: 'Pro', price: 'Waitlist', period: '', products: '1 website', href: '/waitlist/pro' })
-    expect(PLANS[2]).toMatchObject({ name: 'Team', price: 'Waitlist', period: '', products: '5 websites', href: '/waitlist/team' })
+    expect(PLANS[1]).toMatchObject({ name: 'Pro', price: '$29', period: '/month', products: '1 website', href: '/waitlist/pro' })
+    expect(PLANS[2]).toMatchObject({ name: 'Team', price: '$149', period: '/month', products: '5 websites', href: '/waitlist/team' })
     expect(PLAN_DEFINITIONS.BUILDER).toMatchObject({ label: 'Pro', price: '$29', period: '/month' })
     expect(PLAN_DEFINITIONS.TEAM).toMatchObject({ label: 'Team', price: '$149', period: '/month' })
     expect(planLabel('TEAM')).toBe('Team')

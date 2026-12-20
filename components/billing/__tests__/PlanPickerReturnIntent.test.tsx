@@ -109,7 +109,7 @@ it('remembers an explicit Free choice so the next sign-in does not ask again', a
 
 it('keeps paid waitlist navigation with the selected action rather than the host fallback', async () => {
   render(<PlanPickerHost source="post_signup" next="/sites/current" />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Join Pro waitlist' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Get early access' }))
   await waitFor(() => expect(mocks.push).toHaveBeenCalledOnce())
   expect(new URL(mocks.push.mock.calls[0][0], 'https://fixflags.invalid').pathname).toBe('/waitlist/pro')
   expect(mocks.replace).not.toHaveBeenCalled()

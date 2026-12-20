@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { PLAN_DEFINITIONS } from '@/lib/billing/plans'
 import { ManageSubscriptionButton } from '@/components/billing/ManageSubscriptionButton'
 import { ProCheckoutButton } from '@/components/billing/ProCheckoutButton'
-import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
+import { LinkEarlyAccess } from '@/components/billing/LinkEarlyAccess'
+import { hasPlanAccessGranted, pendingProAccess } from '@/lib/billing/waitlist'
 import { Heading, Muted, SectionTitle } from '@/components/ui/typography'
 import { Callout } from '@/components/ui/callout'
 import { Card } from '@/components/ui/card'
@@ -27,7 +28,7 @@ import { loadSiteCapacity } from '@/lib/billing/product-capacity'
 export default async function BillingPage() {
   const session = await auth.api.getSession({ headers: await headers() }).catch(() => null)
   if (!session?.user) {
-    redirect('/sign-in')
+    redirect('/sign-in?next=%2Fbilling')
   }
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -47,14 +48,15 @@ export default async function BillingPage() {
   if (!user) notFound()
 
   const planDef = PLAN_DEFINITIONS[user.plan]
-  const [{ used: siteCount, limit: siteLimit }, waitlist] = await Promise.all([
+  const [{ used: siteCount, limit: siteLimit }, waitlist, pending] = await Promise.all([
     loadSiteCapacity(user.id),
     prisma.paidPlanWaitlistEntry.findFirst({
       where: { userId: user.id, plan: 'BUILDER', convertedAt: null },
       select: { id: true },
     }),
+    user.plan === 'FREE' ? pendingProAccess(user.id) : null,
   ])
-  const eligible = isPaidOpenServer() && await hasPlanAccessGranted(user.id, 'BUILDER')
+  const eligible = !pending && isPaidOpenServer() && await hasPlanAccessGranted(user.id, 'BUILDER')
   const accountState = billingAccountState({
     plan: user.plan,
     subscriptionStatus: user.subscriptionStatus,
@@ -165,13 +167,13 @@ export default async function BillingPage() {
       {!isPaid && accountState !== 'past_due' && <Card variant="subtle" className="space-y-4 p-6">
         <SectionTitle>{copy.proTitle}</SectionTitle>
         <Muted>{siteCount > 1 ? copy.proCapacity : copy.proBody}</Muted>
-        {siteCount <= 1 && (eligible ? <>
+        {siteCount <= 1 && (pending ? <LinkEarlyAccess /> : eligible ? <>
           {discount && <p className="text-sm font-medium">
             {discount.promotion_code ? copy.launchDiscount(TIER_PERCENT[discount.tier], discount.invoices) : copy.discountPending}
           </p>}
           <p className="text-sm">{copy.proTerms}</p>
           {(!discount || discount.promotion_code) && <ProCheckoutButton reviewedOffer={discount?.promotion_code ? { tier: discount.tier, invoices: discount.invoices } : null} />}
-        </> : <Button asChild variant="outline"><Link href="/waitlist/pro">{copy.upgradeCta}</Link></Button>)}
+        </> : waitlist ? <p role="status" className="text-sm font-medium">{copy.alreadyJoined}</p> : <Button asChild variant="outline"><Link href="/waitlist/pro">{copy.upgradeCta}</Link></Button>)}
       </Card>}
 
       <Card variant="subtle" className="space-y-4 p-6" id="billing-history">

@@ -36,11 +36,11 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
   // The provisional visitor gets the public page preview through the same read as the page.
   if (access.decision.role === 'provisional_session') {
     const view = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
-    if (view.state === 'ready' && request.headers.get(SITE_PREVIEW_VERSION_HEADER) !== SITE_PREVIEW_VERSION) {
-      // Earlier clients only accept a retry ID on an interrupted check.
-      return NextResponse.json({ ...view, retryAuditId: undefined })
-    }
-    return NextResponse.json(view)
+    const version = request.headers.get(SITE_PREVIEW_VERSION_HEADER)
+    if (version === SITE_PREVIEW_VERSION) return NextResponse.json(view)
+    // Older tabs validate a strict payload. V2 supports rechecks but has no comparison.
+    return NextResponse.json({ ...view, previousPage: undefined,
+      retryAuditId: version === '2' || view.state !== 'ready' ? view.retryAuditId : undefined })
   }
   if (scope === 'preview') {
     const ownerSignal = await readSiteEvidence(access.decision.site, async () => ({ kind: 'site_owned', siteId }))

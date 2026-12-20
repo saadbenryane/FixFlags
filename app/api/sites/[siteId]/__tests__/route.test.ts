@@ -102,3 +102,15 @@ it.each(['', '?scope=settings'])('preserves the existing composed view read: %s'
   expect(await response.json()).toEqual({ marker: 'full-view' })
   expect(mocks.home).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ readScope: query ? 'settings' : 'overview', ownerEvidence: true }))
 })
+
+it('only includes the prior page failure in the comparison-capable preview response', async () => {
+  const site = { ...siteViewFixture().site, kind: 'provisional', projectId: null, userId: null }
+  mocks.access.mockResolvedValue({ ok: true, decision: { role: 'provisional_session', authenticated: false, site } })
+  const view = { kind: 'results_gate', state: 'failed', previousPage: { startedAt: '2026-12-19T09:00:00Z', response: { kind: 'redirect_loop' } } }
+  mocks.gate.mockResolvedValue(view)
+  const read = (version: string) => GET(new Request(request('?scope=preview'), { headers: { [SITE_PREVIEW_VERSION_HEADER]: version } }), context)
+  expect(await (await read('2')).json()).not.toHaveProperty('previousPage')
+  expect(await (await read(SITE_PREVIEW_VERSION)).json()).toEqual(view)
+  mocks.gate.mockResolvedValue({ kind: 'results_gate', state: 'ready', retryAuditId: 'first-check' })
+  expect(await (await read('2')).json()).toHaveProperty('retryAuditId', 'first-check')
+})

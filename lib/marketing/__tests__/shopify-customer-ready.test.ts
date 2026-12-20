@@ -9,10 +9,12 @@ import { OPEN_BETA_ACCESS } from '@/lib/billing/beta-policy'
 describe('supported open-beta offer', () => {
   it('offers one website with paid access waitlisted', () => {
     expect(OPEN_BETA_ACCESS).toBe(true)
-    expect(PRICING.headline).toMatch(/free checks.*paid monitoring/i)
+    expect(PRICING.headline).toMatch(/check for free/i)
+    expect(PRICING.subhead).toMatch(/one website for free.*Pro adds.*deployments.*emails/i)
+    expect(PLANS.find(plan => plan.plan === 'BUILDER')).toMatchObject({ cta: 'Get early access', href: '/waitlist/pro' })
     expect(PLANS.find(plan => plan.plan === 'FREE')?.cta).toBe('Start free')
     expect(PLANS.filter(plan => plan.plan !== 'FREE').every(plan => plan.href.startsWith('/waitlist'))).toBe(true)
-    expect(PRICING_PAGE_FAQ.some(entry => /waitlist/i.test(entry.answer))).toBe(true)
+    expect(PRICING_PAGE_FAQ.some(entry => /early access.*email.*choose whether to pay/i.test(entry.answer))).toBe(true)
     expect(FAQ.find(entry => entry.question === 'Is FixFlags free?')?.answer).toMatch(/one website/)
   })
   it('publishes guides for supported connections and an evidence-based fix loop', () => {

@@ -532,6 +532,28 @@ test('mobile navigation reaches the main offers and the landing page form valida
   expect(accessibilityFailures(audit.violations)).toEqual([])
 })
 
+test('Pro pricing and signup terms stay visible on the narrow waitlist before a visitor commits', async ({ page }) => {
+  test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Disposable local database and controlled email only')
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/waitlist/pro')
+  const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
+  if (await consent.isVisible()) await consent.click()
+  const offer = WAITLIST_PAGE.plans.pro
+  await expect(page.getByRole('heading', { name: offer.priceLine })).toBeVisible()
+  for (const feature of offer.features) await expect(page.getByText(feature, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('waitlist-320.png'), fullPage: true })
+  const input = page.getByRole('textbox', { name: WAITLIST_PAGE.emailLabel })
+  await expect(input).toBeInViewport({ ratio: 1 })
+  await input.fill(`public-pro-${randomBytes(10).toString('hex')}@example.invalid`)
+  await page.getByRole('button', { name: offer.submit }).click()
+  await expect(page.getByRole('status')).toHaveText(WAITLIST_PAGE.success)
+  await page.getByRole('tab', { name: 'Team' }).click()
+  await expect(page.getByRole('heading', { name: WAITLIST_PAGE.plans.team.priceLine })).toBeVisible()
+  await expect(input).toHaveValue('')
+  await expect(page.getByText(WAITLIST_PAGE.success)).toHaveCount(0)
+})
+
 test('an interested visitor can join the planned Agency waitlist by email', async ({ page }) => {
   test.skip(process.env.FIXFLAGS_LOCAL_RELIABILITY_PROOF !== '1', 'Disposable local database and controlled email only')
   const address = `public-agency-${randomBytes(10).toString('hex')}@example.invalid`

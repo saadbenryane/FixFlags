@@ -12,7 +12,7 @@ import { getAppUrl } from '@/lib/get-app-url'
 import { ACCOUNT_OFFER_VERSION, PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 import { isPaidOpenServer } from '@/lib/billing/paid-open'
 import { checkoutReadiness, matchesProPrice } from '@/lib/billing/checkout-readiness'
-import { hasPlanAccessGranted } from '@/lib/billing/waitlist'
+import { hasPlanAccessGranted, pendingProAccess } from '@/lib/billing/waitlist'
 import { tierCheckoutDiscounts } from '@/lib/billing/discount-tiers'
 
 const schema = z.object({
@@ -98,6 +98,11 @@ export async function POST(req: NextRequest) {
         },
         { status: 409 }
       )
+    }
+
+    if (plan === 'BUILDER' && user.plan === 'FREE' && await pendingProAccess(session.user.id)) {
+      return apiError('Link your early access request in Billing before checkout to keep your original price.', 409,
+        { code: 'EARLY_ACCESS_PENDING' })
     }
 
     // One subscription covers the included websites. Extra sites require a

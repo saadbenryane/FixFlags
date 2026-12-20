@@ -1,4 +1,4 @@
-import { BILLING_ACTION_COPY } from '@/lib/marketing/copy-barrel'
+import { BILLING_ACTION_COPY, WAITLIST_PAGE } from '@/lib/marketing/copy-barrel'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 import { httpsDestinationReceipt } from '@/lib/api/https-destination'
 import { z } from 'zod'
@@ -76,18 +76,22 @@ export type WaitlistJoinOutcome =
   | { kind: 'submitted' }
   | { kind: 'error'; message: string }
 
-export async function submitWaitlistJoin(input: {
-  email: string
-  plan: CheckoutPlan
-  source?: string
-  campaign?: string
-}, signal?: AbortSignal): Promise<WaitlistJoinOutcome> {
+const inviteReceipt = z.object({ ok: z.literal(true), mode: z.literal('redeemed'), account: z.literal(true) })
+
+type WaitlistRequest = { plan: CheckoutPlan } & (
+  | { email: string, source?: string, campaign?: string, code?: never }
+  | { code: string }
+)
+
+export async function submitWaitlistJoin(input: WaitlistRequest, signal?: AbortSignal): Promise<WaitlistJoinOutcome> {
+  const receipt = input.code === undefined ? waitlistReceipt : inviteReceipt
+  const failure = input.code === undefined ? BILLING_ACTION_COPY.waitlist.failed : WAITLIST_PAGE.invitation.failed
   try {
     const { response, body } = await fetchJsonWithDeadline('/api/stripe/waitlist', {
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: JSON.stringify(input.code !== undefined ? { code: input.code, plan: input.plan } : {
         email: input.email,
         plan: input.plan,
         name: '',
@@ -95,14 +99,14 @@ export async function submitWaitlistJoin(input: {
         campaign: input.campaign,
       }),
     })
-    if (response.ok && waitlistReceipt.safeParse(body).success) return { kind: 'submitted' }
+    if (response.ok && receipt.safeParse(body).success) return { kind: 'submitted' }
 
     const data = (body ?? {}) as CheckoutResponse
     return {
       kind: 'error',
-      message: messageFrom(data) ?? BILLING_ACTION_COPY.waitlist.failed,
+      message: messageFrom(data) ?? failure,
     }
   } catch {
-    return { kind: 'error', message: BILLING_ACTION_COPY.waitlist.failed }
+    return { kind: 'error', message: failure }
   }
 }

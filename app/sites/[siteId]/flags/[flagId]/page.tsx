@@ -5,7 +5,7 @@ import { recordSiteEvidenceRead } from '@/lib/analytics/site-evidence-read'
 import Link from 'next/link'
 import type { Route } from 'next'
 import { notFound } from 'next/navigation'
-import { CheckCircle2, ChevronLeft, CircleAlert, CircleDashed, History } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronLeft, CircleAlert, CircleDashed, History } from 'lucide-react'
 import { RecordedTime } from '@/components/sites/RecordedTime'
 import { MissingPageObservation } from '@/components/sites/MissingPageObservation'
 import { RecordedPageLink, recordedPathLabel } from '@/components/sites/RecordedPageLink'
@@ -35,6 +35,15 @@ import { SITE_ACTION_COPY } from '@/lib/marketing/copy/site-actions'
 import { FlagEvidenceDetails } from '@/components/sites/FlagEvidenceDetails'
 import { SitePromptAccessActions } from '@/components/sites/SiteActionContinuation'
 import styles from './FlagDetailPage.module.css'
+
+/** Keep the original diagnosis one click away after recovery. */
+function OriginalEvidence({ recovered, children }: { recovered: boolean; children: React.ReactNode }) {
+  if (!recovered) return children
+  return <details className={styles.previous}>
+    <summary>{SITE_BOARD_COPY.flagEvidence}<ChevronDown size={16} aria-hidden /></summary>
+    {children}
+  </details>
+}
 
 function attemptLabel(attempt: Parameters<typeof verificationResult>[0]): string {
   return verificationResultLabel(verificationResult(attempt))
@@ -148,7 +157,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
   const linkClass = 'inline-flex min-h-11 max-w-full items-center gap-1.5 break-all underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring'
 
   return (
-    <SiteShell actions={home.actions} siteId={resolvedId} activeRoute={returnDestination.view} title={title} description={resolution.kind === 'proven' ? SITE_BOARD_COPY.recoveredBody : flag.whyItMatters} presentation={home.presentation} analysisView={home} watch={home.watch} chatFlag={{ id: flag.id, title: plainTitle }}>
+    <SiteShell actions={home.actions} siteId={resolvedId} activeRoute={returnDestination.view} title={title} description={resolution.kind === 'proven' ? '' : flag.whyItMatters} presentation={home.presentation} analysisView={home} watch={home.watch} chatFlag={{ id: flag.id, title: plainTitle }}>
       <SiteFlagDetailRefresh key={`${resolvedId}:${flagId}`} siteId={resolvedId} flagId={flagId} sourceFlagId={actionFlagId} initial={home} />
       <div className={`mx-auto w-full max-w-5xl ${styles.layout}`}>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -184,7 +193,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
             ) : null}
             {/* Confirmed open problems lead with repair; uncertain ones lead with their evidence. */}
             {showActions && !needsReview ? (
-              <aside className={`rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6 lg:sticky lg:top-6 ${styles.actions}`} aria-labelledby="fix-and-verify-heading">
+              <aside className={`rounded-board-panel border-0 bg-[hsl(var(--surface-board))] p-4 shadow-board sm:p-6 lg:sticky lg:top-6 ${styles.actions}`} aria-labelledby="fix-and-verify-heading">
                 <h2 id="fix-and-verify-heading" className="text-lg font-semibold tracking-tight">
                   {SITE_BOARD_COPY.fixAndVerify}
                 </h2>
@@ -196,46 +205,48 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
             {!ownsSite ? <div className={styles.actions}><SitePromptAccessActions availability={home.actions.copy} destination={`/sites/${resolvedId}/flags/${flag.id}`} label={SITE_BOARD_COPY.copyPrompt} /></div> : null}
 
             <div className={`space-y-6 ${styles.main}`}>
-              <section className="rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6" aria-labelledby="flag-evidence-heading">
+              <section className="rounded-board-panel border-0 bg-[hsl(var(--surface-board))] p-4 shadow-board sm:p-6" aria-labelledby="flag-evidence-heading">
                 <h2 id="flag-evidence-heading" className="font-semibold">
                   {resolution.kind === 'proven' ? SITE_BOARD_COPY.previousFailure : missingPage ? FLAG_PAGE_COPY.criteria : SITE_BOARD_COPY.flagEvidence}
                 </h2>
                 {resolution.kind === 'proven' ? <p className="mt-1 text-sm text-muted-foreground">{plainTitle}</p> : null}
-                <div className="mt-5 space-y-5">
-                  {capture ? <BoardDetails image={{ src: capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : missingPage ? null : <p className="text-sm text-muted-foreground">{SITE_DASHBOARD_COPY.captureMissing}</p>}
-                  {affectedPaths.length > 1 ? <details className="text-sm">
-                    <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{FLAG_PAGE_COPY.viewAll(affectedPaths.length)}</summary>
-                    <ul className="mt-2 space-y-1">{affectedPaths.map((path) => <li key={path}><RecordedPageLink url={path} className={linkClass}>{recordedPathLabel(path)}</RecordedPageLink></li>)}</ul>
-                  </details> : null}
-                  <FlagEvidenceDetails hideObservation={!!missingPage && resolution.kind !== 'proven'}
-                        observed={missingPage ? FLAG_PAGE_COPY.response(missingPage.path, missingPage.status) : flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
-                        observedLabel={FLAG_PAGE_COPY.observed} expectedLabel={FLAG_PAGE_COPY.expected}
-                        supportingObservations={flag.supportingObservations} supportingEvidenceUnreadable={flag.supportingEvidenceUnreadable} />
-                  <details className="text-sm">
-                    <summary className="flex min-h-11 cursor-pointer items-center font-medium text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{FLAG_PAGE_COPY.details}</summary>
-                    <div className="mt-3 space-y-5">
-                      {flag.performanceEvidenceSource ? <div className="space-y-3 rounded-control bg-muted/30 p-4 text-sm">
-                    <p>{SITE_ACTION_COPY.flagEvidence[flag.performanceEvidenceSource]}</p>
-                    {flag.performanceEvidence?.length ? <details>
-                      <summary className="flex min-h-11 cursor-pointer items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_ACTION_COPY.flagEvidence.conditions}</summary>
-                      <ul className="space-y-3">{flag.performanceEvidence.map((measurement, index) => <li key={index}>
-                        <p>{[measurement.strategy, measurement.formFactor, measurement.throttlingMethod, measurement.lighthouseVersion ? FLAG_PAGE_COPY.lighthouse(measurement.lighthouseVersion) : null].filter(Boolean).join(', ')}</p>
-                        <p className="text-xs text-muted-foreground">{measurement.measuredAt ? SITE_ACTION_COPY.flagEvidence.measured : SITE_ACTION_COPY.flagEvidence.received}: <time dateTime={measurement.measuredAt ?? measurement.receivedAt}>{formatEvidenceTimestamp(measurement.measuredAt ?? measurement.receivedAt)}</time></p>
-                      </li>)}</ul>
-                    </details> : <p className="text-xs text-muted-foreground">{SITE_ACTION_COPY.flagEvidence.conditionsUnknown}</p>}
-                    {flag.pageUrl ? <a className="inline-flex min-h-11 items-center underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" href={`https://pagespeed.web.dev/analysis?url=${encodeURIComponent(flag.pageUrl)}`} target="_blank" rel="noopener noreferrer">{SITE_ACTION_COPY.flagEvidence.retestPerformance}</a> : null}
-                  </div> : null}
-                      {flag.evidenceContext ? <dl className="space-y-3 text-xs text-muted-foreground">
-                      <div><dt>{FLAG_PAGE_COPY.foundBy}</dt><dd className="text-foreground">{SITE_ACTION_COPY.flagEvidence.sources[flag.evidenceContext.source as keyof typeof SITE_ACTION_COPY.flagEvidence.sources] ?? SITE_ACTION_COPY.flagEvidence.unknown}</dd></div>
-                      {flag.evidenceContext.references.length ? <div><dt>{FLAG_PAGE_COPY.elements}</dt><dd><ul className="mt-1 space-y-2">{flag.evidenceContext.references.map((reference, index) => <li key={index} className="break-words font-mono text-foreground">{[reference.label, reference.selector, reference.device].filter(Boolean).join(', ')}</li>)}</ul></dd></div> : null}
-                      </dl> : null}
-                    </div>
-                  </details>
-                </div>
+                <OriginalEvidence recovered={resolution.kind === 'proven'}>
+                  <div className="mt-5 space-y-5">
+                    {capture ? <BoardDetails image={{ src: capture.url, alt: SITE_BOARD_COPY.flagCaptureAlt }} checkedAt={capture.recordedAt} checkedLabel={SITE_BOARD_COPY.captureRecorded} /> : missingPage ? null : <p className="text-sm text-muted-foreground">{SITE_DASHBOARD_COPY.captureMissing}</p>}
+                    {affectedPaths.length > 1 ? <details className="text-sm">
+                      <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{FLAG_PAGE_COPY.viewAll(affectedPaths.length)}</summary>
+                      <ul className="mt-2 space-y-1">{affectedPaths.map((path) => <li key={path}><RecordedPageLink url={path} className={linkClass}>{recordedPathLabel(path)}</RecordedPageLink></li>)}</ul>
+                    </details> : null}
+                    <FlagEvidenceDetails hideObservation={!!missingPage && resolution.kind !== 'proven'}
+                          observed={missingPage ? FLAG_PAGE_COPY.response(missingPage.path, missingPage.status) : flag.evidenceMissing ? null : flag.evidence} expected={flag.expectedBehavior} diagnosis={flag.problem}
+                          observedLabel={FLAG_PAGE_COPY.observed} expectedLabel={FLAG_PAGE_COPY.expected}
+                          supportingObservations={flag.supportingObservations} supportingEvidenceUnreadable={flag.supportingEvidenceUnreadable} />
+                    <details className={styles.technical}>
+                      <summary className="flex min-h-11 cursor-pointer items-center font-medium text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{FLAG_PAGE_COPY.details}<ChevronDown className="ml-2" size={15} aria-hidden /></summary>
+                      <div className="mt-3 space-y-5">
+                        {flag.performanceEvidenceSource ? <div className="space-y-3 rounded-control bg-muted/30 p-4 text-sm">
+                      <p>{SITE_ACTION_COPY.flagEvidence[flag.performanceEvidenceSource]}</p>
+                      {flag.performanceEvidence?.length ? <details>
+                        <summary className="flex min-h-11 cursor-pointer items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_ACTION_COPY.flagEvidence.conditions}</summary>
+                        <ul className="space-y-3">{flag.performanceEvidence.map((measurement, index) => <li key={index}>
+                          <p>{[measurement.strategy, measurement.formFactor, measurement.throttlingMethod, measurement.lighthouseVersion ? FLAG_PAGE_COPY.lighthouse(measurement.lighthouseVersion) : null].filter(Boolean).join(', ')}</p>
+                          <p className="text-xs text-muted-foreground">{measurement.measuredAt ? SITE_ACTION_COPY.flagEvidence.measured : SITE_ACTION_COPY.flagEvidence.received}: <time dateTime={measurement.measuredAt ?? measurement.receivedAt}>{formatEvidenceTimestamp(measurement.measuredAt ?? measurement.receivedAt)}</time></p>
+                        </li>)}</ul>
+                      </details> : <p className="text-xs text-muted-foreground">{SITE_ACTION_COPY.flagEvidence.conditionsUnknown}</p>}
+                      {flag.pageUrl ? <a className="inline-flex min-h-11 items-center underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" href={`https://pagespeed.web.dev/analysis?url=${encodeURIComponent(flag.pageUrl)}`} target="_blank" rel="noopener noreferrer">{SITE_ACTION_COPY.flagEvidence.retestPerformance}</a> : null}
+                    </div> : null}
+                        {flag.evidenceContext ? <dl className="space-y-3 text-xs text-muted-foreground">
+                        <div><dt>{FLAG_PAGE_COPY.foundBy}</dt><dd className="text-foreground">{SITE_ACTION_COPY.flagEvidence.sources[flag.evidenceContext.source as keyof typeof SITE_ACTION_COPY.flagEvidence.sources] ?? SITE_ACTION_COPY.flagEvidence.unknown}</dd></div>
+                        {flag.evidenceContext.references.length ? <div><dt>{FLAG_PAGE_COPY.elements}</dt><dd><ul className="mt-1 space-y-2">{flag.evidenceContext.references.map((reference, index) => <li key={index} className="break-words font-mono text-foreground">{[reference.label, reference.selector, reference.device].filter(Boolean).join(', ')}</li>)}</ul></dd></div> : null}
+                        </dl> : null}
+                      </div>
+                    </details>
+                  </div>
+                </OriginalEvidence>
               </section>
 
               {connectionContext.length > 0 ? (
-                <section className="rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6">
+                <section className="rounded-board-panel border-0 bg-[hsl(var(--surface-board))] p-4 shadow-board sm:p-6">
                   <h2 className="font-semibold">{FLAG_PAGE_COPY.connectedTitle}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">{FLAG_PAGE_COPY.connectedBody}</p>
                   <ul className="mt-3 space-y-2 text-sm">
@@ -247,7 +258,7 @@ export default async function SiteFlagPage({ params, searchParams }: { params: P
               ) : null}
 
               {/* Rechecks appear once there is one; the fix steps already say how to start. */}
-              {ownsSite && flag.attempts.length > 0 ? <section className="rounded-board-panel border-0 bg-background p-5 shadow-board sm:p-6" aria-labelledby="verification-history-heading">
+              {ownsSite && flag.attempts.length > 0 ? <section className="rounded-board-panel border-0 bg-[hsl(var(--surface-board))] p-4 shadow-board sm:p-6" aria-labelledby="verification-history-heading">
                 <div className="flex flex-wrap items-center gap-3">
                   <History className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <h2 id="verification-history-heading" className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere] font-semibold">

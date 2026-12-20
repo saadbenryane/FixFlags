@@ -46,7 +46,7 @@ export const SEO = {
     description: [PUBLIC_OFFER.free, PUBLIC_OFFER.availability].join(' '),
   },
   waitlist: {
-    title: 'Join the waitlist',
+    title: 'Get early access to FixFlags',
     description: [PUBLIC_OFFER.paid, PUBLIC_OFFER.availability].join(' '),
   },
   howItWorks: {

@@ -23,7 +23,12 @@ export function unconfirmedPublicPreviewChecks(observations: readonly SitePrevie
 }
 
 export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
-export const SITE_PREVIEW_VERSION = '2'
+export const SITE_PREVIEW_VERSION = '3'
+
+const previousPage = z.object({
+  startedAt: z.iso.datetime(),
+  response: pageResponseFactSchema.refine(fact => fact.kind !== 'success'),
+}).strict()
 
 export function hasPublicPageFailure(observations: readonly SitePreviewObservation[]): boolean {
   return observations.some(observation => observation.check === 'page-response' && observation.result === 'attention' &&
@@ -40,7 +45,11 @@ const gate = z.object({
   observations: previewObservations,
   limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
   retryAuditId: z.string().min(1).optional(),
+  previousPage: previousPage.optional(),
 }).strict().refine(view => {
+  if (view.previousPage && (view.retryAuditId || !view.startedAt ||
+    (view.state !== 'ready' && view.state !== 'failed') ||
+    Date.parse(view.previousPage.startedAt) >= Date.parse(view.startedAt))) return false
   if (view.retryAuditId && view.state !== 'failed' && (view.state !== 'ready' || !hasPublicPageFailure(view.observations))) return false
   if (view.state === 'saved') return view.stage === 0 && !view.queued && !view.startedAt && !view.lastActivityAt &&
     !view.limitedCoverage && view.observations.length === 0

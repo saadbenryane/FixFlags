@@ -48,5 +48,5 @@ export function expiryPolicy(now: Date) {
   const rootAllowed = Prisma.sql`root."parentId" IS NULL AND root."anonymousClaimExpiresAt" <= ${cutoff}
         AND EXISTS (SELECT 1 FROM audits a WHERE a.id = root.id AND ${allowed})
         AND NOT EXISTS (SELECT 1 FROM audits a WHERE a."parentId" = root.id AND (${retryAllowed}) IS NOT TRUE)`
-  return { cutoff, retryAllowed, rootAllowed }
+  return { cutoff, rootAllowed }
 }

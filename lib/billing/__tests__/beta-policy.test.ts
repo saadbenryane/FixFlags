@@ -72,11 +72,11 @@ describe('unrestricted one-website open beta', () => {
       expect(siteCarePolicy(user).watchIntervals).toEqual(allowed)
     },
   )
-  it('ignores exhausted analysis allowances and pending work without spending purchased credits', async () => {
+  it('keeps manual checks available without using paid models or purchased credits', async () => {
     expect(hasUnlimitedScans(account)).toBe(true)
     expect(getPlanDisplayLimit(account)).toBeNull()
     await expect(wouldBlockNewCheckWithCredits(account, 1000)).resolves.toEqual({ allowed: true })
-    await expect(resolveIncludeAiForNewAudit(account.id)).resolves.toBe(true)
+    await expect(resolveIncludeAiForNewAudit(account.id)).resolves.toBe(false)
     expect(db.creditPurchase.aggregate).not.toHaveBeenCalled()
     expect(db.audit.count).not.toHaveBeenCalled()
     await expect(getCheckUsage(account)).resolves.toMatchObject({ isUnlimited: true, limit: null, totalAvailable: null })

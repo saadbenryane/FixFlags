@@ -281,6 +281,8 @@ model WaitlistInvite {
 ///    * joins (attach on signup), carrying any invite-granted batch and access
 ///    * grant onto the real PaidPlanWaitlistEntry.
 model WaitlistLead {
+  /// Preserved through verification. Historical claimed rows can lack a reservation.
+  launchPosition Int?
   id              String             @id @default(cuid())
   email           String
   plan            Plan
@@ -302,6 +304,14 @@ model WaitlistLead {
   @@index([plan, status])
   @@index([plan, batch])
   @@map("waitlist_leads")
+}
+
+/// Monotonic, transactionally allocated across guest and account joins.
+model WaitlistPosition {
+  plan         Plan @id
+  lastPosition Int
+
+  @@map("waitlist_positions")
 }
 
 /// Paid-plan demo request captured while Stripe checkout is closed.

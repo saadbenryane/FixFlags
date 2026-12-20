@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ audit: vi.fn(), receipts: vi.fn() }))
-vi.mock('@/lib/db', () => ({ prisma: { audit: { findUnique: mocks.audit }, auditVerificationReceipt: { findMany: mocks.receipts } } }))
+const mocks = vi.hoisted(() => ({ audit: vi.fn(), parent: vi.fn(), receipts: vi.fn() }))
+vi.mock('@/lib/db', () => ({ prisma: { audit: { findUnique: mocks.audit, findFirst: mocks.parent }, auditVerificationReceipt: { findMany: mocks.receipts } } }))
 import { loadSiteResultsGate, siteResultsGateState } from '../results-gate'
 import type { SiteRecord } from '@/lib/sites/types'
 
@@ -154,4 +154,27 @@ it.each([{ userId: 'owner' }, { projectId: 'project' }])('stops projecting previ
     observations: [], limitedCoverage: false, continuation: 'sign_in',
   })
   expect(mocks.receipts).not.toHaveBeenCalled()
+})
+
+it('reads a private retry and its original from compact evidence without exposing either URL or parent identifier', async () => {
+  const url = 'https://example.com/?token=private'
+  const original = { kind: 'http_error', status: 503 }
+  const archived = (pageResponse: object, result: string) => ({ observations: [{ check: 'page-response', result, pageResponse }] })
+  const child = { url, status: 'COMPLETED', parentId: 'initial-report', startedAt: new Date('2026-12-19T10:00:00Z'),
+    previewArchive: archived({ kind: 'success', status: 200 }, 'passed') }
+  mocks.audit.mockResolvedValue(child)
+  mocks.parent.mockResolvedValueOnce({ url, startedAt: new Date('2026-12-19T09:00:00Z'), previewArchive: archived(original, 'attention') })
+  const view = await loadSiteResultsGate(site, false)
+  expect(view.previousPage).toEqual({ startedAt: '2026-12-19T09:00:00.000Z', response: original })
+  expect(JSON.stringify(view)).not.toMatch(/token|initial-report/)
+  const privatePage = { url, userId: null, projectId: null, scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false }
+  expect(mocks.parent).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    ...privatePage, id: 'initial-report', parentId: null, startedAt: { lt: child.startedAt },
+    monitoringAudits: { some: { ...privatePage, id: site.primaryAuditId, executionSpec: { path: ['publicPreviewRetry'], equals: 'v1' } } },
+  }) }))
+  expect(mocks.receipts).not.toHaveBeenCalled()
+  expect(await loadSiteResultsGate(site, false)).not.toHaveProperty('previousPage')
+  mocks.audit.mockResolvedValue({ ...child, status: 'CHECKING' })
+  expect(await loadSiteResultsGate(site, false)).not.toHaveProperty('previousPage')
+  expect(mocks.parent).toHaveBeenCalledTimes(2)
 })

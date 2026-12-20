@@ -20,18 +20,10 @@ import { isPaidOpenServer } from '@/lib/billing/paid-open'
  * codes get `redeem_by = PLAN_RELEASE_DATE + 12 months`; see docs/stripe-setup.md.
  */
 
-export type DiscountTier = 1 | 2
+import { TIER_1_CAP, TIER_2_CAP, TIER_DURATION_MONTHS, TIER_PERCENT, type DiscountTier } from './launch-terms'
+export { TIER_1_CAP, TIER_2_CAP, TIER_DURATION_MONTHS, TIER_PERCENT, type DiscountTier } from './launch-terms'
 
 export type TierCheckoutPlan = 'BUILDER' | 'TEAM'
-
-export const TIER_1_CAP = 500
-
-export const TIER_2_CAP = 1000
-
-/** Percent off per tier. */
-export const TIER_PERCENT: Record<DiscountTier, number> = { 1: 25, 2: 15 }
-
-export const TIER_DURATION_MONTHS = 12
 
 export const DEFAULT_WAITLIST_CAMPAIGN = 'waitlist_launch_2026'
 

@@ -1,3 +1,4 @@
+import { SiteMonitoringOffer } from './SiteMonitoringOffer'
 import { useId } from 'react'
 import { CalendarDays, Activity } from 'lucide-react'
 import type { Route } from 'next'
@@ -18,7 +19,9 @@ export function SiteMonitoringAction({ siteId, site, watch, busy, onStart }: Pro
   if (watch.state !== 'off' || site.watchPausedAt || watch.eligible === undefined) return null
   const settings = `/sites/${encodeURIComponent(siteId)}/settings`
   if (watch.eligible && site.watchInterval) return null
-  const saved = Boolean(site.watchInterval)
+  if (!watch.eligible && !site.watchInterval) return <div className="rounded-card bg-muted/50 p-4">
+    <SiteMonitoringOffer />
+  </div>
   return <div className="flex flex-wrap items-center gap-3 rounded-card bg-muted/50 p-4">
     <div className="min-w-0 flex-1 basis-64 text-sm">
       {watch.eligible ? <>
@@ -30,11 +33,9 @@ export function SiteMonitoringAction({ siteId, site, watch, busy, onStart }: Pro
         <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href={`${settings}#notifications` as Route}>
           {C.quickStartAlerts}
         </Link>
-      </> : <p>{saved ? C.savedSchedule : C.paidBody}</p>}
+      </> : <p>{C.savedSchedule}</p>}
     </div>
     {watch.eligible ? <Button type="button" aria-describedby={scopeId} disabled={busy} onClick={() => void onStart()}>{C.quickStart}</Button>
-      : <Button asChild variant="outline">{saved
-        ? <Link href={`${settings}#watch` as Route}>{C.manageSaved}</Link>
-        : <Link href={C.paidHref}>{C.paidLink}</Link>}</Button>}
+      : <Button asChild variant="outline"><Link href={`${settings}#watch` as Route}>{C.manageSaved}</Link></Button>}
   </div>
 }

@@ -13,6 +13,7 @@ import { DetectedToolsCard } from '@/components/sites/DetectedToolsCard'
 import { SiteTopProblem, detectedBuilder, topProblem } from '@/components/sites/SiteTopProblem'
 import { SiteBuilderQuestion } from '@/components/sites/SiteBuilderQuestion'
 import { liveActivityLine } from '@/lib/sites/live-activity'
+import { GettingStarted } from './GettingStarted'
 import { SiteMonitoringAction } from './SiteMonitoringAction'
 import { SiteOverviewWorkspace } from '@/components/sites/SiteOverviewWorkspace'
 import { OutcomeSummaryCard } from '@/components/sites/OutcomeSummaryCard'
@@ -112,8 +113,7 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
     const name = area ? view.cards.find(card => card.id === area)?.name ?? area : undefined
     const categoryChecking = area && view.activeRuns.some(run => run.scope === 'CATEGORY' && run.targetLabel === name)
     const recovery = recoveryLink(area)
-    // An explanation of unfinished checks is read after the results, at the foot of the overview,
-    // so it never takes the place of checking again.
+    // Explain partial coverage beside the summary and keep the recheck action available.
     if (recovery && recovery.action !== 'inspect') return <Button asChild variant="outline" size="sm"><Link href={recovery.href as Route}>{SITE_ACTION_COPY.recovery[recovery.action]}</Link></Button>
     if (recovery && area) return null
     // Compact rows show the short action; the area name stays in the accessible name.
@@ -129,6 +129,7 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
   // 'none' rather than a failure. Absent evidence is not a delivery problem.
   const alert = watch.alert ?? NO_ALERT_DELIVERY
   const notice = siteCheckNotice(view.audit)
+  const unfinished = viewMode === 'home' && !checking && !disconnected && !currentReadUnavailable ? recoveryLink() : null
   const overviewNote = disconnected || currentReadUnavailable ? undefined
     : checking ? liveActivityLine(view.executionProgress?.tasks) ?? SITE_ACTION_COPY.execution.live
     : siteReviewNote(view.audit)
@@ -218,7 +219,7 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
 
       {viewMode === 'home' ? <section id="website-checks" tabIndex={-1} aria-labelledby="website-cards-heading" className="space-y-3">
         <h2 id="website-cards-heading" className="sr-only">{SITE_BOARD_COPY.cardsHeading}</h2>
-        <SiteOverviewWorkspace summary={<SiteOverview host={view.presentation.identity.host}
+        <SiteOverviewWorkspace summary={<><SiteOverview host={view.presentation.identity.host}
           lead={primaryProblem ? <SiteTopProblem siteId={siteId} flag={primaryProblem} copyAvailability={view.actions.copy}
             copyReady={view.actions.copy !== 'available' || Boolean(primaryProblem.fix.trim())} technologies={technologies} reportedBuilder={reportedBuilder} onOpen={openFlag}
             // The answer points fix instructions at the owner's tool, so it is asked inside the fix card.
@@ -228,7 +229,14 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
             if (item.id === 'pages') { openWorkspace('pages'); return }
             const target = document.querySelector<HTMLElement>('[data-attention="true"]') ?? document.getElementById('website-checks')
             target?.focus({ preventScroll: true }); target?.scrollIntoView({ behavior: 'instant', block: 'start' })
-          }} />}
+          }} />
+          {unfinished?.action === 'inspect' && <p className="-my-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+            {SITE_ACTION_COPY.recovery.inspectLead}
+            <Link href={unfinished.href as Route} className="inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
+              {SITE_ACTION_COPY.recovery.inspect}<ArrowRight size={14} aria-hidden />
+            </Link>
+          </p>}
+        </>}
           monitoringAction={!checking && !currentReadUnavailable && siteViewerManages(view.actions) && view.actions.monitoring === 'available'
             ? <SiteMonitoringAction siteId={siteId} watch={watch} site={view.site} busy={busy} onStart={startWeeklyMonitoring} />
             : null}
@@ -269,12 +277,9 @@ function SiteBoardContent({ siteId, releaseHistory = false, viewMode: initialVie
                 selectCategory(card.id)
               }} /></Frame> } }
             })} />
+        {ownsSite && !currentReadUnavailable && watch.eligible !== undefined && !checking &&
+          <GettingStarted siteId={siteId} flagId={primaryProblem?.id} paid={watch.eligible} />}
         {ownsSite && user && view.audit.status === 'COMPLETED' ? <AfterCheckPasskeyPrompt key={user.id} ownerId={user.id} /> : null}
-        {(() => {
-          const unfinished = !checking ? recoveryLink() : null
-          return unfinished?.action === 'inspect' ? <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">{SITE_ACTION_COPY.recovery.inspectLead}
-            <Link href={unfinished.href as Route} className="inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">{SITE_ACTION_COPY.recovery.inspect}<ArrowRight size={14} aria-hidden /></Link></p> : null
-        })()}
       </section> : null}
 
       {viewMode === 'pages' ? <SitePages siteId={siteId} view={view} readUnavailable={currentReadUnavailable} refresh={refresh} onOpenFlag={openFlag} /> : null}

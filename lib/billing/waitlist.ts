@@ -47,41 +47,65 @@ export function batchForPosition(position: number): number | null {
   return null
 }
 
-/**
- * Join the waitlist with an atomic, burst-safe tier + batch snapshot.
- *
- * Concurrency design: a Postgres advisory transaction lock keyed by plan
- * serializes every create for the same plan. Inside the lock we count existing
- * entries and assign the tier and access batch from the resulting position
- * (count + 1), so a Product Hunt burst can never overshoot 500 tier-1 / 500
- * tier-2 per plan. Positions map to joinedAt order because every create runs
- * under the same lock.
- *
- * Re-joins (an existing userId+plan row) update source/campaign/email but never
- * change the tier or batch: both are snapshots at the member's original join
- * time.
- */
-export async function upsertPaidPlanWaitlistEntry(
-  input: UpsertWaitlistInput
-): Promise<PaidPlanWaitlistEntry> {
-  const campaign = input.campaign ?? DEFAULT_WAITLIST_CAMPAIGN
-  const entry = await prisma.$transaction((tx) =>
-    claimOrCreateEntry(tx, {
-      plan: input.plan,
-      userId: input.userId,
-      email: input.email,
-      source: input.source,
-      campaign,
-    })
-  )
-  // Attach-on-signup: if the join email matches an unclaimed pre-account lead
-  // (email-only capture or anonymous invite redeem), claim it and carry any
-  // invite-granted batch/access onto the entry. Best-effort: a failure here
-  // never fails the join.
-  if (input.email) {
-    await claimWaitlistLead(input.userId, input.email, input.plan)
-  }
-  return entry
+/** Account and email-only joins share a transactional sequence. A deletion
+ * never makes a previously allocated discount available again. */
+async function reservePosition(tx: Prisma.TransactionClient, plan: PaidWaitlistPlan) {
+  const cursor = await tx.waitlistPosition.upsert({
+    where: { plan }, create: { plan, lastPosition: 1 }, update: { lastPosition: { increment: 1 } },
+    select: { lastPosition: true },
+  })
+  return cursor.lastPosition
+}
+
+export async function upsertPaidPlanWaitlistEntry(input: UpsertWaitlistInput): Promise<PaidPlanWaitlistEntry> {
+  return prisma.$transaction(async tx => {
+    await lockWaitlistPlan(tx, input.plan)
+    return claimOrCreateEntry(tx, { ...input, campaign: input.campaign ?? DEFAULT_WAITLIST_CAMPAIGN })
+  })
+}
+
+/** Billing only offers a reservation to its verified owner. Never accept a lookup address from a client. */
+export async function pendingProAccess(userId: string, db: Prisma.TransactionClient = prisma) {
+  const user = await db.user.findUnique({
+    where: { id: userId, emailVerified: true, lifecycleStatus: 'ACTIVE' }, select: { email: true },
+  })
+  if (!user) return null
+  return db.waitlistLead.findUnique({
+    where: { email_plan: { email: user.email.toLowerCase(), plan: 'BUILDER' }, status: 'PENDING', claimedUserId: null },
+    select: { id: true, email: true },
+  })
+}
+
+export async function linkProAccess(userId: string) {
+  return prisma.$transaction(async tx => {
+    await lockWaitlistPlan(tx, 'BUILDER')
+    const lead = await pendingProAccess(userId, tx)
+    if (!lead) return false
+    const input = { userId, plan: 'BUILDER', email: lead.email } as const
+    const reservation = await claimMatchingLead(tx, input)
+    if (!reservation) return false
+    await writeEntry(tx, { ...input, campaign: reservation.campaign ?? DEFAULT_WAITLIST_CAMPAIGN }, reservation)
+    return true
+  })
+}
+
+async function claimMatchingLead(tx: Prisma.TransactionClient, input: UpsertWaitlistInput) {
+  if (!input.email) return
+  const account = await tx.user.findUnique({
+    where: { id: input.userId, emailVerified: true, lifecycleStatus: 'ACTIVE' }, select: { email: true },
+  })
+  if (!account || account.email.toLowerCase() !== input.email.trim().toLowerCase()) return
+  const [lead] = await tx.waitlistLead.updateManyAndReturn({
+    where: { email: account.email.toLowerCase(), plan: input.plan, status: 'PENDING', claimedUserId: null },
+    data: { status: 'CLAIMED', claimedUserId: input.userId, claimedAt: new Date() },
+    select: { batch: true, accessGrantedAt: true, launchPosition: true, joinedAt: true, source: true, campaign: true },
+  })
+  return lead
+}
+
+async function lockWaitlistPlan(tx: Prisma.TransactionClient, plan: PaidWaitlistPlan) {
+  const lockKey = `waitlist_tier:${plan}`
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`
 }
 
 interface ClaimOrCreateEntryInput {
@@ -105,27 +129,35 @@ async function claimOrCreateEntry(
   tx: Prisma.TransactionClient,
   input: ClaimOrCreateEntryInput
 ): Promise<PaidPlanWaitlistEntry> {
-  const lockKey = `waitlist_tier:${input.plan}`
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`
+  return writeEntry(tx, input, await claimMatchingLead(tx, input))
+}
 
+async function writeEntry(
+  tx: Prisma.TransactionClient,
+  input: ClaimOrCreateEntryInput,
+  lead: Awaited<ReturnType<typeof claimMatchingLead>>,
+) {
   const existing = await tx.paidPlanWaitlistEntry.findUnique({
     where: { userId_plan: { userId: input.userId, plan: input.plan } },
   })
   if (existing) {
+    const earlierTier = lead?.launchPosition && lead.joinedAt < existing.joinedAt
+      ? discountTierForPosition(lead.launchPosition) : null
     return tx.paidPlanWaitlistEntry.update({
       where: { id: existing.id },
       data: {
         source: input.source ?? undefined,
         campaign: input.campaign ?? undefined,
         ...(input.email ? { email: input.email } : {}),
-        ...(input.batchOverride !== undefined ? { batch: input.batchOverride } : {}),
-        ...(input.accessGrantedAt ? { accessGrantedAt: input.accessGrantedAt } : {}),
+        batch: input.batchOverride ?? lead?.batch ?? undefined,
+        accessGrantedAt: existing.accessGrantedAt ?? input.accessGrantedAt ?? lead?.accessGrantedAt ?? undefined,
+        ...(earlierTier && (!existing.discountTier || earlierTier < existing.discountTier)
+          ? { discountTier: earlierTier } : {}),
       },
     })
   }
 
-  const position =
-    (await tx.paidPlanWaitlistEntry.count({ where: { plan: input.plan } })) + 1
+  const position = lead?.launchPosition ?? await reservePosition(tx, input.plan)
   const discountTier = discountTierForPosition(position)
 
   return tx.paidPlanWaitlistEntry.create({
@@ -133,14 +165,12 @@ async function claimOrCreateEntry(
       userId: input.userId,
       plan: input.plan,
       email: input.email,
-      source: input.source,
-      campaign: input.campaign,
+      source: input.source ?? lead?.source,
+      campaign: lead?.campaign ?? input.campaign,
+      joinedAt: lead?.joinedAt,
       discountTier,
-      batch:
-        input.batchOverride !== undefined
-          ? input.batchOverride
-          : batchForPosition(position),
-      accessGrantedAt: input.accessGrantedAt ?? null,
+      batch: input.batchOverride ?? lead?.batch ?? batchForPosition(position),
+      accessGrantedAt: input.accessGrantedAt ?? lead?.accessGrantedAt ?? null,
     },
   })
 }
@@ -245,6 +275,7 @@ export type RedeemInviteFailure =
   | 'REVOKED'
   | 'ALREADY_REDEEMED'
   | 'EMAIL_REQUIRED'
+  | 'ACCOUNT_MISMATCH'
 
 export type RedeemInviteResult =
   | {
@@ -259,7 +290,7 @@ export type RedeemInviteResult =
   | { ok: false; reason: RedeemInviteFailure }
 
 /**
- * Redeem a one-time invite code (/join?code=...&plan=...). Grants immediate
+ * Redeem a one-time invitation for the matching account. Grants immediate
  * access: the invitee's waitlist row (or pre-account lead) is created with the
  * invite's batch and accessGrantedAt = now. A signed-in user gets a real
  * PaidPlanWaitlistEntry; an anonymous invitee is captured email-only and the
@@ -279,53 +310,43 @@ export async function redeemInvite(input: {
   if (invite.status === 'JOINED') return { ok: false, reason: 'ALREADY_REDEEMED' }
   if (invite.plan !== input.plan) return { ok: false, reason: 'PLAN_MISMATCH' }
 
-  const grantedAt = new Date()
-  const { userId, email: redeemEmail } = input
+  const email = input.email?.trim().toLowerCase()
+  if (!email) return { ok: false, reason: 'EMAIL_REQUIRED' }
+  if (email !== invite.inviteeEmail.trim().toLowerCase()) return { ok: false, reason: 'ACCOUNT_MISMATCH' }
 
-  if (userId) {
-    const entry = await prisma.$transaction((tx) =>
-      claimOrCreateEntry(tx, {
-        plan: input.plan,
-        userId,
-        email: redeemEmail,
-        batchOverride: invite.batch ?? undefined,
-        accessGrantedAt: grantedAt,
-        source: 'invite',
-        campaign: DEFAULT_WAITLIST_CAMPAIGN,
+  return prisma.$transaction(async (tx): Promise<RedeemInviteResult> => {
+    await lockWaitlistPlan(tx, input.plan)
+    if (input.userId) {
+      const account = await tx.user.findUnique({
+        where: { id: input.userId, emailVerified: true, lifecycleStatus: 'ACTIVE' }, select: { email: true },
       })
-    )
-    await prisma.waitlistInvite.update({
-      where: { id: invite.id },
-      data: { status: 'JOINED', redeemedAt: grantedAt, joinedUserId: userId },
-    })
-    return {
-      ok: true,
-      entryId: entry.id,
-      batch: entry.batch,
-      accessGrantedAt: entry.accessGrantedAt,
-      mode: 'entry',
+      if (account?.email.toLowerCase() !== email) return { ok: false, reason: 'ACCOUNT_MISMATCH' }
+    } else {
+      // A legacy email-only request must never reopen an already claimed lead.
+      const lead = await tx.waitlistLead.findUnique({
+        where: { email_plan: { email, plan: input.plan } }, select: { status: true },
+      })
+      if (lead?.status === 'CLAIMED') return { ok: false, reason: 'ACCOUNT_MISMATCH' }
     }
-  }
-
-  if (!input.email) return { ok: false, reason: 'EMAIL_REQUIRED' }
-  const lead = await upsertWaitlistLead({
-    email: input.email,
-    plan: input.plan,
-    batch: invite.batch ?? null,
-    accessGrantedAt: grantedAt,
-    source: 'invite',
+    // Only one request can consume a pending invite. Roll back consumption
+    // together with the grant if the entry or lead cannot be written.
+    const grantedAt = new Date()
+    const claimed = await tx.waitlistInvite.updateMany({
+      where: { id: invite.id, status: 'PENDING', plan: input.plan, inviteeEmail: invite.inviteeEmail, code: invite.code },
+      data: { status: 'JOINED', redeemedAt: grantedAt, joinedUserId: input.userId ?? null },
+    })
+    if (claimed.count !== 1) return { ok: false, reason: 'ALREADY_REDEEMED' }
+    const grant = { plan: input.plan, email, accessGrantedAt: grantedAt, source: 'invite' }
+    const entry = input.userId
+      ? await claimOrCreateEntry(tx, {
+        ...grant, userId: input.userId, batchOverride: invite.batch ?? undefined, campaign: DEFAULT_WAITLIST_CAMPAIGN,
+      })
+      : await writeLead(tx, { ...grant, batch: invite.batch })
+    return {
+      ok: true, entryId: entry.id, batch: entry.batch, accessGrantedAt: entry.accessGrantedAt,
+      mode: input.userId ? 'entry' : 'lead',
+    }
   })
-  await prisma.waitlistInvite.update({
-    where: { id: invite.id },
-    data: { status: 'JOINED', redeemedAt: grantedAt },
-  })
-  return {
-    ok: true,
-    entryId: lead.id,
-    batch: lead.batch,
-    accessGrantedAt: lead.accessGrantedAt,
-    mode: 'lead',
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,105 +355,43 @@ export async function redeemInvite(input: {
 
 /**
  * Email-only waitlist join for visitors without a session. Creates a
- * WaitlistLead row; when the account signs up and joins, claimWaitlistLead
+ * WaitlistLead row; when the account signs up and joins, upsertPaidPlanWaitlistEntry
  * attaches it and carries any invite-granted batch/access onto the real entry.
  */
-export async function upsertWaitlistLead(input: {
+interface LeadInput {
   email: string
   plan: PaidWaitlistPlan
   source?: string
   campaign?: string
   batch?: number | null
   accessGrantedAt?: Date | null
-}): Promise<WaitlistLead> {
+}
+
+export async function upsertWaitlistLead(input: LeadInput): Promise<WaitlistLead> {
+  return prisma.$transaction(async tx => {
+    await lockWaitlistPlan(tx, input.plan)
+    return writeLead(tx, input)
+  })
+}
+
+async function writeLead(db: Prisma.TransactionClient, input: LeadInput): Promise<WaitlistLead> {
   const email = input.email.trim().toLowerCase()
   const campaign = input.campaign ?? DEFAULT_WAITLIST_CAMPAIGN
-  const existing = await prisma.waitlistLead.findUnique({
+  const previous = await db.waitlistLead.findUnique({
     where: { email_plan: { email, plan: input.plan } },
   })
-  if (existing) {
-    return prisma.waitlistLead.update({
-      where: { id: existing.id },
-      data: {
-        source: input.source ?? undefined,
-        campaign,
-        ...(input.batch !== undefined && input.batch !== null
-          ? { batch: input.batch }
-          : {}),
-        ...(input.accessGrantedAt ? { accessGrantedAt: input.accessGrantedAt } : {}),
-      },
-    })
-  }
-  return prisma.waitlistLead.create({
-    data: {
-      email,
-      plan: input.plan,
-      source: input.source,
-      campaign,
-      batch: input.batch ?? null,
-      accessGrantedAt: input.accessGrantedAt ?? null,
+  // A repeat anonymous form cannot change the account or its grant.
+  if (previous && !input.accessGrantedAt) return previous
+  const launchPosition = previous ? previous.launchPosition : await reservePosition(db, input.plan)
+  return db.waitlistLead.upsert({
+    where: { email_plan: { email, plan: input.plan } },
+    create: {
+      email, plan: input.plan, source: input.source, campaign, launchPosition,
+      batch: input.batch ?? null, accessGrantedAt: input.accessGrantedAt ?? null,
+    },
+    update: {
+      source: input.source, campaign, batch: input.batch ?? undefined,
+      accessGrantedAt: input.accessGrantedAt ?? undefined,
     },
   })
-}
-
-export interface ClaimedLeadResult {
-  entryId: string
-  inheritedBatch: number | null
-  accessGranted: boolean
-}
-
-/**
- * Attach a pre-account WaitlistLead to an account (attach-on-signup). Call
- * after upsertPaidPlanWaitlistEntry for the same (email, plan): carries any
- * invite-reserved batch and access grant onto the member's real entry, so the
- * invitee never loses their grant between anonymous redeem and signup. Returns
- * null when no unclaimed lead matches.
- */
-export async function claimWaitlistLead(
-  userId: string,
-  email: string,
-  plan: PaidWaitlistPlan
-): Promise<ClaimedLeadResult | null> {
-  // Optional chaining keeps callers test-safe when the prisma client is mocked
-  // without a waitlistLead model; production always has it.
-  try {
-    const normalized = email.trim().toLowerCase()
-    const lead =
-      (await prisma.waitlistLead?.findFirst({
-        where: { email: normalized, plan, status: 'PENDING', claimedUserId: null },
-      })) ?? null
-    if (!lead) return null
-
-    await prisma.waitlistLead?.update({
-      where: { id: lead.id },
-      data: { status: 'CLAIMED', claimedUserId: userId, claimedAt: new Date() },
-    })
-
-    const entry = await prisma.paidPlanWaitlistEntry.findUnique({
-      where: { userId_plan: { userId, plan } },
-    })
-    // An invite-granted lead explicitly designates the access cohort, so its
-    // batch wins over the join-position batch on the entry. Plain pre-account
-    // joins have a null lead batch and keep the position-derived batch.
-    const needsBatch = lead.batch != null
-    const needsGrant =
-      lead.accessGrantedAt != null && (entry?.accessGrantedAt ?? null) == null
-    if (entry && (needsBatch || needsGrant)) {
-      await prisma.paidPlanWaitlistEntry.update({
-        where: { id: entry.id },
-        data: {
-          ...(needsBatch ? { batch: lead.batch } : {}),
-          ...(needsGrant ? { accessGrantedAt: lead.accessGrantedAt } : {}),
-        },
-      })
-    }
-
-    return {
-      entryId: entry?.id ?? lead.id,
-      inheritedBatch: lead.batch,
-      accessGranted: Boolean(lead.accessGrantedAt),
-    }
-  } catch {
-    return null
-  }
 }

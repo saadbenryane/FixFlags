@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { EDITOR_EVIDENCE_COPY } from '@/lib/marketing/copy/verification-evidence'
 import type { ReactNode } from 'react'
 import type { publicSupportingObservations } from '@/lib/audit/flag-observations'
@@ -9,13 +10,13 @@ import { includesRepairAlternatives } from '@/lib/audit/evidence-presentation'
 import { RecordedPageLink } from './RecordedPageLink'
 
 function ObservedPageRow({ page }: { page: ObservedPage }) {
-  return <li className="min-w-0">
+  return <li className="min-w-0 rounded-control bg-muted/50 px-3 py-1">
     <div className="flex min-w-0 items-baseline justify-between gap-3">
       <RecordedPageLink url={page.url} className="inline-flex min-h-11 min-w-0 items-center gap-1.5 break-all underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{page.label}</RecordedPageLink>
       {page.valueLabel ? <span className="shrink-0 font-medium tabular-nums">{page.valueLabel}</span> : null}
     </div>
     {page.share != null ? <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round(page.share * 1000) / 10}%` }} /></span> : null}
-    {page.valueLabel ? null : <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{page.note}</p>}
+    {page.valueLabel ? null : <p className="mb-2 whitespace-pre-wrap break-words text-muted-foreground">{page.note}</p>}
   </li>
 }
 
@@ -64,9 +65,9 @@ export function FlagEvidenceDetails({ hideObservation = false, observed, expecte
         <dd className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{expected}</dd></div>
     </dl>
     {supportingEvidenceUnreadable ? <p className="mt-5 text-sm text-muted-foreground">{EDITOR_EVIDENCE_COPY.unreadable}</p> : null}
-    {hasSupportingDetail ? <details className="mt-5 text-sm">
-      <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_ACTION_COPY.flagEvidence.supporting}</summary>
-      <ul className="mt-3 space-y-4">{supportingObservations.map((item, index) => <li key={index} className="space-y-1 rounded-control bg-muted/30 p-4">
+    {hasSupportingDetail ? <details className="group/observations mt-4 rounded-control bg-muted/40 px-3 text-sm">
+      <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{SITE_ACTION_COPY.flagEvidence.supporting}<ChevronDown aria-hidden size={15} className="ml-auto motion-safe:transition-transform group-open/observations:rotate-180" /></summary>
+      <ul className="mt-1 space-y-3 pb-3">{supportingObservations.map((item, index) => <li key={index} className="space-y-1 rounded-control bg-muted/30 p-4">
         {item.pageUrl ? <p className="break-words text-xs text-muted-foreground">{item.pageUrl}</p> : null}
         <ObservedFact text={item.evidence} />
         {item.recordedAt ? <time className="text-xs text-muted-foreground" dateTime={item.recordedAt}>{formatEvidenceTimestamp(item.recordedAt)}</time> : null}

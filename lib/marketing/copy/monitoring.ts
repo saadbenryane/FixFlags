@@ -1,4 +1,4 @@
-import { isPaidOpenClient } from '@/lib/billing/paid-open'
+import { PRO_MONITORING as pro } from './pro-monitoring'
 import { UPTIME_COPY } from './uptime'
 import type { WatchInterval } from '@/lib/sites/watch-schedule'
 
@@ -8,11 +8,12 @@ export const MONITORING_COPY = {
   paidTitle: 'Website monitoring',
   paidMenu: 'View paid monitoring',
   savedSchedule: 'Your saved schedule is inactive. It will resume when you have paid access again unless you pause it.',
-  paidBody: 'Manual checks and fix verification are free. A paid plan adds scheduled checks, uptime monitoring and email alerts.',
+  paidBody: 'Catch broken links after you publish. Get an email with the page and the next step.',
+  included: 'What Pro checks',
   pauseSaved: 'Pause saved schedule',
   manageSaved: 'Manage saved schedule',
-  paidHref: isPaidOpenClient() ? '/billing' : '/waitlist/pro',
-  paidLink: isPaidOpenClient() ? 'Get Pro' : 'Join the monitoring waitlist',
+  paidHref: pro.href,
+  paidLink: pro.websiteAction,
   quickStart: 'Turn on weekly monitoring',
   quickStartReview: 'Website review every week',
   quickStartUptime: 'Availability check every 10 minutes',

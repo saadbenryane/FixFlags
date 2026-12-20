@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises'
 import { loadEnvConfig } from '@next/env'
 import { AUTH } from '../lib/marketing/copy/auth'
 import { PUBLIC_SITE_COPY } from '../lib/marketing/copy/public-site'
+import { WAITLIST_PAGE } from '../lib/marketing/copy/plans'
+import { PRO_MONITORING } from '../lib/marketing/copy/pro-monitoring'
 import { MONITORING_COPY } from '../lib/marketing/copy/monitoring'
 import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { SITE_RESULTS_GATE as PREVIEW } from '../lib/marketing/copy/site-results-gate'
@@ -149,6 +151,9 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
     await page.goto(`/sites/${projectId}/settings`)
     const monitoring = page.locator('#watch')
     await expect(monitoring.getByRole('heading', { name: MONITORING_COPY.paidTitle })).toBeVisible()
+    for (const label of [PRO_MONITORING.priceLine, PRO_MONITORING.weekly, PRO_MONITORING.uptime])
+      await expect(monitoring.getByText(label, { exact: true })).toBeVisible()
+    await expect(monitoring.getByRole('link', { name: PRO_MONITORING.details })).toHaveAttribute('href', '/pricing')
     await expect(monitoring.getByRole('link', { name: MONITORING_COPY.paidLink })).toHaveAttribute('href', MONITORING_COPY.paidHref)
     await expect(page.getByRole('button', { name: SITE_BOARD_COPY.watchSetup, exact: true })).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: SITE_SETTINGS_COPY.checkAddress.label })).toHaveValue(original.url)
@@ -193,6 +198,30 @@ test('anonymous evidence survives ordinary signup and becomes private owner evid
       }, projectId)
       expect(opened.site.url).toBe(original.url)
     } finally { await returning.close() }
+    const invite = await db.waitlistInvite.create({ data: {
+      code: randomBytes(18).toString('base64url'), inviteeEmail: email, plan: 'BUILDER', batch: 1,
+    } })
+    const invited = await browser.newContext({ viewport: { width: 320, height: 720 } })
+    try {
+      const mobile = await invited.newPage()
+      const copy = WAITLIST_PAGE.invitation
+      await mobile.goto(`${baseURL}/waitlist/pro?code=${invite.code}`)
+      await mobile.getByRole('link', { name: copy.signIn }).click()
+      await mobile.getByRole('textbox', { name: 'Email' }).fill(email)
+      await mobile.getByLabel('Password', { exact: true }).fill(password)
+      await mobile.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await expect(mobile.getByText(email, { exact: true }).first()).toBeVisible()
+      const accept = mobile.getByRole('button', { name: copy.accept, exact: true })
+      await expect(accept).toBeVisible()
+      expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect((await db.waitlistInvite.findUniqueOrThrow({ where: { id: invite.id } })).status).toBe('PENDING')
+      await accept.click()
+      await expect(mobile.getByText(copy.success)).toBeVisible()
+      await expect(mobile.getByRole('link', { name: copy.billing })).toHaveAttribute('href', '/billing')
+      expect(await db.waitlistInvite.findUnique({ where: { id: invite.id } })).toMatchObject({ joinedUserId: userId, status: 'JOINED' })
+      expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).plan).toBe('FREE')
+      expect(await db.uptimeMonitor.findUnique({ where: { projectId } })).toBeNull()
+    } finally { await invited.close() }
     await test.info().attach('ordinary-signup-claim', { contentType: 'application/json', body: Buffer.from(JSON.stringify({
       scope: 'Disposable local database, standalone web app, queue, worker and Chromium with controlled website, storage and email transports.',
       signupVerified: true, noSessionBeforeVerification: true, verificationEmailRetried: true, archiveOutageRecovered: outage,

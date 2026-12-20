@@ -460,9 +460,9 @@ describe('SiteBoard chrome', () => {
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
     expect(screen.queryByRole('button', { name: 'Turn on weekly monitoring' })).not.toBeInTheDocument()
     const result = screen.getByRole('group', { name: 'Website status summary' })
-    const offer = screen.getByRole('link', { name: 'Join the monitoring waitlist' })
+    const offer = screen.getByRole('link', { name: 'Get early access' })
     expect(result.compareDocumentPosition(offer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(screen.getByRole('link', { name: 'Join the monitoring waitlist' })).toHaveAttribute('href', '/waitlist/pro')
+    expect(screen.getByRole('link', { name: 'Get early access' })).toHaveAttribute('href', '/waitlist/pro')
     expect(screen.getByRole('button', { name: SITE_BOARD_COPY.checkAgain })).toBeEnabled()
   })
   it('takes the owner of a suspended schedule to the pause control instead of another waitlist', () => {
@@ -472,7 +472,7 @@ describe('SiteBoard chrome', () => {
     view.watch.interval = 'weekly'
     render(<MeProvider initialUser={signedInUser}><SiteBoard siteId="p_example" initial={view} /></MeProvider>)
     expect(screen.getByRole('link', { name: 'Manage saved schedule' })).toHaveAttribute('href', '/sites/p_example/settings#watch')
-    expect(screen.queryByRole('link', { name: 'Join the monitoring waitlist' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Get early access' })).toBeNull()
   })
   it.each([
     ['could_not_verify', 'Couldn’t verify'], ['stale', 'Out of date'], ['failed', 'Check incomplete'],

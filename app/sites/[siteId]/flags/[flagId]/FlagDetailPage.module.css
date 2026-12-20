@@ -9,3 +9,13 @@
   .withActions:has(> .observation) { grid-template-rows: auto 1fr; }
   .withActions:has(> .observation) > .actions { grid-row: 1 / 3; }
 }
+.previous, .technical { margin-top: 14px; border-radius: var(--radius-control); font-size: var(--text-sm); }
+.previous > summary, .technical > summary { display: flex; align-items: center; gap: 8px; justify-content: space-between; min-height: 44px; padding-inline: 12px; background: hsl(var(--muted) / .55); border-radius: inherit; font-weight: 500; cursor: pointer; list-style: none; }
+.layout summary::-webkit-details-marker { display: none; }
+.layout summary:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+.layout details[open] > summary > svg:last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .layout summary > svg:last-child { transition: transform var(--motion-fast) var(--ease-out); }
+  .layout details[open] > :not(summary) { animation: show var(--motion-fast) var(--ease-out); }
+}
+@keyframes show { from { opacity: 0; } }

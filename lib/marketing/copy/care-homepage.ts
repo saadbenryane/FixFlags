@@ -1,3 +1,4 @@
+import { SIGNUP_EXAMPLE } from './signup-example'
 import { PLANNED_PAID_PRICING } from '@/lib/billing/beta-policy'
 import { isPaidOpenClient } from '@/lib/billing/paid-open'
 import { CARD_CATALOG } from '@/lib/sites/card-areas'
@@ -30,46 +31,7 @@ export const CARE_HOME = {
   hero: {
     category: PRODUCT_STORY.category,
     headline: PRODUCT_STORY.headline,
-    example: {
-      label: 'Example website check',
-      site: 'summit.example/pricing',
-      name: 'Summit',
-      button: 'Get started',
-      sample: 'Example',
-      date: '14 Sep · UTC',
-      timeline: 'Explore the example timeline',
-      events: [
-        { id: 'passed', label: 'Working', time: '09:15' },
-        { id: 'release', label: 'Deployed', time: '10:22' },
-        { id: 'failed', label: 'Flagged', time: '10:30' },
-        { id: 'verified', label: 'Verified', time: '10:47' },
-      ],
-      passed: {
-        badge: '200 · Page opened', title: 'The signup link worked',
-        body: '“Get started” opened /signup at the last successful check.',
-        next: 'See change',
-      },
-      release: {
-        badge: 'GitHub · 7ad2c9e', title: 'GitHub reported a deployment',
-        body: 'Deployed 8 minutes before the failed check. The cause is still unknown.',
-        next: 'See issue',
-      },
-      failed: {
-        badge: '404 · Page not found', title: 'The signup link is broken',
-        body: '“Get started” led to /signup. Visitors couldn’t reach the signup page.',
-        next: 'See the fix',
-      },
-      fix: {
-        badge: '/signup → /register', title: 'Update the signup link',
-        body: 'Point “Get started” to /register, then publish and recheck.',
-        next: 'See recheck',
-      },
-      verified: {
-        badge: '200 · Page opened', title: 'The link works again',
-        body: 'The link now opens /register. Signup itself wasn’t tested.',
-        next: 'Replay',
-      },
-    },
+    example: SIGNUP_EXAMPLE,
     body: PRODUCT_STORY.lede,
     setup: PRODUCT_STORY.setup,
     cta: PRODUCT_STORY.action,
@@ -92,7 +54,7 @@ export const CARE_HOME = {
       { question: 'Do I need to install anything or write code?', answer: 'Enter a public URL to start. FixFlags explains what it finds in plain language. You can share the evidence and instructions with whoever looks after your website.' },
       { question: 'Can FixFlags help people find my business?', answer: 'It can show technical issues that may make your pages harder to find, such as an indexing exclusion. Search rankings and appearances in AI answers depend on factors outside the check.' },
       { question: 'Is this a one-time check?', answer: 'The first check shows what we observed at that moment. Save your website to keep the results. Scheduled checks and email alerts require a paid plan.' },
-      { question: 'What does it cost?', answer: `Manual checks and rechecks are free on one website during beta. Pro is ${PLANNED_PAID_PRICING.BUILDER.price} USD per month for one website${isPaidOpenClient() ? ', plus applicable tax. Subscribe in Billing, then turn on monitoring.' : ' at launch. Join the waitlist on the pricing page.'}` },
+      { question: 'What does it cost?', answer: `Manual checks and rechecks are free on one website during beta. Pro is ${PLANNED_PAID_PRICING.BUILDER.price} USD per month for one website${isPaidOpenClient() ? ', plus applicable tax. Subscribe in Billing, then turn on monitoring.' : ' at launch. Request early access on the pricing page.'}` },
       { question: 'Who can see my check?', answer: 'New checks are private to the browser that started them until saved to an account. Read how FixFlags handles evidence and your data.' },
     ],
     help: 'More answers in the Help Center',
@@ -128,9 +90,9 @@ export const CARE_HOME = {
     instructions: CART_EXAMPLE.prompt,
   },
   notifications: {
-    label: 'Paid monitoring',
+    label: 'FixFlags Pro',
     titleLines: ['Get an email when', 'something breaks.'] as const,
-    body: 'FixFlags reviews your site weekly and checks uptime every 10 minutes.',
+    body: 'See which page failed, when FixFlags checked it and what to do next. Pro adds weekly checks and uptime checks every 10 minutes.',
     actionLabel: 'See how monitoring works',
     watch: {
       schedule: 'Weekly reviews',

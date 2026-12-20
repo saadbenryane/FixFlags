@@ -10,6 +10,7 @@ import { MCP_TOOLS } from '../lib/mcp/tool-manifest'
 import { z } from 'zod'
 import { REVIEW_ENTRY, SITE_BOARD_COPY } from '../lib/marketing/copy/terminology'
 import { FINDING_LABEL_COPY } from '../lib/marketing/copy/finding-labels'
+import { ANALYTICS_CONSENT_COPY } from '../lib/marketing/copy/legal'
 import { BOARD_PREVIEW_COPY } from '../lib/marketing/copy/board-preview'
 
 test('owned URL entry, partial scan, precise category recheck and responsive evidence', async ({ page, baseURL }) => {
@@ -45,7 +46,7 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
     expect(control.ok()).toBe(true)
     expect((await page.request.post('/api/auth/sign-in/email', { headers: { Origin: baseURL }, data: { email, password } })).ok()).toBe(true)
     await page.goto('/dashboard')
-    const consent = page.getByRole('button', { name: 'Only necessary', exact: true })
+    const consent = page.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly, exact: true })
     if (await consent.isVisible()) await consent.click()
     await page.getByRole('textbox', { name: 'Website URL' }).first().fill(`https://example.com${runtime.prefix}`)
     await page.getByRole('button', { name: REVIEW_ENTRY.cta, exact: true }).first().click()
@@ -150,6 +151,7 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
     await page.goto(`/sites/${siteId}/flags/${titleFlag.id}`)
     await expect(page.getByRole('heading', { name: FINDING_LABEL_COPY['title-missing'], exact: true })).toBeVisible()
+    await page.screenshot({ path: `${output}/open-flag.png`, fullPage: true, animations: 'disabled' })
     await page.getByRole('button', { name: SITE_BOARD_COPY.copyPrompt, exact: true }).click()
     await expect(page.getByRole('button', { name: SITE_BOARD_COPY.copyPromptCopied, exact: true })).toBeVisible()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/title/i)
@@ -175,7 +177,29 @@ test('owned URL entry, partial scan, precise category recheck and responsive evi
     expect(repairRun).toMatchObject({ scope: 'DIAGNOSTIC', result: 'CLEAR', completionState: 'FULL' })
     await page.reload()
     await expect(page.getByRole('heading', { name: SITE_BOARD_COPY.flagRecovered, exact: true })).toBeVisible()
+    const receipt = page.getByRole('region', { name: SITE_BOARD_COPY.flagRecovered, exact: true })
+    await expect(receipt.locator('time')).toHaveCount(2)
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 850 })
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await expect(receipt.getByRole('heading')).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
     await page.screenshot({ path: `${output}/flag-recovered-dark-1440.png`, fullPage: true, animations: 'disabled' })
+    const original = page.locator('summary').filter({ hasText: SITE_BOARD_COPY.flagEvidence }).first()
+    await original.focus()
+    await page.keyboard.press('Enter')
+    await expect(original.locator('..')).toHaveAttribute('open', '')
+    await page.screenshot({ path: `${output}/original-evidence.png`, fullPage: true, animations: 'disabled' })
+    await page.goto('/dashboard')
+    const saved = page.locator(`main a[href="/sites/${siteId}"]`).first()
+    await expect(saved).toBeVisible()
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(saved).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: `${output}/websites-${width}.png`, fullPage: true, animations: 'disabled' })
+    }
     expect(await db.improvementAttempt.count({ where: { improvementId: titleFlag.id } })).toBe(1)
     proof.repair = { flagId: titleFlag.id, sourceFlagId, attemptId: verified.attemptId, verificationAuditId: verified.verificationAuditId,
       runId: verified.runRequestId, result: repairRun.result, copiedGuidanceCreatedNoRepair: true, declaredRepairWasIndependentlyVerified: true }
