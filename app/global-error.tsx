@@ -5,7 +5,7 @@ import './globals.css'
 import { fontVariables } from '@/lib/design/fonts'
 import { Button } from '@/components/ui/button'
 import { PageTitle } from '@/components/ui/typography'
-import { SYSTEM_COPY } from '@/lib/marketing/copy-barrel'
+import { SYSTEM_COPY } from '@/lib/marketing/copy/errors'
 import type { RouteErrorBoundaryProps } from '@/components/ui/route-error-page'
 
 export default function GlobalError({

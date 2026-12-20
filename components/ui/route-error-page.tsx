@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useTransition } from 'react'
 import type { Route } from 'next'
 import { StatusPage } from '@/components/ui/status-page'
-import { SYSTEM_COPY } from '@/lib/marketing/copy-barrel'
+import { SYSTEM_COPY } from '@/lib/marketing/copy/errors'
 
 const AuditShell = lazy(() => import('@/components/layout/audit-shell').then(module => ({ default: module.AuditShell })))
 const SiteShell = lazy(() => import('@/components/layout/site-shell').then(module => ({ default: module.SiteShell })))

@@ -282,14 +282,30 @@ describe('ConversionScripts consent', () => {
     expect((window as unknown as Record<string, unknown>)['ga-disable-G-TEST12345']).toBe(true)
   })
 
-  it('queues an ordinary landing without downloading Google until engagement', () => {
+  it.each(['/', '/pricing', '/blog/introducing-fixflags', '/docs/troubleshooting'])(
+    'queues %s without downloading Google until engagement', (path) => {
+      routeState.pathname = path
+      window.history.replaceState({}, '', path)
+      vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
+      render(<ConversionScripts />)
+      expect(window.dataLayer?.length).toBeGreaterThan(0)
+      expect(screen.queryByTestId('analytics-script')).not.toBeInTheDocument()
+      fireEvent.scroll(window)
+      fireEvent.keyDown(window, { key: 'Tab' })
+      expect(screen.getAllByTestId('analytics-script')).toHaveLength(1)
+    },
+  )
+
+  it('keeps a deferred view offline if the visitor declines before engaging', () => {
     vi.stubEnv('NEXT_PUBLIC_GA_ID', 'G-TEST12345')
+    routeState.pathname = '/docs/troubleshooting'
+    window.history.replaceState({}, '', routeState.pathname)
     render(<ConversionScripts />)
-    expect(window.dataLayer?.length).toBeGreaterThan(0)
-    expect(screen.queryByTestId('analytics-script')).not.toBeInTheDocument()
+    const decline = screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.necessaryOnly })
+    fireEvent.pointerDown(decline)
+    fireEvent.click(decline)
     fireEvent.scroll(window)
-    fireEvent.keyDown(window, { key: 'Tab' })
-    expect(screen.getAllByTestId('analytics-script')).toHaveLength(1)
+    expect(screen.queryByTestId('analytics-script')).not.toBeInTheDocument()
   })
 
   it('starts GA on arrival while keeping advertising and extra attribution off', async () => {

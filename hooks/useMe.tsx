@@ -15,7 +15,7 @@ import { AUTH } from '@/lib/marketing/copy/auth'
 import { parseApiErrorResponse } from '@/lib/api/parse-error'
 import { trackEvent } from '@/lib/analytics/events'
 import { fetchJsonWithDeadline } from '@/lib/api/client-request'
-import { meClaimResponseSchema, meResponseSchema, type MeUser } from '@/lib/auth/me-contract'
+import type { MeUser } from '@/lib/auth/me-contract'
 
 export type { MeUser } from '@/lib/auth/me-contract'
 
@@ -124,9 +124,13 @@ export function MeProvider({
       setState((current) => revision === sessionRevision.current ? { ...current, isLoading: true, error: null } : current)
     })
     requestRef.current = fetchJsonWithDeadline('/api/me', force ? { cache: 'no-store' } : {})
-      .then(({ response, body }) => {
+      .then(async ({ response, body }) => {
         if (!response.ok) throw new Error(AUTH.me.loadError)
-        const data = meResponseSchema.parse(body)
+        // The signed-out response has no account fields to validate. Only load
+        // the account schema for other payloads, including malformed responses.
+        const data = body && typeof body === 'object' && 'user' in body && body.user === null
+          ? { user: null }
+          : (await import('@/lib/auth/me-contract')).meResponseSchema.parse(body)
         if (revision !== sessionRevision.current) return null
         settledRef.current = true
         startTransition(() => {
@@ -169,6 +173,7 @@ export function MeProvider({
     setState((current) => ({ ...current, isLoading: true, error: null }))
     const pending = Promise.resolve().then(async () => {
       try {
+        const { meClaimResponseSchema } = await import('@/lib/auth/me-contract')
         const { response, body } = await fetchJsonWithDeadline('/api/me/claim', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
         })

@@ -26,6 +26,38 @@ test('the blog cover fits a small phone without widening its layout viewport', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
 })
 
+test('a mobile reader can search troubleshooting and navigate to another guide', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/docs/troubleshooting')
+  await expect(page.getByRole('heading', { level: 1, name: 'Troubleshooting' })).toBeVisible()
+  const search = page.getByRole('searchbox', { name: 'Search help and docs' })
+  await search.fill('Getting started')
+  await expect(page.getByRole('search').locator('a[href="/docs/getting-started"]')).toBeVisible()
+  await search.clear()
+  await page.getByRole('button', { name: 'Open documentation navigation' }).click()
+  await page.getByRole('dialog', { name: 'Documentation' }).getByRole('link', { name: 'Getting started' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Getting started' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Documentation' })).toBeHidden()
+})
+
+test('the mobile article cover loads once and reading progress follows the article', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  const covers: string[] = []
+  page.on('request', request => {
+    if (request.resourceType() === 'image' && request.url().includes('website-quality-cover')) covers.push(request.url())
+  })
+  await page.goto('/blog/introducing-fixflags')
+  const cover = page.locator('main figure img')
+  await expect(cover).toBeVisible()
+  await cover.evaluate(image => (image as HTMLImageElement).decode())
+  expect(covers).toHaveLength(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  const progress = page.getByRole('progressbar', { name: 'Article reading progress' })
+  await expect(progress).toHaveAttribute('aria-valuenow', '0')
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect(progress).toHaveAttribute('aria-valuenow', '100')
+})
+
 const widths = [320, 375, 768, 1280]
 
 for (const height of [900, 225]) {

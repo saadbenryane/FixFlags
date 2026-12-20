@@ -131,13 +131,15 @@ function AnalyticsForPage({ pathname, analyticsSuppressed }: { pathname: string 
 
   const gtagId = gaId || (enabled ? adsId : undefined)
 
-  // Keep the original landing view queued while the illustration and form load.
+  // Queue public page views while the visitor reads. Keep auth and reservation flows immediate.
   // Campaign arrivals and visitors who opted in start measurement immediately.
   const [started, setStarted] = useState(false)
   useEffect(() => {
     if (started || analyticsSuppressed || !googleReady || !gtagId || consent === undefined || consent === 'denied') return
     const params = new URLSearchParams(window.location.search)
-    if (pathname !== '/' || enabled || Array.from(params.keys()).some(key => /^(utm_|gclid$|fbclid$|wbraid$|gbraid$)/i.test(key))) {
+    const campaign = Array.from(params.keys()).some(key => /^(utm_|gclid$|fbclid$|wbraid$|gbraid$)/i.test(key))
+    const immediateFlow = pathname && (isAuthContinuationPath(pathname) || isWaitlistPath(pathname))
+    if (immediateFlow || enabled || campaign) {
       setStarted(true)
       return
     }

@@ -28,6 +28,7 @@ export function DocsNavigation({ onNavigate }: { onNavigate?: () => void }) {
                 <li key={page.path}>
                   <Link
                     href={page.path as Route}
+                    prefetch={false}
                     onClick={onNavigate}
                     aria-current={active ? 'page' : undefined}
                     className={cn(s.navLink, active && s.active)}

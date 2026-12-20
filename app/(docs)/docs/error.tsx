@@ -3,7 +3,8 @@
 import type { Route } from 'next'
 import { RouteErrorPage, type RouteErrorBoundaryProps } from '@/components/ui/route-error-page'
 import { TextLink } from '@/components/ui/text-link'
-import { HELP_CENTER, SYSTEM_COPY } from '@/lib/marketing/copy-barrel'
+import { HELP_CENTER } from '@/lib/marketing/copy/brand'
+import { SYSTEM_COPY } from '@/lib/marketing/copy/errors'
 
 export default function DocsError({
   error,

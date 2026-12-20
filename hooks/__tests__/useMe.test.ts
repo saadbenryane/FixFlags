@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MeProvider, useMe, type MeUser } from '../useMe'
@@ -35,7 +35,7 @@ describe('session lookup recovery', () => {
       second = result.current.claimAnonymous()
       refresh = result.current.refresh()
     })
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/me/claim', expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/me/claim', expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) })))
     const claimed = { user: account(), claimedCount: 1 }
     await act(async () => { finishClaim(Response.json(claimed)); await Promise.all([first, second, refresh]) })
     expect(await first).toEqual(claimed)
