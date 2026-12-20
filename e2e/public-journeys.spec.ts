@@ -9,7 +9,7 @@ import { CARE_HOME, HOMEPAGE_SAMPLE } from '@/lib/marketing/copy/care-homepage'
 import { AUDIT_ERRORS } from '@/lib/marketing/copy/errors'
 import { ANALYTICS_CONSENT_COPY } from '@/lib/marketing/copy/legal'
 import { PRICING } from '@/lib/marketing/copy/plans'
-import { PRICING_TIERS } from '@/lib/marketing/copy/pricing-page'
+import { PRICING_PAGE_FAQ, PRICING_TIERS } from '@/lib/marketing/copy/pricing-page'
 import { SITE_RESULTS_GATE as PREVIEW } from '@/lib/marketing/copy/site-results-gate'
 import { CHECK_VISITOR_HANDOFF } from '@/lib/audit/check-visitor-handoff'
 
@@ -227,6 +227,22 @@ test('/help/mcp redirects to the MCP guide', async ({ request }) => {
   const response = await request.get('/help/mcp', { maxRedirects: 0 })
   expect(response.status()).toBe(308)
   expect(response.headers()['location']).toMatch(/\/docs\/mcp$/)
+})
+
+test('keyboard focus stays visible on pricing questions', async ({ page }) => {
+  await page.goto('/pricing')
+  const question = page.getByRole('button', { name: PRICING_PAGE_FAQ[0].question, exact: true })
+  await question.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(question).toBeFocused()
+  await expect.poll(() => question.evaluate(element => {
+    const style = getComputedStyle(element)
+    return element.matches(':focus-visible') && (style.boxShadow !== 'none' ||
+      style.outlineStyle !== 'none' && style.outlineColor !== 'rgba(0, 0, 0, 0)' && parseFloat(style.outlineWidth) >= 2)
+  })).toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(question).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('auth and pricing entry points render without client errors', async ({ page }) => {

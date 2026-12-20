@@ -82,6 +82,8 @@ function readNavigation(input: { selectors?: string[]; openedBy?: string }) {
     try { const panel = document.querySelector(selector); return panel && !panel.matches(buttonSelector) ? [panel] : [] } catch { return [] }
   }) : [...new Set([...document.querySelectorAll('header nav,header [role="navigation"],nav[aria-label],[role="navigation"]'), ...declaredPanels])]
     .filter(element => !element.closest('footer') && !/pagination|breadcrumb/i.test(element.getAttribute('aria-label') ?? ''))
+    // A button-only switcher can be a navigation landmark without being a link menu.
+    .filter(element => element.querySelector('a[href]') || declaredToggle(element))
     .filter(element => dialogTriggers.length === 0 || visible(element) || declaredToggle(element))
     .filter((element, _, all) => !all.some(parent => parent !== element && parent.contains(element)))
   const dialogPanels = dialogTriggers.slice(0, 4).map(trigger => readPanel(null, toggleFor(trigger, 'dialog'), path(trigger)))
@@ -121,7 +123,10 @@ export async function collectMobileNavigation(page: Page, deadline: number, opti
       let clicked = false
       let current = original, opened = false, observed = true, reason = 'navigation_observed'
       if (!original.bounded || !available) { observed = false; reason = 'navigation_evidence_unavailable' }
-      else if (!original.toggle) {
+      else if (!original.toggle && original.links.length === 0) {
+        // A targeted recheck cannot verify links that disappeared.
+        observed = false; reason = 'navigation_evidence_unavailable'
+      } else if (!original.toggle) {
         // A responsive row can wrap and still expose every link without a toggle.
         opened = visibleBefore > 0 && visibleBefore === original.links.length
         reason = opened ? 'compact_navigation_visible' : 'mobile_menu_control_missing'

@@ -22,8 +22,9 @@ run('native mobile navigation', () => {
         : mode === 'partial' ? '<nav id="navigation"><a href="/one">One</a><a hidden href="/two">Two</a></nav>'
         : mode === 'compact' ? '<nav id="navigation" aria-label="Main"><a href="/one">One</a><a href="/two">Two</a></nav>'
         : '<' + (mode === 'portal' ? 'div' : 'nav') + ' id="navigation" aria-label="Main" hidden>' + links + '</' + (mode === 'portal' ? 'div' : 'nav') + '>'
+      const switcher = mode === 'compact' ? '<nav aria-label="View"><button>Overview</button><button>Details</button></nav>' : ''
       response.end('<html><head><title>Useful website service</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
-        '<body><header>' + button + (mode === 'portal' ? '' : panel) + '</header>' + (mode === 'portal' ? panel : '') +
+        '<body><header>' + button + (mode === 'portal' ? '' : panel) + '</header>' + switcher + (mode === 'portal' ? panel : '') +
         '<main><h1>Useful service for teams</h1><p>Review useful public information and choose the feature you need.</p></main>' +
         '<script>document.getElementById("opener")?.addEventListener(' + JSON.stringify(mode === 'touch-only' ? 'touchstart' : 'click') + ',()=>{' +
         (mode === 'mutation' ? 'fetch("/newsletter",{method:"POST",body:"probe"});' : '') +
@@ -41,6 +42,7 @@ run('native mobile navigation', () => {
           const observed = await collectMobileNavigation(session.page, Date.now() + 6000, { refusalCount: () => session.safetyRestrictions.length })
           const flags = mobileNavigationFlags(observed.observations, url)
           expect(observed.applicable, phase).toBe(true)
+          if (phase === 'compact') expect(observed.observations).toHaveLength(1)
           if (phase === 'missing' || phase === 'partial' || phase === 'noop' || phase === 'unmounted') expect(flags, phase).toHaveLength(1)
           else expect(flags, phase).toEqual([])
           expect(observed.complete, phase).toBe(!['unbound', 'unbound-lazy', 'mutation'].includes(phase))

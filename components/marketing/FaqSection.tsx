@@ -103,6 +103,7 @@ export function FaqSection({
             <AccordionItem
               key={item.question}
               value={anchor}
+              data-faq-item=""
               id={anchor}
               className={cn(
                 'scroll-mt-[var(--header-offset)] border-b-0',
