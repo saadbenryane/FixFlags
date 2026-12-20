@@ -2,7 +2,8 @@ import type { PageSpeedResult } from '../pagespeed'
 import { readCruxMetric, type CruxEvidence, type CruxMetric } from '../crux'
 import { describeFieldInp, type FieldInpMeasurement } from '../crux-api'
 import type { DeterministicFlag } from '../flag-types'
-import { PERFORMANCE_RESOURCE_THRESHOLDS, RESOURCE_REPAIR_RULE, resourceAuditContext, resourceCheckPolicy } from '../pagespeed-opportunities'
+import { PERFORMANCE_RESOURCE_THRESHOLDS } from '../performance-thresholds'
+import { RESOURCE_REPAIR_RULE, resourceAuditContext, resourceCheckPolicy } from '../pagespeed-opportunities'
 import { scopePerformanceFlags } from '../performance-measurement'
 
 function cruxSuffix(crux: CruxEvidence | null, metric: CruxMetric): string {

@@ -1,3 +1,4 @@
+import { PERFORMANCE_RESOURCE_THRESHOLDS as limits } from './performance-thresholds'
 import { ALL_CHECK_IDS } from '@/lib/audit/check-ids'
 import { AXE_GENERATED_CHECK_IDS } from './check-registry'
 import { ACCESSIBILITY_VERIFICATION_RULE } from './checks/accessibility-rules'
@@ -57,14 +58,10 @@ export const CHECK_ID_TO_RULE: Record<string, string> = {
     'Chrome DevTools Lighthouse or PageSpeed Insights, LCP should be under 2.5s.',
   'cls-critical': 'Lighthouse CLS should be 0.1 or lower.',
   'cls-poor': 'Lighthouse CLS should be 0.1 or lower.',
-  'render-blocking':
-    'Chrome DevTools Network, filter JS/CSS; blocking resources should not delay first paint.',
-  'unused-js-large':
-    'Chrome DevTools Coverage tab, unused JavaScript should be under 200KB.',
-  'unused-css-large':
-    'Chrome DevTools Coverage tab, unused CSS should be materially reduced.',
-  'unoptimized-images':
-    'Lighthouse should no longer flag unoptimized or non-modern image formats.',
+  'render-blocking': `A fresh desktop PageSpeed measurement should report at most ${limits.renderBlocking}ms of render-blocking savings.`,
+  'unused-js-large': `A fresh desktop PageSpeed measurement should report at most ${limits.unusedJavascript.toLocaleString('en-US')} bytes of unused JavaScript savings.`,
+  'unused-css-large': `A fresh desktop PageSpeed measurement should report at most ${limits.unusedCss.toLocaleString('en-US')} bytes of unused CSS savings.`,
+  'unoptimized-images': `A fresh desktop PageSpeed measurement should report at most ${limits.images.toLocaleString('en-US')} bytes of image delivery savings.`,
   'inp-critical': 'CrUX mobile p75 INP should be 200ms or lower in the same page or origin scope. Its trailing 28-day window cannot confirm an immediate repair.',
   'inp-poor': 'CrUX mobile p75 INP should be 200ms or lower in the same page or origin scope. Its trailing 28-day window cannot confirm an immediate repair.',
   'images-missing-alt':
@@ -149,10 +146,10 @@ export const CHECK_ID_TO_RULE: Record<string, string> = {
   'mobile-lcp-poor': 'PageSpeed Insights mobile LCP should be under 2.5s.',
   'mobile-cls-critical': 'Lighthouse mobile CLS should be 0.1 or lower.',
   'mobile-cls-poor': 'Lighthouse mobile CLS should be 0.1 or lower.',
-  'mobile-render-blocking': 'A fresh mobile PageSpeed measurement should report at most 500ms of render-blocking savings.',
-  'mobile-unused-js-large': 'A fresh mobile PageSpeed measurement should report at most 100,000 bytes of unused JavaScript savings.',
-  'mobile-unused-css-large': 'A fresh mobile PageSpeed measurement should report at most 50,000 bytes of unused CSS savings.',
-  'mobile-unoptimized-images': 'Fresh mobile image delivery measurements should report at most 50,000 bytes of image savings.',
+  'mobile-render-blocking': `A fresh mobile PageSpeed measurement should report at most ${limits.renderBlocking}ms of render-blocking savings.`,
+  'mobile-unused-js-large': `A fresh mobile PageSpeed measurement should report at most ${limits.unusedJavascript.toLocaleString('en-US')} bytes of unused JavaScript savings.`,
+  'mobile-unused-css-large': `A fresh mobile PageSpeed measurement should report at most ${limits.unusedCss.toLocaleString('en-US')} bytes of unused CSS savings.`,
+  'mobile-unoptimized-images': `A fresh mobile PageSpeed measurement should report at most ${limits.images.toLocaleString('en-US')} bytes of image delivery savings.`,
   'h1-generic':
     'H1 should describe a specific product outcome, not a generic welcome or AI-builder category headline.',
   'heading-hierarchy-missing':

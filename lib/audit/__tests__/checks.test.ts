@@ -64,7 +64,8 @@ import { ALL_CHECK_IDS, CHECK_ID_COUNT } from '@/lib/audit/check-ids'
 import { accountHandlers } from '@/lib/audit/progressive/accounts'
 import { accountCheckId } from '@/lib/sites/accounts/check-definitions'
 import { flagSchema } from '@/lib/audit/progressive/results'
-import { allCheckIdsHaveVerificationRules } from '@/lib/audit/verification-rules'
+import { resourceCheckPolicy } from '../pagespeed-opportunities'
+import { allCheckIdsHaveVerificationRules, CHECK_ID_TO_RULE } from '@/lib/audit/verification-rules'
 import type { PageLoadExperience } from '@/lib/audit/capture-metrics'
 import {
   healthyDesktopPs,
@@ -96,6 +97,18 @@ describe('audit check registry', () => {
   it('documents all deterministic checkIds', () => {
     assert.equal(ALL_CHECK_IDS.length, CHECK_ID_COUNT)
     assert.equal(new Set(ALL_CHECK_IDS).size, CHECK_ID_COUNT)
+  })
+
+  it('explains the measured PageSpeed savings limit on both devices', () => {
+    for (const check of ['unused-js-large', 'unused-css-large', 'unoptimized-images', 'render-blocking']) {
+      for (const device of ['desktop', 'mobile']) {
+        const id = device === 'mobile' ? 'mobile-' + check : check
+        const { threshold, unit } = resourceCheckPolicy(id)!
+        const expected = unit === 'ms' ? threshold + 'ms' : threshold.toLocaleString('en-US') + ' bytes'
+        expect(CHECK_ID_TO_RULE[id]).toContain(device + ' PageSpeed')
+        expect(CHECK_ID_TO_RULE[id]).toContain('at most ' + expected)
+      }
+    }
   })
 
   it('every checkId has a verification rule', () => {

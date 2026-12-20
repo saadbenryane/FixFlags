@@ -1,3 +1,4 @@
+import { PERFORMANCE_RESOURCE_THRESHOLDS } from './performance-thresholds'
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import { normalizeVerifierUrl } from '../improvements/verifier-scope'
@@ -30,7 +31,6 @@ export const resourceAuditsSchema = z.array(resourceAuditSchema).max(8).superRef
     context.addIssue({ code: 'custom', message: 'Duplicate resource audit identity' })
 })
 
-export const PERFORMANCE_RESOURCE_THRESHOLDS = { renderBlocking: 500, unusedJavascript: 100_000, unusedCss: 50_000, images: 50_000 } as const
 export const LEGACY_IMAGE_AUDITS = ['uses-optimized-images', 'uses-webp-images', 'uses-responsive-images', 'efficient-animated-content'] as const
 
 export const RESOURCE_REPAIR_RULE = 'PageSpeed resource observation v1: repeat the original provider audits, device, units and thresholds.'
