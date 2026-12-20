@@ -74,6 +74,7 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, observations: [{ check: 'page-response', result: 'attention', pageResponse }] }} />)
     expect(screen.getByText(body)).toBeVisible()
     expect(screen.getByText(C.saveNote)).toBeVisible()
+    expect(screen.getByText(/30-day preview/)).toBeVisible()
     expect(screen.getAllByText(/paid plan|paid monitoring/i)).toHaveLength(1)
     const recommendation = screen.getByText(action)
     expect(recommendation).toBeVisible()

@@ -11,25 +11,31 @@ type RecoveryDatabase = Pick<Prisma.TransactionClient, 'auditVerificationReceipt
 const SOURCE_BATCH_SIZE = 64
 const RECEIPT_BATCH_SIZE = 512
 
+export function recoveryReceiptTargets(flags: RecoveryFlag[]) {
+  const ids = new Set(flags.flatMap(flag => [flag.checkId,
+    ...readSupportingObservations(flag.supportingObservations)?.items.map(item => item.checkId) ?? [],
+  ]).flatMap(id => baseCheckId(id) ?? []))
+  const targets = new Set<string>()
+  for (const id of ids) {
+    targets.add('check:' + id)
+    if (Object.hasOwn(CHECK_REGISTRY, id)) targets.add('module:' + CHECK_REGISTRY[id].module)
+  }
+  for (const definition of SEARCH_DEFINITIONS) if (definition.checkIds.some(id => ids.has(id))) {
+    targets.add('module:search'); targets.add('module:search-' + definition.evaluator)
+    if (definition.evaluator === 'google') {
+      targets.add('module:search-google-index'); targets.add('module:search-google-performance')
+    }
+  }
+  return targets
+}
+
 /** Select candidate receipts for every original condition. Exact comparators
  * still decide recovery; unrelated collectors never enter the read. */
 export async function loadRecoveryExecutions(sources: RecoverySource[], database: RecoveryDatabase = prisma) {
   const byAudit = new Map<string, Set<string>>()
   for (const source of sources) {
-    const ids = new Set(source.flags.flatMap(flag => [flag.checkId,
-      ...readSupportingObservations(flag.supportingObservations)?.items.map(item => item.checkId) ?? [],
-    ]).flatMap(id => baseCheckId(id) ?? []))
     const targets = byAudit.get(source.auditId) ?? new Set<string>()
-    for (const id of ids) {
-      targets.add('check:' + id)
-      if (Object.hasOwn(CHECK_REGISTRY, id)) targets.add('module:' + CHECK_REGISTRY[id].module)
-    }
-    for (const definition of SEARCH_DEFINITIONS) if (definition.checkIds.some(id => ids.has(id))) {
-      targets.add('module:search'); targets.add('module:search-' + definition.evaluator)
-      if (definition.evaluator === 'google') {
-        targets.add('module:search-google-index'); targets.add('module:search-google-performance')
-      }
-    }
+    for (const key of recoveryReceiptTargets(source.flags)) targets.add(key)
     if (targets.size) byAudit.set(source.auditId, targets)
   }
   const sourcesByAudit = [...byAudit]

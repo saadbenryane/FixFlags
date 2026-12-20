@@ -4,6 +4,7 @@ import { Queue } from 'bullmq'
 import { prisma } from '@/lib/db'
 import { RECOVERY_KEY } from '@/lib/runtime/worker-wake.mjs'
 import { canPark, durableWork, queuedWork } from '../worker-demand'
+import { claimMaintenanceWake, previewBacklog } from '../preview-maintenance'
 import { createQueueRedis } from '../redis'
 
 const run = process.env.WORKER_DEMAND_DB_REQUIRED === 'true' ? describe : describe.skip
@@ -30,6 +31,28 @@ run('isolated PostgreSQL and Redis standby boundary', () => {
     expect(await canPark(redis)).toBe(false)
     await prisma.project.update({ where: { id: site.id }, data: { watchPausedAt: new Date() } })
     expect(await canPark(redis)).toBe(true)
+  })
+  it('wakes a parked worker for delayed cleanup without keeping browsers active or looping on failure', async () => {
+    const now = new Date()
+    const preview = await prisma.audit.create({ data: { url: 'https://example.test/', status: 'COMPLETED',
+      isPublic: false, includeAi: false, auditMode: 'SINGLE', executionSpec: { scope: 'SITE' },
+      anonymousClaimExpiresAt: new Date(+now + 86_400_000), updatedAt: now, previewArchiveAfter: now } })
+    try {
+      expect(await previewBacklog(now)).toEqual({ archives: 0, expiries: 0, objects: 0, ageMs: 0 })
+      const fresh = await previewBacklog(new Date(+now + 120_000))
+      expect(fresh.archives).toBe(1)
+      expect(await claimMaintenanceWake(redis, fresh)).toBe(false)
+      const overdue = await previewBacklog(new Date(+now + 3_600_000))
+      expect(await claimMaintenanceWake(redis, overdue)).toBe(true)
+      expect(await claimMaintenanceWake(redis, overdue)).toBe(false)
+      expect(await canPark(redis)).toBe(true)
+      const expired = await previewBacklog(new Date(+now + 2 * 86_400_000))
+      expect(expired).toMatchObject({ archives: 0, expiries: 1 })
+      await prisma.audit.update({ where: { id: preview.id }, data: { isPublic: true } })
+      expect((await previewBacklog(new Date(+now + 2 * 86_400_000))).expiries).toBe(0)
+    } finally {
+      await prisma.audit.delete({ where: { id: preview.id } })
+    }
   })
   it.each(['audit', 'audit-task-browser', 'uptime-probes', 'admin-operations'])('blocks sleep on waiting or delayed %s jobs', async name => {
     const queue = new Queue(name, { connection: redis })

@@ -41,7 +41,7 @@ export const BOARD_PREVIEW_COPY = {
   incomplete: 'Check incomplete',
   history: {
     summary: 'Saved summary',
-    detailsPruned: 'Detailed results were cleared for this older check.',
+    detailsPruned: 'Findings are saved. Detailed test logs were cleared for this older check.',
     recordedCheck: 'Recorded check', openRecordedCheck: 'Open recorded check',
     openRecordedCheckAt: (time: string) => `Open recorded check from ${time}`,
     scheduled: 'Scheduled check', manual: 'Manual check', other: 'Triggered check', afterFix: 'Check after a fix', failed: 'Check failed',

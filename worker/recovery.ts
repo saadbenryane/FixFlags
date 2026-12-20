@@ -1,5 +1,6 @@
 import { prisma } from '../lib/db'
 import { createQueueRedis } from '../lib/queue/redis'
+import { claimMaintenanceWake, previewBacklog } from '../lib/queue/preview-maintenance'
 import { hasDemand } from '../lib/queue/worker-demand'
 import { ensureWorkerAwake } from '../lib/queue/wake'
 import { ACTIVE_KEY, RECOVERY_KEY, STANDBY_KEY } from '../lib/runtime/worker-wake.mjs'
@@ -15,10 +16,17 @@ async function sweep() {
     // An interrupted worker leaves no standby receipt. A healthy active
     // consumer does its own scheduling. Expired receipts also run maintenance.
     const active = await redis.get(ACTIVE_KEY)
-    const wake = !active && (busy || !parked)
+    let wake = !active && (busy || !parked)
     if (wake) await ensureWorkerAwake()
+    // Never delay a visitor behind a maintenance query or its rate window.
+    const backlog = await previewBacklog()
+    if (backlog.ageMs >= 2 * 3_600_000) console.warn('Preview cleanup is overdue', backlog)
+    if (!active && !wake && await claimMaintenanceWake(redis, backlog)) {
+      await ensureWorkerAwake()
+      wake = true
+    }
     await redis.set(RECOVERY_KEY, '1', 'EX', 15 * 60)
-    console.log('Worker recovery sweep', { busy, active: Boolean(active), parked: Boolean(parked), wake })
+    console.log('Worker recovery sweep', { busy, active: Boolean(active), parked: Boolean(parked), wake, backlog })
   } finally {
     redis.disconnect()
     await prisma.$disconnect()

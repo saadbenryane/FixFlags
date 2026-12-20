@@ -102,7 +102,7 @@ export const SITE_RESULTS_GATE = {
   },
   signUp: 'Save this check for free',
   claim: 'Save this check to your account',
-  saveNote: 'See the full report and fix instructions. Monitoring stays off unless you enable it on a paid plan.',
+  saveNote: 'Save your report and fix instructions before this 30-day preview expires. Monitoring requires a paid plan.',
   savePendingNote: 'Keep this check in your account while it runs.',
   saveEmptyNote: 'Save this check to revisit it from your account.',
   saveFailedNote: 'Keep the available results and retry from your account.',

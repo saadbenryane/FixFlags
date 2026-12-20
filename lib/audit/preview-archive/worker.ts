@@ -5,31 +5,11 @@ import { logger } from '@/lib/logger'
 import { isR2Configured } from '@/lib/storage/r2'
 import { readPublicPreviewObservations } from '../checks/public-site-preview'
 import { executionTransaction, lockExecutionScope } from '../execution-ownership'
-import { PUBLIC_PREVIEW_RETRY } from '../public-preview-scope'
+import { ARCHIVE_BATCH_SIZE as BATCH, canArchive } from '../preview-policy'
 import { captureEvidence, compactEvidence } from './evidence'
 import { digest, pack, privateArchives, readVerified, type ArchiveStore } from './storage'
 
-const QUIET_MS = 60_000
 const LEASE_MS = 5 * 60_000
-const BATCH = 6
-
-function eligible(now: Date) {
-  return Prisma.sql`a."anonymousClaimExpiresAt" > ${now}
-    AND a."userId" IS NULL AND a."projectId" IS NULL AND a."planAtAdmission" IS NULL
-    AND a."auditMode" = 'SINGLE' AND NOT a."includeAi" AND NOT a."isPublic" AND a."scanAccessEncrypted" IS NULL
-    AND a.status IN ('COMPLETED', 'FAILED') AND a."updatedAt" <= ${new Date(now.getTime() - QUIET_MS)}
-    AND a."executionSpec"->>'scope' = 'SITE'
-    AND (a."parentId" IS NULL OR a."executionSpec"->>'publicPreviewRetry' = ${PUBLIC_PREVIEW_RETRY})
-    AND (a."executionLeaseUntil" IS NULL OR a."executionLeaseUntil" <= ${now})
-    AND NOT EXISTS (SELECT 1 FROM share_links s WHERE s."auditId" = a.id)
-    AND NOT EXISTS (SELECT 1 FROM provisional_sites p WHERE p."primaryAuditId" = a.id AND p."claimedProjectId" IS NOT NULL)
-    AND NOT EXISTS (SELECT 1 FROM audit_pipeline_events e WHERE e."auditId" = a.id AND starts_with(e.event, 'protected_'))
-    AND NOT EXISTS (SELECT 1 FROM improvement_occurrences i WHERE i."auditId" = a.id)
-    AND NOT EXISTS (SELECT 1 FROM flags f JOIN flag_feedback b ON b."flagId" = f.id WHERE f."auditId" = a.id)
-    AND NOT EXISTS (SELECT 1 FROM audit_execution_tasks t WHERE t."auditId" = a.id AND
-      (t."workState" = 'RUNNING' OR t."workLeaseUntil" > ${now} OR
-       (a.status = 'COMPLETED' AND t."workState" IN ('WAITING','READY','RETRY_WAIT'))))`
-}
 
 async function archive(auditId: string, now: Date, lease: Date, store: ArchiveStore, signal?: AbortSignal) {
   const snapshot = await captureEvidence(prisma, auditId)
@@ -45,7 +25,7 @@ async function archive(auditId: string, now: Date, lease: Date, store: ArchiveSt
   return executionTransaction(async tx => {
     if (!await lockExecutionScope(tx, auditId, { skipLocked: true })) return false
     const [audit] = await tx.$queryRaw<{ url: string }[]>`
-      SELECT a.url FROM audits a WHERE a.id = ${auditId} AND a."previewArchiveAfter" = ${lease} AND ${eligible(now)}`
+      SELECT a.url FROM audits a WHERE a.id = ${auditId} AND a."previewArchiveAfter" = ${lease} AND ${canArchive(now)}`
     if (!audit || await captureEvidence(tx, auditId) !== snapshot) return false
     const observations = await readPublicPreviewObservations(tx, { auditId, pageUrl: audit.url })
     const latest = await tx.auditPipelineEvent.findFirst({ where: { auditId, event: 'projection_changed' },
@@ -57,14 +37,12 @@ async function archive(auditId: string, now: Date, lease: Date, store: ArchiveSt
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
 }
 
-export async function runPreviewArchives({ now = new Date(), signal, store = privateArchives }:
-  { now?: Date; signal?: AbortSignal; store?: ArchiveStore } = {}) {
+async function archiveBatch(now: Date, store: ArchiveStore, signal?: AbortSignal) {
   let archived = 0, failed = 0, removed = 0
-  if (signal?.aborted || (store === privateArchives && !isR2Configured())) return { archived, failed, removed }
   const lease = new Date(now.getTime() + LEASE_MS)
   const ready = await prisma.$queryRaw<{ id: string }[]>`
     UPDATE audits SET "previewArchiveAfter" = ${lease} WHERE id IN (
-      SELECT a.id FROM audits a WHERE a."previewArchiveAfter" <= ${now} AND ${eligible(now)}
+      SELECT a.id FROM audits a WHERE a."previewArchiveAfter" <= ${now} AND ${canArchive(now)}
       ORDER BY a."previewArchiveAfter", a.id LIMIT ${BATCH} FOR UPDATE OF a SKIP LOCKED
     ) RETURNING id`
   for (const { id } of ready) {
@@ -94,5 +72,21 @@ export async function runPreviewArchives({ now = new Date(), signal, store = pri
       logger.warn('Preview archive deletion deferred')
     }
   }
-  return { archived, failed, removed }
+  return { archived, failed, removed, full: ready.length === BATCH || detached.length === BATCH * 2 }
+}
+
+// Catch up after sleep without leasing a large queue or retrying a failed
+// provider in a tight loop. Each upload still has its own verified commit.
+export async function runPreviewArchives({ now = new Date(), signal, store = privateArchives }:
+  { now?: Date; signal?: AbortSignal; store?: ArchiveStore } = {}) {
+  const totals = { archived: 0, failed: 0, removed: 0 }
+  if (store === privateArchives && !isR2Configured()) return totals
+  for (let i = 0; i < 3 && !signal?.aborted; i++) {
+    const batch = await archiveBatch(now, store, signal)
+    totals.archived += batch.archived
+    totals.failed += batch.failed
+    totals.removed += batch.removed
+    if (!batch.full || batch.failed) break
+  }
+  return totals
 }

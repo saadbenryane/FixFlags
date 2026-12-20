@@ -28,6 +28,19 @@ function customerReferences(summary: FlagDiffSummary) {
 }
 type RecordedSiteResult = { assessment: SiteAssessment; findings: FlagDiffSummary['newIssues'] | null }
 
+export function validateRecordedConclusion(facts: ReturnType<typeof readFlagComparisonFacts>,
+  executionSpec: Prisma.JsonValue, completedAt: Date | null) {
+  const spec = readExecutionSpec(executionSpec)
+  const saved = recordedSiteAssessmentSchema.parse(facts.siteAssessment)
+  if (!spec || !['SITE', 'CATEGORY'].includes(spec.scope) || saved.specHash !== specHash(executionSpec) ||
+    saved.assessment.checkedAt !== completedAt?.toISOString()) throw new Error('Recorded assessment scope changed')
+  const summary = facts.summary
+  const savedFindings = saved.customerFlags.map(item => summary[item.group][item.index])
+  if (savedFindings.some(item => !item || hasUnavailableFlagEvidence(item)) ||
+    saved.assessment.completeness === 'FULL' && !comparisonEvidenceComplete(summary)) throw new Error('Recorded finding evidence changed')
+  return { saved, savedFindings }
+}
+
 /** Read the published conclusion without applying today's detector definitions.
  * Legacy receipts retain the existing evidence-based interpretation. */
 export function projectRecordedSiteResult(input: {
@@ -44,13 +57,7 @@ export function projectRecordedSiteResult(input: {
     try {
       facts = readFlagComparisonFacts(publication.detail, audit)
       if (facts.siteAssessment !== undefined) {
-        const saved = recordedSiteAssessmentSchema.parse(facts.siteAssessment)
-        if (!spec || !['SITE', 'CATEGORY'].includes(spec.scope) || saved.specHash !== specHash(executionSpec) ||
-          saved.assessment.checkedAt !== audit.completedAt?.toISOString()) throw new Error('Recorded assessment scope changed')
-        const summary = facts.summary
-        const savedFindings = saved.customerFlags.map(item => summary[item.group][item.index])
-        if (savedFindings.some(item => !item || hasUnavailableFlagEvidence(item)) ||
-          saved.assessment.completeness === 'FULL' && !comparisonEvidenceComplete(summary)) throw new Error('Recorded finding evidence changed')
+        const { saved, savedFindings } = validateRecordedConclusion(facts, executionSpec, audit.completedAt)
         findings = savedFindings
         if (status === 'COMPLETED' && audit.status === 'COMPLETED') {
           const observationTimes = coverageObservationTimes(audit.verifierExecutions, pageScope)
