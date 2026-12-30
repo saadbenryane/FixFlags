@@ -1,3 +1,4 @@
+import { linkFailureSchema } from './link-failure'
 import { currentAccessibilityObservation, currentControlNameObservation } from './accessibility-rules'
 import { z } from 'zod'
 import { CHECK_OBSERVATION_REASONS, currentPageResponseObservation, type CheckAssertion } from './assertion'
@@ -37,6 +38,7 @@ export const checkAssertionSchema = z.object({
   libraryResponseQualified: z.literal(true).optional(),
   pageResponseQualified: z.literal(true).optional(),
   pageResponse: pageResponseFactSchema.optional(),
+  linkFailure: linkFailureSchema.optional(),
   // A discovery batch can reuse responses from different collection times.
   destinationCollectedAt: z.string().datetime().optional(),
   measurements: z.array(z.object({ context: z.string().min(1).max(4200), passed: z.boolean(),

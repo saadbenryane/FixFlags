@@ -27,4 +27,5 @@ export const PRO_MONITORING = {
   details: 'Compare plans',
 } as const
 
-export const PRO_FEATURES = [PRO_MONITORING.deploys, PRO_MONITORING.weekly, PRO_MONITORING.alerts, PRO_MONITORING.uptime] as const
+export const PRO_FEATURE_KEYS = ['deploys', 'weekly', 'alerts', 'uptime'] as const
+export const PRO_FEATURES = PRO_FEATURE_KEYS.map(key => PRO_MONITORING[key])

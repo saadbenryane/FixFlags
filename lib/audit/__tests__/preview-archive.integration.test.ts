@@ -1,3 +1,7 @@
+import { readPublicPreviewObservations } from '../checks/public-site-preview'
+import { discoveryObservations } from '../progressive/discovery'
+import { loadSiteResultsGate } from '@/lib/sites/application/results-gate'
+import type { SiteRecord } from '@/lib/sites/types'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { runPreviewArchives } from '../preview-archive/worker'
@@ -58,6 +62,38 @@ database('private preview archives on disposable PostgreSQL', () => {
     } })
     await restoreReports([report])
     if (interrupt) throw new Error('Claim interrupted')
+  })
+
+  it('keeps only the confirmed action and response across compaction and report restoration', async () => {
+    const auditId = await seed()
+    const pageUrl = 'https://preview.example.test/'
+    const url = pageUrl + 'join?token=private'
+    const task = await prisma.auditExecutionTask.create({ data: { auditId, pageUrl, targetKey: 'task:discovery',
+      source: 'EXECUTION', status: 'PENDING', workKind: 'discovery', workState: 'READY' } })
+    const execution = { auditId, taskId: task.id, collectedAt: new Date().toISOString(), checkVersions: { 'broken-internal-links': 1 } }
+    const [{ receipt }] = discoveryObservations([{ kind: 'destination', url, sources: [pageUrl],
+      confirmFailure: true, actions: [{ pageUrl, action: 'Get started' }] }],
+      [{ url, outcome: 'not_found', status: 404, shouldFlagDead: true,
+        repeat: { initial: 'not_found', initialStatus: 404, outcome: 'not_found', status: 404 } }], execution)
+    await prisma.auditVerificationReceipt.create({ data: { auditId, pageUrl, targetKey: 'module:seo',
+      scopeKey: 'page:' + pageUrl + ':public-links:first:batch:0', source: 'DETERMINISTIC',
+      taskId: task.id, status: 'COMPLETED', detail: receipt } })
+    const read = () => readPublicPreviewObservations(prisma, { auditId, pageUrl })
+    expect(await read()).toEqual([])
+    await prisma.auditExecutionTask.update({ where: { id: task.id }, data: { status: 'COMPLETED', workState: 'COMPLETED' } })
+    const expected = [{ check: 'link-failure', result: 'attention',
+      linkFailure: { action: 'Get started', response: { kind: 'not_found', status: 404 } } }]
+    expect(await read()).toEqual(expected)
+    expect(await runPreviewArchives({ now: now(), store })).toMatchObject({ archived: 1 })
+    const archive = await prisma.previewArchive.findUniqueOrThrow({ where: { auditId } })
+    expect(archive.observations).toEqual([])
+    const site: SiteRecord = { kind: 'provisional', primaryAuditId: auditId, url: pageUrl, siteId: 'p_preview',
+      name: 'Preview', canonicalHost: 'preview.example.test', projectId: null, provisionalSiteId: 'preview', userId: null,
+      watchInterval: null, watchNextRunAt: null, watchPausedAt: null, watchLastRunAt: null, watchLastError: null, watchConsecutiveFailures: 0 }
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual(expected)
+    vi.spyOn(privateArchives, 'read').mockImplementation(store.read)
+    await restore(auditId)
+    expect(await read()).toEqual(expected)
   })
 
   it('leaves a ready preview intact until the last worker releases its task', async () => {

@@ -1,3 +1,4 @@
+import { linkFailureSchema } from '@/lib/audit/checks/link-failure'
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { readPublicPreviewObservations } from '@/lib/audit/checks/public-site-preview'
@@ -15,13 +16,13 @@ export function siteResultsGateState(status: string | null | undefined): SiteRes
   return 'running'
 }
 
-const archiveFields = { observations: true, lastActivityAt: true } as const
+const archiveFields = { observations: true, linkFailure: true, lastActivityAt: true } as const
 const previewFields = { url: true, startedAt: true, previewArchiveAfter: true, previewArchive: { select: archiveFields } } as const
 
 type EvidenceSource = {
   url: string
   previewArchiveAfter: Date | null
-  previewArchive: { observations: unknown, lastActivityAt: Date | null } | null
+  previewArchive: { observations: unknown, linkFailure: unknown, lastActivityAt: Date | null } | null
 }
 
 async function readEvidence(auditId: string, audit: EvidenceSource, settled: boolean) {
@@ -32,7 +33,11 @@ async function readEvidence(auditId: string, audit: EvidenceSource, settled: boo
     // Compaction can commit between reading the check and reading its receipts.
     archive = await prisma.previewArchive.findUnique({ where: { auditId }, select: archiveFields })
   }
-  return { observations: archive ? previewObservations.parse(archive.observations) : [], lastActivityAt: archive?.lastActivityAt }
+  const observations = archive ? previewObservations.parse(archive.observations) : []
+  if (archive?.linkFailure != null) observations.push({
+    check: 'link-failure', result: 'attention', linkFailure: linkFailureSchema.parse(archive.linkFailure),
+  })
+  return { observations, lastActivityAt: archive?.lastActivityAt }
 }
 
 /** Compare only the admitted retry of this exact private URL. Never return either URL or the parent ID. */

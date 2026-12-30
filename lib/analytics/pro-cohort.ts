@@ -34,6 +34,8 @@ export async function proCohort(now = new Date()) {
       COUNT(*) FILTER (WHERE mature AND EXISTS (SELECT 1 FROM billing_ledger_entries b
         WHERE b."userId" = buyers."userId" AND b."subscriptionId" = buyers."subscriptionId"
         AND b.kind = 'INVOICE_PAYMENT' AND b.status = 'SUCCEEDED' AND b."amountMinor" > 0
+        AND b.recurring AND b."planAtPayment" = 'BUILDER' AND lower(b.currency) = 'usd'
+        AND b."paymentReference" IS NOT NULL AND b."paymentReference" <> buyers."paymentReference"
         AND b."occurredAt" > paid_at AND b."occurredAt" <= ${now}))::int AS "repeatPayment"
     FROM buyers`
   return result

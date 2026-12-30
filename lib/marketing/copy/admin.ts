@@ -50,6 +50,13 @@ export const ADMIN_COPY = {
     firstPreviewSample: (available: number, tracked: number) => `${available.toLocaleString()} of ${tracked.toLocaleString()} tracked starts`,
     firstPreviewMeaning: 'Preview timing runs from admission to the first page observation available in the public preview.',
     completionMeaning: 'Completion records finished analysis, not customer usefulness. Owner feedback, copied handoffs, published changes, verified recovery and monitoring return require separate evidence.',
+    qualifyingSchedules: 'Distinct settled schedules',
+    scheduleQuality: ({ onTimePercent, comparablePercent, late, missingTiming }: {
+      onTimePercent: number | null, comparablePercent: number | null, late: number, missingTiming: number
+    }) => {
+      const rate = (value: number | null) => value === null ? 'Awaiting evidence' : `${value}%`
+      return `On time: ${rate(onTimePercent)}. Full comparable coverage: ${rate(comparablePercent)}. Target: 99% each. Late: ${late}. Timing unavailable: ${missingTiming}.`
+    },
     watchCoverageTitle: 'Coverage from completed Watch work',
     watchMissingExecution: (count: number) => `${count.toLocaleString()} ${count === 1 ? 'request' : 'requests'} without a linked execution`,
     watchAnalysisCoverage: {

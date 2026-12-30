@@ -2,22 +2,7 @@ import type { Plan, SubscriptionStatus } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { TIER_1_CAP, TIER_2_CAP, TIER_PERCENT } from '@/lib/billing/discount-tiers'
 import { pct } from '@/lib/admin/date-ranges'
-
-/**
- * Waitlist conversion analytics for the launch promise: how many waitlist
- * signups convert to paid plans, by discount tier, and whether the 500/500
- * discount caps are filling.
- *
- * "Purchased" is derived from Stripe-backed account state (plan + subscription
- * status), matching the checkout webhook's paid-entitlement rule, rather than
- * from the waitlist row's convertedAt stamp alone. convertedAt is written once
- * on first payment and never cleared on cancellation; the Stripe fields reflect
- * the current paid state.
- *
- * Tier snapshot at join time: 1 = first 500 (25% off), 2 = next 500 (15% off),
- * null = list price. Caps are per plan (Pro and Team each have their own
- * 500/500 slots).
- */
+import { getEnv } from '@/lib/env'
 
 export type WaitlistTier = 1 | 2 | null
 
@@ -29,8 +14,7 @@ export const WAITLIST_PLANS: Plan[] = ['BUILDER', 'TEAM']
 export const TIER_2_SLOTS = TIER_2_CAP - TIER_1_CAP
 
 export function tierLabel(tier: WaitlistTier): string {
-  if (tier === 1) return 'T1 · 25% off'
-  if (tier === 2) return 'T2 · 15% off'
+  if (tier) return `T${tier} · ${TIER_PERCENT[tier]}% off`
   return 'No tier (list)'
 }
 
@@ -44,23 +28,6 @@ export function tierSlotCap(tier: WaitlistTier): number | null {
   if (tier === 1) return TIER_1_CAP
   if (tier === 2) return TIER_2_SLOTS
   return null
-}
-
-/**
- * Paid entitlement mirrors the Stripe checkout webhook
- * (app/api/webhooks/stripe/route.ts hasPaidEntitlement): ACTIVE and TRIALING
- * subscriptions hold paid access. PAST_DUE / CANCELED / UNPAID do not count as
- * currently purchased.
- */
-export function isPaidSubscription(status: SubscriptionStatus): boolean {
-  return status === 'ACTIVE' || status === 'TRIALING'
-}
-
-export function isPurchased(user: {
-  plan: Plan
-  subscriptionStatus: SubscriptionStatus
-}): boolean {
-  return user.plan !== 'FREE' && isPaidSubscription(user.subscriptionStatus)
 }
 
 export interface WaitlistEntryStats {
@@ -100,7 +67,7 @@ export interface CapRow {
   tierLabel: string
   /** Slot cap: 500 for tier 1, 500 for tier 2, null past the caps. */
   cap: number | null
-  /** Slots claimed by waitlist members at join time. */
+  /** Allocated positions, including guests and historical reservations. */
   claimed: number
   /** Remaining capacity, 0 once a tier is full. */
   remaining: number
@@ -112,10 +79,6 @@ export interface FunnelStage {
   key: 'signups' | 'invited' | 'purchased' | 'active'
   label: string
   count: number
-  /** Drop from the previous stage (negative = drop-off, 0 for the first stage). */
-  delta: number
-  /** Percentage of the previous stage that dropped before this one. */
-  dropOffPercent: number
 }
 
 export interface WaitlistConversionData {
@@ -123,43 +86,6 @@ export interface WaitlistConversionData {
   conversionRows: ConversionRow[]
   capRows: CapRow[]
   funnel: FunnelStage[]
-}
-
-export function toWaitlistEntryStats(entry: {
-  id: string
-  email: string | null
-  plan: Plan
-  joinedAt: Date
-  invitedAt: Date | null
-  convertedAt: Date | null
-  source: string | null
-  campaign: string | null
-  discountTier: number | null
-  user: {
-    email: string
-    plan: Plan
-    subscriptionStatus: SubscriptionStatus
-    audits: Array<{ id: string }>
-  }
-}): WaitlistEntryStats {
-  const purchased = isPurchased(entry.user)
-  return {
-    id: entry.id,
-    email: entry.email,
-    accountEmail: entry.user.email,
-    plan: entry.plan,
-    tier: entry.discountTier,
-    joinedAt: entry.joinedAt,
-    invitedAt: entry.invitedAt,
-    convertedAt: entry.convertedAt,
-    source: entry.source,
-    campaign: entry.campaign,
-    subscriptionStatus: entry.user.subscriptionStatus,
-    currentPlan: entry.user.plan,
-    completedAudits: entry.user.audits.length,
-    purchased,
-    active: purchased && entry.user.audits.length >= 1,
-  }
 }
 
 function entriesFor(entries: WaitlistEntryStats[], plan: Plan, tier: WaitlistTier) {
@@ -191,13 +117,15 @@ export function buildConversionRows(entries: WaitlistEntryStats[]): ConversionRo
 }
 
 /** Cap fill status per plan x tier: claimed slots, remaining capacity, fill %. */
-export function buildCapRows(entries: WaitlistEntryStats[]): CapRow[] {
+export function buildCapRows(positions: { plan: Plan, lastPosition: number }[]): CapRow[] {
   const rows: CapRow[] = []
   for (const plan of WAITLIST_PLANS) {
     for (const tier of WAITLIST_TIERS) {
       const cap = tierSlotCap(tier)
       if (cap === null) continue
-      const claimed = entriesFor(entries, plan, tier).length
+      const allocated = positions.find(row => row.plan === plan)?.lastPosition ?? 0
+      const start = tier === 1 ? 0 : TIER_1_CAP
+      const claimed = Math.min(cap, Math.max(0, allocated - start))
       rows.push({
         plan,
         tier,
@@ -212,36 +140,14 @@ export function buildCapRows(entries: WaitlistEntryStats[]): CapRow[] {
   return rows
 }
 
-/**
- * Funnel bottleneck stages: waitlist signup -> invited -> plan purchase ->
- * active use (purchased with at least one completed check).
- */
+// An invitation is optional, so these counts do not form a sequential funnel.
 export function buildFunnel(entries: WaitlistEntryStats[]): FunnelStage[] {
-  const counts = {
-    signups: entries.length,
-    invited: entries.filter((entry) => entry.invitedAt !== null).length,
-    purchased: entries.filter((entry) => entry.purchased).length,
-    active: entries.filter((entry) => entry.active).length,
-  }
-  const order: Array<FunnelStage['key']> = ['signups', 'invited', 'purchased', 'active']
-  const labels: Record<FunnelStage['key'], string> = {
-    signups: 'Waitlist signups',
-    invited: 'Invited',
-    purchased: 'Purchased plan',
-    active: 'Active use (paid + ≥1 check)',
-  }
-  return order.map((key, index) => {
-    const count = counts[key]
-    const previous = index === 0 ? count : counts[order[index - 1]]
-    const delta = count - previous
-    return {
-      key,
-      label: labels[key],
-      count,
-      delta,
-      dropOffPercent: index === 0 ? 0 : pct(Math.max(0, previous - count), previous),
-    }
-  })
+  return [
+    { key: 'signups', label: 'Account signups', count: entries.length },
+    { key: 'invited', label: 'Invited', count: entries.filter(entry => entry.invitedAt !== null).length },
+    { key: 'purchased', label: 'First payment', count: entries.filter(entry => entry.purchased).length },
+    { key: 'active', label: 'Checked after payment', count: entries.filter(entry => entry.active).length },
+  ]
 }
 
 /** Escaped CSV cell, matching the waitlist export convention. */
@@ -328,35 +234,31 @@ export function waitlistEntryStatsToCsv(entries: WaitlistEntryStats[]): string {
   return [headers.join(','), ...lines].join('\n')
 }
 
-/**
- * Load every paid-plan waitlist entry with the Stripe-backed account state
- * needed for conversion and cap analytics. Computed in memory so the pure
- * aggregation functions stay trivially testable.
- */
+// Count gross first payments for the selected plan. Trials, grants, unrelated
+// purchases and checks run before the invoice do not establish paid usage.
 export async function getWaitlistConversionData(): Promise<WaitlistConversionData> {
-  const rawEntries = await prisma.paidPlanWaitlistEntry.findMany({
-    where: { plan: { in: WAITLIST_PLANS } },
-    orderBy: [{ plan: 'asc' }, { joinedAt: 'asc' }],
-    include: {
-      user: {
-        select: {
-          email: true,
-          plan: true,
-          subscriptionStatus: true,
-          audits: {
-            where: { status: 'COMPLETED' },
-            select: { id: true },
-          },
-        },
-      },
-    },
-  })
-
-  const entries = rawEntries.map(toWaitlistEntryStats)
-  return {
-    entries,
-    conversionRows: buildConversionRows(entries),
-    capRows: buildCapRows(entries),
-    funnel: buildFunnel(entries),
-  }
+  const [entries, positions] = await prisma.$transaction([
+    prisma.$queryRaw<WaitlistEntryStats[]>`
+      SELECT e.id, e.email, u.email AS "accountEmail", e.plan, e."discountTier" AS tier,
+        e."joinedAt", e."invitedAt", e."convertedAt", e.source, e.campaign,
+        u."subscriptionStatus", u.plan AS "currentPlan", checks.total AS "completedAudits",
+        payment.paid_at IS NOT NULL AS purchased, checks.total > 0 AS active
+      FROM paid_plan_waitlist_entries e JOIN users u ON u.id = e."userId"
+      LEFT JOIN LATERAL (
+        SELECT min(b."occurredAt") AS paid_at FROM billing_ledger_entries b
+        WHERE b."userId" = e."userId" AND b."planAtPayment" = e.plan
+          AND b.kind = 'INVOICE_PAYMENT' AND b.status = 'SUCCEEDED' AND b.recurring
+          AND b."amountMinor" > 0 AND b."subscriptionId" IS NOT NULL AND lower(b.currency) = 'usd'
+          AND b."occurredAt" >= e."joinedAt" AND b."occurredAt" <= now()
+      ) payment ON true
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS total FROM audits a WHERE a."userId" = e."userId"
+          AND a.status = 'COMPLETED' AND a."startedAt" >= payment.paid_at AND a."completedAt" <= now()
+      ) checks
+      WHERE e.plan IN ('BUILDER', 'TEAM') AND u.role = 'user'
+        AND u.id <> ALL(${getEnv().ADMIN_USER_IDS}::text[])
+      ORDER BY e.plan, e."joinedAt", e.id`,
+    prisma.waitlistPosition.findMany({ select: { plan: true, lastPosition: true } }),
+  ], { isolationLevel: 'RepeatableRead' })
+  return { entries, conversionRows: buildConversionRows(entries), capRows: buildCapRows(positions), funnel: buildFunnel(entries) }
 }

@@ -61,6 +61,7 @@ describe('Watch launch readiness', () => {
       run(1, { context: context(300000) }), run(2, { context: context(300001), assessments: [] }),
       run(3, { audit: { ...run(3).audit!, reportCompleteness: 'PARTIAL' } }),
     ] })
+    expect(report.metrics.qualifyingSchedules).toBe(0)
     expect(report.metrics.scheduleQuality).toMatchObject({ onTime: 1, late: 1, missingTiming: 1,
       onTimePercent: 33.33, fullComparable: 1, comparablePercent: 33.33 })
   })
@@ -90,6 +91,11 @@ describe('Watch launch readiness', () => {
       },
     })
 
+    for (const item of runs) {
+      const time = item.requestedAt.getTime()
+      item.context = { scheduled: { version: 1, targetHash: 'a'.repeat(64), interval: 'weekly', everyMinutes: null,
+        scheduledAt: time, attemptedAt: time, nextRunAt: time + 604800000, failures: 0 } }
+    }
     const readiness = calculateWatchLaunchReadiness({
       asOf: AS_OF,
       firstWatchRequestedAt: new Date('2026-09-20T11:59:59.000Z'),
@@ -97,6 +103,11 @@ describe('Watch launch readiness', () => {
     })
 
     expect(readiness.status).toBe('passed')
+    const replay = calculateWatchLaunchReadiness({ asOf: AS_OF, firstWatchRequestedAt: new Date('2026-09-20'),
+      runs: [...runs.slice(0, 99), { ...runs[0], id: 'retry', audit: run(102).audit },
+        { ...runs[99], audit: runs[1].audit }, { ...runs[99], audit: null }, run(100), run(101, { requestedAt: AS_OF })] })
+    expect(replay.metrics.qualifyingSchedules).toBe(99)
+    expect(replay.gates.sample.status).toBe('collecting')
     expect(readiness.metrics).toMatchObject({
       scheduledExecutions: 100,
       terminalCompletionRate: 100,
@@ -182,6 +193,7 @@ describe('Watch launch readiness', () => {
     expect(evaluate(2).gates.notificationRecords.status).toBe('failed')
     expect(evaluate(2).metrics.durableNotificationRecords).toBe(0)
     expect(evaluate(3).gates.notificationRecords.status).toBe('passed')
+    expect(evaluate(3).gates.providerAcceptance.status).toBe('failed')
     expect(evaluate(3).metrics).toMatchObject({ durableNotificationRecords: 1, sentNotifications: 0 })
   })
 

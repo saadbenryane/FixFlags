@@ -580,7 +580,7 @@ export async function executeTask(rawJob: unknown, handlers: Map<string, TaskHan
             ...(result.continuation ? { workToken: null, workAttempts: 0, workRecoveryUntil: null, workRetryAt: new Date(),
               workDispatchState: 'PENDING', workDispatchLeaseUntil: null } : {}),
           } })
-          if (handler.kind === 'check' && !result.continuation) await recordTaskPreview(context, tx)
+          if ((handler.kind === 'check' || handler.kind === 'discovery') && !result.continuation) await recordTaskPreview(context, tx)
           if (handler.kind === 'prescription') await settlePrescriptionAudit(tx, job.auditId)
           await recordProgress(tx, job.auditId, { taskId: task.id, kind: handler.kind, state: result.continuation ? 'READY' : 'COMPLETED', observationReference: task.id })
           check()

@@ -145,6 +145,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
         : view.state === 'failed' ? [C.failed.title, C.failed.body(view.host)]
           : queued ? [C.queued.title(view.host), C.queued.body] : [C.running.title(view.host), C.running.body]
   const saveNote = view.state === 'failed' ? C.saveFailedNote
+    : observations.some(item => item.check === 'link-failure') ? C.saveLinkNote
     : hasObservations ? C.saveNote : running ? C.savePendingNote : C.saveEmptyNote
 
   async function requestPreviewRecheck(auditId: string, control: HTMLButtonElement) {

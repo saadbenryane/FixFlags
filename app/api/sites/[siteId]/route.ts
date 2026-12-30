@@ -38,8 +38,10 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
     const view = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
     const version = request.headers.get(SITE_PREVIEW_VERSION_HEADER)
     if (version === SITE_PREVIEW_VERSION) return NextResponse.json(view)
-    // Older tabs validate a strict payload. V2 supports rechecks but has no comparison.
-    return NextResponse.json({ ...view, previousPage: undefined,
+    // Preserve the strict observation vocabulary of tabs opened before link previews.
+    const observations = view.observations?.filter(item => item.check !== 'link-failure')
+    if (version === '3') return NextResponse.json({ ...view, observations })
+    return NextResponse.json({ ...view, observations, previousPage: undefined,
       retryAuditId: version === '2' || view.state !== 'ready' ? view.retryAuditId : undefined })
   }
   if (scope === 'preview') {

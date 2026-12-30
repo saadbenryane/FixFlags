@@ -9,6 +9,8 @@ supersedes: []
 
 ## December relaunch
 
+Start with the [December 29 shipping plan](docs/product/shipping-plan-2026-12-29.md) for the free repair journey, remaining evidence and paid pilot decisions.
+
 Use the [completion plan](docs/product/completion-plan.md), [relaunch sequence](docs/product/relaunch-review.md) and [live work ledger](docs/product/relaunch-progress.md). Keep paid entry closed until applicable commercial gates and delivery evidence pass. Treat the older delivery notes below as background for the shared capabilities.
 
 ## Current delivery: website public validation

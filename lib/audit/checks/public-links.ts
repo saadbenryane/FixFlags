@@ -1,4 +1,6 @@
-import { linkAction, linkDiagnosis, type LinkAction } from './link-diagnosis'
+import { repeatedLinkFailure } from './link-failure'
+import type { LinkAction } from './link-action'
+import { linkAction, linkDiagnosis } from './link-diagnosis'
 import type { DeterministicFlag } from '../flag-types'
 import type { CheckAssertion } from './assertion'
 import { openCheckDestinations, deadDestinationFlags, hasSuccessfulPublicGet, type OpenCheckObservation } from '../open-check'
@@ -69,12 +71,13 @@ export function publicLinkObservations(sourceUrl: string, urls: string[], result
     const conclusive = passed || result?.shouldFlagDead === true
     if (!conclusive) complete = false
     if (result) observed.push(result)
+    const linkFailure = repeatedLinkFailure(result, actions?.get(url))
     const repeat = result?.repeat
     const attempts = repeat ? `First GET ${repeat.initial} ${repeat.initialStatus ?? ''}, repeat GET ${repeat.outcome} ${repeat.status ?? ''}` : null
     assertions.push({ key: 'public-destination', name: 'Public link response',
       expected: PUBLIC_DESTINATION_EXPECTED,
       observed: `${displayDestination(url)}: ${attempts ?? (result ? result.status === null ? result.outcome : `GET HTTP ${result.status} (${result.outcome})` : 'not checked')}. Interactive behavior was not tested.`,
-      passed, complete: conclusive, context: publicLinkContext(sourceUrl, url) })
+      passed, complete: conclusive, ...(linkFailure ? { linkFailure } : {}), context: publicLinkContext(sourceUrl, url) })
   }
   const flags: DeterministicFlag[] = deadDestinationFlags(observed, sourceUrl)
   const failed = observed.filter(item => item.shouldFlagDead)

@@ -1,4 +1,4 @@
-import { Check, Flag, Info } from 'lucide-react'
+import { Check, ChevronDown, Flag, Info } from 'lucide-react'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
 import type { PageResponseFact } from '@/lib/audit/checks/page-response-fact'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
@@ -6,6 +6,17 @@ import type { SitePreviewObservation, SiteResultsGateView } from '@/lib/sites/re
 import styles from './SiteResultsGate.module.css'
 
 function observationCopy(observation: SitePreviewObservation) {
+  if (observation.check === 'link-failure') {
+    const { action, response } = observation.linkFailure
+    const copy = C.linkFailure
+    const title = copy.title(action)
+    switch (response.kind) {
+      case 'not_found': return { title, body: copy.missing(response.status), action: copy.restore }
+      case 'render_error': return { title, body: copy.soft, action: copy.restore }
+      case 'redirect_loop': return { title, body: copy.loop, action: copy.redirect }
+      case 'server_error': return { title, body: copy.server(response.status), action: copy.investigate }
+    }
+  }
   const copy = C.checks[observation.check]
   const response = observation.check === 'page-response' ? observation.pageResponse : undefined
   const http = C.pageResponse
@@ -20,13 +31,19 @@ function observationCopy(observation: SitePreviewObservation) {
   }
 }
 
-type CheckName = SitePreviewObservation['check']
+type CheckName = keyof typeof C.checks
 
 type Comparison = { previous: NonNullable<SiteResultsGateView['previousPage']>, startedAt: string }
 
-function ResponseStep({ label, startedAt, fact }: { label: string, startedAt: string, fact?: PageResponseFact }) {
+type PageObservation = Extract<SitePreviewObservation, { check: 'page-response' }>
+
+function ResponseStep({ label, startedAt, fact, result }: {
+  label: string, startedAt: string, fact?: PageResponseFact, result?: PageObservation['result']
+}) {
   const copy = C.comparison
-  const value = !fact ? copy.unknown : fact.kind === 'missing_page' ? copy.missing
+  const withoutStatus = result === 'passed' ? copy.passedWithoutStatus
+    : result === 'attention' ? copy.failedWithoutStatus : copy.unknown
+  const value = !fact ? withoutStatus : fact.kind === 'missing_page' ? copy.missing
     : fact.kind === 'redirect_loop' ? copy.redirect : copy.status(fact.status)
   const Icon = !fact ? Info : fact.kind === 'success' ? Check : Flag
   return <div data-response={!fact ? 'unknown' : fact.kind === 'success' ? 'passed' : 'attention'}>
@@ -39,17 +56,17 @@ function ResponseStep({ label, startedAt, fact }: { label: string, startedAt: st
 }
 
 function PageComparison({ previous, startedAt, page }: Comparison & {
-  page?: Extract<SitePreviewObservation, { check: 'page-response' }>
+  page?: PageObservation
 }) {
   const copy = C.comparison
   const current = page?.pageResponse
   const title = !current ? copy.unconfirmed : current.kind === 'success' ? copy.recovered : copy.repeated
-  const advice = current && page ? observationCopy(page).action : copy.next
+  const advice = page?.result === 'attention' ? observationCopy(page).action : !current ? copy.next : null
   return <section className={styles.comparison} aria-labelledby="preview-comparison-title">
     <h2 id="preview-comparison-title">{title}</h2>
     <dl>
       <ResponseStep label={copy.earlier} startedAt={previous.startedAt} fact={previous.response} />
-      <ResponseStep label={copy.later} startedAt={startedAt} fact={current} />
+      <ResponseStep label={copy.later} startedAt={startedAt} fact={current} result={page?.result} />
     </dl>
     {advice && <p>{advice}</p>}
   </section>
@@ -61,9 +78,16 @@ export function SitePreviewFindings({ observations, unconfirmedChecks, compariso
   observations: readonly SitePreviewObservation[]
   unconfirmedChecks: readonly CheckName[]
 }) {
-  const priority = (item: SitePreviewObservation) => item.result === 'passed' ? 2 : item.check === 'page-response' ? 0 : 1
   const page = observations.find(item => item.check === 'page-response')
-  const ordered = observations.filter(item => !comparison || item !== page).sort((a, b) => priority(a) - priority(b))
+  const failedPage = page?.result === 'attention'
+  const metadata = observations.filter(item => item.check !== 'page-response' && item.check !== 'link-failure')
+  const priority = (item: SitePreviewObservation) => item.result === 'passed' ? 3
+    : item.check === 'page-response' ? 0 : item.check === 'link-failure' ? 1 : 2
+  const deferred = failedPage && metadata.length > 0
+  const ordered = observations
+    .filter(item => item.check === 'page-response' ? !comparison : item.check === 'link-failure' || !failedPage)
+    .sort((a, b) => priority(a) - priority(b))
+  const missing = comparison ? unconfirmedChecks.filter(check => check !== 'page-response') : unconfirmedChecks
   return <div aria-live="polite" aria-relevant="additions text">
     {comparison && <PageComparison {...comparison} page={page} />}
     {ordered.length > 0 && <section className={styles.observations} aria-labelledby="preview-observations-title">
@@ -80,7 +104,7 @@ export function SitePreviewFindings({ observations, unconfirmedChecks, compariso
             <div>
               <h3>
                 <span className="sr-only">{problem ? C.attention : C.passed}. </span>
-                {problem ? title ?? C.problems[check] : C.checks[check].title}
+                {observation.result === 'attention' ? title ?? C.problems[check] : C.checks[observation.check].title}
               </h3>
               <p>{body}</p>
             </div>
@@ -92,8 +116,17 @@ export function SitePreviewFindings({ observations, unconfirmedChecks, compariso
         })}
       </ul>
     </section>}
-    {observations.length > 0 && unconfirmedChecks.length > 0 && <p className={styles.coverage}><Info size={16} aria-hidden />
-      {C.unconfirmedChecks(unconfirmedChecks.map(check => C.checks[check].title.toLowerCase()))}
+    {deferred && <details className={styles.progress}>
+      <summary>{C.otherObservations}<ChevronDown size={16} aria-hidden="true" /></summary>
+      <p className={styles.note}>{C.errorPageNote}</p>
+      <ul className={styles.secondaryFacts}>
+        {metadata.map(({ check, result }) => <li key={check}>
+          {result === 'attention' ? C.problems[check] : C.checks[check].passed}
+        </li>)}
+      </ul>
+    </details>}
+    {observations.length > 0 && missing.length > 0 && <p className={styles.coverage}><Info size={16} aria-hidden />
+      {C.unconfirmedChecks(missing.map(check => C.checks[check].title.toLowerCase()))}
     </p>}
   </div>
 }

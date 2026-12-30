@@ -21,7 +21,8 @@ export function linkTiming(rows: Receipt[], source: Source, parentId: string | n
     if (!execution || execution.auditId !== row.auditId || execution.taskId !== row.taskId || execution.source !== 'http' ||
         recordedCheckVersion(receipt.data, 'broken-internal-links') !== 1) return []
     return receipt.data.assertions.filter(a => a.key === 'public-destination' && a.context === contexts[0])
-      .map(a => ({ auditId: row.auditId, at: Date.parse(a.destinationCollectedAt ?? execution.collectedAt), passed: a.passed, complete: a.complete }))
+      .map(a => ({ auditId: row.auditId, at: Date.parse(a.destinationCollectedAt ?? execution.collectedAt), passed: a.passed,
+        complete: receipt.data.applicable && !receipt.data.failed && a.complete === true && !a.disposition }))
   })
   const prior = samples.filter(row => row.auditId === parentId)
   const current = samples.filter(row => row.auditId === source.auditId)

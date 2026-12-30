@@ -111,6 +111,12 @@ it('only includes the prior page failure in the comparison-capable preview respo
   const read = (version: string) => GET(new Request(request('?scope=preview'), { headers: { [SITE_PREVIEW_VERSION_HEADER]: version } }), context)
   expect(await (await read('2')).json()).not.toHaveProperty('previousPage')
   expect(await (await read(SITE_PREVIEW_VERSION)).json()).toEqual(view)
+  const observations = [{ check: 'title-presence', result: 'passed' }]
+  const link = { check: 'link-failure', result: 'attention', linkFailure: { action: 'Pricing', response: { kind: 'redirect_loop' } } }
+  mocks.gate.mockResolvedValue({ ...view, observations: [...observations, link] })
+  expect(await (await read('3')).json()).toEqual({ ...view, observations })
+  expect(await (await read('2')).json()).toEqual({ kind: view.kind, state: view.state, observations })
+  expect((await (await read(SITE_PREVIEW_VERSION)).json()).observations).toEqual([...observations, link])
   mocks.gate.mockResolvedValue({ kind: 'results_gate', state: 'ready', retryAuditId: 'first-check' })
   expect(await (await read('2')).json()).toHaveProperty('retryAuditId', 'first-check')
 })

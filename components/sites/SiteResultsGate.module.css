@@ -14,6 +14,7 @@
 .progress summary::-webkit-details-marker { display: none; }
 .progress[open] summary svg { transform: rotate(180deg); }
 .progress .stages { margin-top: 4px; }
+.secondaryFacts { display: grid; gap: 6px; margin-top: 10px; padding-inline-start: 20px; list-style: disc; font-size: var(--text-sm); line-height: 1.5; }
 .timing { display: grid; gap: 4px; margin-block: 10px; color: hsl(var(--muted-foreground)); font-size: var(--text-sm); }
 .timing:empty { display: none; }
 .spin { animation: spin 1s linear infinite; }

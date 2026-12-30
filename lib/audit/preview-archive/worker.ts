@@ -27,11 +27,13 @@ async function archive(auditId: string, now: Date, lease: Date, store: ArchiveSt
     const [audit] = await tx.$queryRaw<{ url: string }[]>`
       SELECT a.url FROM audits a WHERE a.id = ${auditId} AND a."previewArchiveAfter" = ${lease} AND ${canArchive(now)}`
     if (!audit || await captureEvidence(tx, auditId) !== snapshot) return false
-    const observations = await readPublicPreviewObservations(tx, { auditId, pageUrl: audit.url })
+    const preview = await readPublicPreviewObservations(tx, { auditId, pageUrl: audit.url })
+    const observations = preview.filter(item => item.check !== 'link-failure')
+    const linkFailure = preview.find(item => item.check === 'link-failure')?.linkFailure
     const latest = await tx.auditPipelineEvent.findFirst({ where: { auditId, event: 'projection_changed' },
       orderBy: { sequence: 'desc' }, select: { occurredAt: true } })
     await tx.previewArchive.update({ where: { id: ref.id, AND: [{ auditId: null }] },
-      data: { auditId, observations, lastActivityAt: latest?.occurredAt, cleanupAt: now } })
+      data: { auditId, observations, linkFailure, lastActivityAt: latest?.occurredAt, cleanupAt: now } })
     await compactEvidence(tx, auditId)
     return true
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })

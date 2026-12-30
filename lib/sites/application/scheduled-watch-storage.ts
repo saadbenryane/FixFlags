@@ -76,10 +76,16 @@ export function updateUnlockedWatchProject(projectId: string, where: Prisma.Proj
   options: { admission?: boolean; authority?: WatchWriteAuthority } = {}) {
   return prisma.$transaction(async tx => {
     if (options.authority) await lockAdminDomainActor(options.authority.actor, options.authority.userId, projectId, tx)
+    // A stale selector must not take the row lock while the winning worker
+    // reads policy. Otherwise SKIP LOCKED can discard the winner's lease.
+    const expectedAttempt = where.watchLastAttemptAt
+    const attemptFence = expectedAttempt === null || expectedAttempt instanceof Date
+      ? Prisma.sql`AND p."watchLastAttemptAt" IS NOT DISTINCT FROM ${expectedAttempt}::timestamp`
+      : Prisma.empty
     const available = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT p.id FROM projects p
       ${options.admission ? Prisma.sql`JOIN users u ON u.id = p."userId" AND u."lifecycleStatus" = 'ACTIVE'` : Prisma.empty}
-      WHERE p.id = ${projectId}
+      WHERE p.id = ${projectId} ${attemptFence}
       ${options.authority ? Prisma.sql`AND p."userId" = ${options.authority.userId}` : Prisma.empty}
       ${options.admission ? Prisma.sql`AND ${predecessorSettled}` : Prisma.empty}
       FOR UPDATE OF p SKIP LOCKED ${options.admission ? Prisma.sql`FOR SHARE OF u SKIP LOCKED` : Prisma.empty}`)

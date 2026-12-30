@@ -1,3 +1,4 @@
+import { linkFailureSchema } from '@/lib/audit/checks/link-failure'
 import { z } from 'zod'
 import { pageResponseFactSchema } from '@/lib/audit/checks/page-response-fact'
 
@@ -13,6 +14,7 @@ const observation = z.discriminatedUnion('check', [
   z.object({ check: z.literal('page-response'), result, pageResponse: pageResponseFactSchema.optional() }).strict().refine(
     row => !row.pageResponse || (row.pageResponse.kind === 'success') === (row.result === 'passed'),
   ),
+  z.object({ check: z.literal('link-failure'), result: z.literal('attention'), linkFailure: linkFailureSchema }).strict(),
   z.object({ check: z.enum(publicPreviewChecks.metadata), result }).strict(),
 ])
 export type SitePreviewObservation = z.infer<typeof observation>
@@ -23,7 +25,7 @@ export function unconfirmedPublicPreviewChecks(observations: readonly SitePrevie
 }
 
 export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
-export const SITE_PREVIEW_VERSION = '3'
+export const SITE_PREVIEW_VERSION = '4'
 
 const previousPage = z.object({
   startedAt: z.iso.datetime(),
@@ -35,7 +37,7 @@ export function hasPublicPageFailure(observations: readonly SitePreviewObservati
     observation.pageResponse !== undefined && observation.pageResponse.kind !== 'success')
 }
 
-export const previewObservations = z.array(observation).max(checkNames.length)
+export const previewObservations = z.array(observation).max(checkNames.length + 1)
   .refine(rows => new Set(rows.map(row => row.check)).size === rows.length)
 
 const gate = z.object({

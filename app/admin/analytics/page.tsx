@@ -57,6 +57,7 @@ const WATCH_GATE_LABELS = {
   terminalCompletion: 'Completed requests and executions',
   noLostRuns: 'No lost runs or assessments',
   notificationRecords: 'Notification records',
+  providerAcceptance: 'Email provider acceptance',
   quietClear: 'Quiet Clear results',
   flagDeduplication: 'Flag deduplication',
   economics: 'Estimated cost of daily checks',
@@ -417,8 +418,8 @@ export default async function AdminAnalyticsPage() {
             variant="subtle"
           />
           <MetricCard
-            label="Scheduled Watch requests"
-            value={`${watchLaunchReadiness.metrics.scheduledExecutions}/100`}
+            label={ADMIN_COPY.analytics.qualifyingSchedules}
+            value={`${watchLaunchReadiness.metrics.qualifyingSchedules}/100`}
             detail={<span className="text-xs text-muted-foreground">14-day minimum</span>}
             variant="subtle"
           />
@@ -483,6 +484,7 @@ export default async function AdminAnalyticsPage() {
             <CardTitle className="text-sm">{ADMIN_COPY.analytics.watchCoverageTitle}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
+            <p className="text-sm">{ADMIN_COPY.analytics.scheduleQuality(watchLaunchReadiness.metrics.scheduleQuality)}</p>
             <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchAnalysisCoverage} counts={watchLaunchReadiness.metrics.analysisCoverage} />
             <WatchCoverageGroup copy={ADMIN_COPY.analytics.watchOutcomeCoverage} counts={watchLaunchReadiness.metrics.outcomeCoverage} />
             <WatchCoverageGroup copy={pageWatchCopy} counts={pageWatchActivation} />

@@ -786,6 +786,7 @@ model PreviewArchive {
   digest         String
   byteLength     Int
   observations   Json
+  linkFailure    Json?
   lastActivityAt DateTime?
   cleanupAt      DateTime
   createdAt      DateTime  @default(now())

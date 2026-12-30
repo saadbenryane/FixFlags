@@ -8,7 +8,7 @@ type PreviewModule = keyof typeof checks
 const modules = Object.keys(checks) as PreviewModule[]
 
 export function isPublicPreviewTask(module: string | undefined, targetKey: string) {
-  return modules.some(name => name === module && targetKey === `task:p0:${name}`)
+  return targetKey === 'task:discovery' || modules.some(name => name === module && targetKey === `task:p0:${name}`)
 }
 
 /** Only committed, complete primary-page assertions are eligible for the public preview. */
@@ -20,17 +20,24 @@ export async function readPublicPreviewObservations(db: Pick<Prisma.TransactionC
       pageUrl,
       ...(taskId ? { taskId } : {}),
       audit: { ...privatePublicPreview, OR: [{ parentId: null }, { parentId: { not: null }, executionSpec: publicPreviewRetrySpecWhere }] },
-      targetKey: { in: modules.map(module => `module:${module}`) },
-      task: { is: { targetKey: { in: modules.map(module => `task:p0:${module}`) }, pageUrl, workKind: 'check', workState: 'COMPLETED', status: 'COMPLETED' } },
+      OR: [
+        { targetKey: { in: modules.map(module => `module:${module}`) },
+          task: { is: { targetKey: { in: modules.map(module => `task:p0:${module}`) }, pageUrl,
+            workKind: 'check', workState: 'COMPLETED', status: 'COMPLETED' } } },
+        { targetKey: 'module:seo', scopeKey: { startsWith: `page:${pageUrl}:public-links:first` },
+          detail: { path: ['assertions'], array_contains: [{ key: 'public-destination', linkFailure: {} }] },
+          task: { is: { targetKey: 'task:discovery', pageUrl, workKind: 'discovery', workState: 'COMPLETED', status: 'COMPLETED' } } },
+      ],
       source: 'DETERMINISTIC',
       status: 'COMPLETED',
     },
-    take: modules.length,
+    // Discovery reserves at most one confirmation. Reject ambiguous duplicates.
+    take: modules.length + 2,
     orderBy: { targetKey: 'asc' },
-    select: { detail: true, taskId: true, targetKey: true, task: { select: { targetKey: true } } },
+    select: { detail: true, scopeKey: true, taskId: true, targetKey: true, task: { select: { targetKey: true } } },
   })
 
-  return modules.flatMap(module => {
+  const basics = modules.flatMap(module => {
     const matching = receipts.filter(row => row.targetKey === `module:${module}` && row.task?.targetKey === `task:p0:${module}`)
     if (matching.length !== 1) return []
     const [row] = matching
@@ -51,4 +58,22 @@ export async function readPublicPreviewObservations(db: Pick<Prisma.TransactionC
       return [{ check, result, ...(pageResponse ? { pageResponse } : {}) }]
     })
   })
+
+  const prefix = `page:${pageUrl}:public-links:first`
+  const failures = receipts.filter(row => row.targetKey === 'module:seo')
+  if (failures.length !== 1) return basics
+  const [row] = failures
+  if (row.task?.targetKey !== 'task:discovery' || !row.scopeKey.startsWith(prefix) ||
+    !/^(?::batch:\d+)?$/.test(row.scopeKey.slice(prefix.length))) return basics
+  const parsed = checkReceiptSchema.safeParse(row.detail)
+  if (!parsed.success) return basics
+  const { module, execution, assertions, applicable, failed, passed, pageUrl: source } = parsed.data
+  if (module !== 'seo' || source !== pageUrl || !applicable || failed || passed || execution?.source !== 'http' ||
+    execution.auditId !== auditId || execution.taskId !== row.taskId || execution.checkVersions?.['broken-internal-links'] !== 1) return basics
+  const candidates = assertions.filter(item => item.linkFailure)
+  const [item] = candidates
+  if (candidates.length !== 1 || !item.linkFailure || item.key !== 'public-destination' || item.passed ||
+    item.complete !== true || item.disposition || !item.context || !/^destination:[a-f0-9]{64}$/.test(item.context) ||
+    assertions.filter(other => other.context === item.context).length !== 1) return basics
+  return [...basics, { check: 'link-failure', result: 'attention', linkFailure: item.linkFailure }]
 }

@@ -55,6 +55,8 @@ describe('bounded public-link discovery', () => {
       expect(checked.attempts).toBe(1)
       const [result] = discoveryObservations(members, checked.results, execution)
       expect(result.flags).toHaveLength(code === 404 ? 1 : 0)
+      expect(result.receipt.assertions.flatMap(item => item.linkFailure ?? [])).toEqual(code === 404
+        ? [{ action: 'Get a quote', response: { kind: 'not_found', status: 404 } }] : [])
       expect(result.receipt.assertions.find(item => item.observed.includes('repeat GET'))).toMatchObject({
         passed: false, complete: code === 404,
       })
@@ -77,6 +79,11 @@ describe('bounded public-link discovery', () => {
     })
     const observedOnly = { detectedAt: new Date(execution.collectedAt) }
     expect(linkTiming([failed], source, null)).toEqual(observedOnly)
+    const advisory = (row: typeof failed) => ({ ...row, detail: { ...row.detail,
+      assertions: row.detail.assertions.map(item => ({ ...item, disposition: 'observed' })) } })
+    expect(linkTiming([advisory(failed), prior], source, 'parent')).toBeUndefined()
+    expect(linkTiming([failed, advisory(prior)], source, 'parent')).toEqual(observedOnly)
+    expect(linkTiming([{ ...failed, detail: { ...failed.detail, failed: true } }], source, null)).toBeUndefined()
     expect(linkTiming([failed, check('parent', peer + '?v=other', 200)], source, 'parent')).toEqual(observedOnly)
     expect(linkTiming([failed, prior, check('parent', peer, 404)], source, 'parent')).toEqual(observedOnly)
     expect(linkTiming([failed, prior, check('child', peer, 200)], source, 'parent')).toBeUndefined()

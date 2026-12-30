@@ -56,10 +56,12 @@ describe('Site results gate', () => {
     const view = await loadSiteResultsGate(site, false)
     expect(view.observations).toEqual([{ check: 'title-presence', result: 'attention' }, { check: 'viewport-presence', result: 'passed' }])
     expect(JSON.stringify(view)).not.toMatch(/private\.example|secret|diagnostic content|metadata-1/)
-    expect(mocks.receipts).toHaveBeenCalledWith(expect.objectContaining({ take: 2, where: expect.objectContaining({
+    expect(mocks.receipts).toHaveBeenCalledWith(expect.objectContaining({ take: 4, where: expect.objectContaining({
       auditId: 'audit-1', audit: { userId: null, projectId: null, scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false,
         OR: [{ parentId: null }, { parentId: { not: null }, executionSpec: { path: ['publicPreviewRetry'], equals: 'v1' } }] },
-      pageUrl, task: { is: expect.objectContaining({ pageUrl, workKind: 'check', workState: 'COMPLETED', status: 'COMPLETED' }) },
+      pageUrl, OR: expect.arrayContaining(['check', 'discovery'].map(workKind => expect.objectContaining({
+        task: { is: expect.objectContaining({ pageUrl, workKind, workState: 'COMPLETED', status: 'COMPLETED' }) },
+      }))),
     }) }))
     metadata = { ...metadata, execution: { ...execution, auditId: 'different-audit' } }
     mocks.receipts.mockResolvedValue([receipt(metadata)])

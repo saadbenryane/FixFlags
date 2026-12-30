@@ -25,12 +25,14 @@ const WATCH_LAUNCH_GATE_NAMES = [
   'terminalCompletion',
   'noLostRuns',
   'notificationRecords',
+  'providerAcceptance',
   'quietClear',
   'flagDeduplication',
   'economics',
 ]
 const WATCH_COUNT_METRICS = [
   'scheduledExecutions',
+  'qualifyingSchedules',
   'settledExecutions',
   'targetFailuresExcluded',
   'terminalCompletions',
@@ -414,22 +416,27 @@ export function validateWatchLaunchEvidence(evidence, context) {
     throw new Error('Watch launch evidence needs complete selected Outcome assessment records')
   }
   const scheduledExecutions = metrics.scheduledExecutions
+  const comparable = metrics.settledExecutions - metrics.targetFailuresExcluded
   const terminalCompletionRate = metrics.terminalCompletionRate
   const projectedDailyCareCostUsd = metrics.projectedDailyCareCostUsd
   const medianWatchCostUsd = metrics.medianWatchCostUsd
   if (
     metrics.observationDays !== 14 ||
-    scheduledExecutions < 100 ||
+    metrics.qualifyingSchedules < 100 ||
+    metrics.qualifyingSchedules > metrics.settledExecutions ||
     metrics.settledExecutions > scheduledExecutions ||
     metrics.targetFailuresExcluded > metrics.settledExecutions ||
-    metrics.terminalCompletions > metrics.settledExecutions ||
+    comparable < 1 ||
+    metrics.terminalCompletions > comparable ||
+    metrics.terminalCompletions / comparable < 0.99 ||
+    terminalCompletionRate !== Math.round(metrics.terminalCompletions / comparable * 10000) / 100 ||
     !Number.isFinite(terminalCompletionRate) ||
     terminalCompletionRate < 99 ||
     terminalCompletionRate > 100 ||
     metrics.lostScheduledRuns !== 0 ||
     metrics.notificationAttempts < 1 ||
     metrics.durableNotificationRecords !== metrics.notificationAttempts ||
-    metrics.sentNotifications > metrics.durableNotificationRecords ||
+    metrics.sentNotifications !== metrics.durableNotificationRecords ||
     metrics.unchangedClearRuns < 1 ||
     metrics.unclassifiedQuietRuns !== 0 ||
     metrics.quietViolations !== 0 ||

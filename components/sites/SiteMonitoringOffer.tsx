@@ -1,8 +1,10 @@
 import Link from 'next/link'
-import { Activity, CalendarDays, ChevronDown, GitBranch } from 'lucide-react'
+import { Activity, CalendarDays, ChevronDown, GitBranch, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { MONITORING_COPY as C } from '@/lib/marketing/copy/monitoring'
-import { PRO_MONITORING as pro } from '@/lib/marketing/copy/pro-monitoring'
+import { PRO_FEATURE_KEYS, PRO_MONITORING as pro } from '@/lib/marketing/copy/pro-monitoring'
+
+const featureIcons = { deploys: GitBranch, weekly: CalendarDays, alerts: Mail, uptime: Activity }
 
 export function SiteMonitoringOffer() {
   return <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
@@ -14,9 +16,10 @@ export function SiteMonitoringOffer() {
           {C.included}<ChevronDown size={15} className="motion-safe:transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <ul className="flex list-none flex-wrap gap-x-5 gap-y-3 py-2">
-          <li className="flex items-center gap-2"><GitBranch className="shrink-0" size={16} aria-hidden />{pro.deploys}</li>
-          <li className="flex items-center gap-2"><CalendarDays size={16} aria-hidden />{pro.weekly}</li>
-          <li className="flex items-center gap-2"><Activity size={16} aria-hidden />{pro.uptime}</li>
+          {PRO_FEATURE_KEYS.map(key => {
+            const Icon = featureIcons[key]
+            return <li key={key} className="flex items-center gap-2"><Icon className="shrink-0" size={16} aria-hidden />{pro[key]}</li>
+          })}
         </ul>
       </details>
     </div>

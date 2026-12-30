@@ -1,3 +1,4 @@
+import { getEnv } from '@/lib/env'
 import { readScheduledContext } from '@/lib/sites/application/scheduled-observation'
 import { MONITORING_OVERDUE_GRACE_MS } from '@/lib/sites/monitoring-freshness'
 import { Prisma, type ReportCompleteness } from '@prisma/client'
@@ -74,6 +75,7 @@ export type WatchLaunchReadiness = {
     observationDays: number
     /** These two receipt keys measure request-level counts. */
     scheduledExecutions: number
+    qualifyingSchedules: number
     scheduleQuality: {
       onTime: number; late: number; missingTiming: number; onTimePercent: number | null
       fullComparable: number; comparablePercent: number | null; graceMs: number
@@ -114,6 +116,7 @@ export type WatchLaunchReadiness = {
     terminalCompletion: WatchReadinessGate
     noLostRuns: WatchReadinessGate
     notificationRecords: WatchReadinessGate
+    providerAcceptance: WatchReadinessGate
     quietClear: WatchReadinessGate
     flagDeduplication: WatchReadinessGate
     economics: WatchReadinessGate
@@ -174,12 +177,23 @@ export function calculateWatchLaunchReadiness(input: {
   )
   const settled = runs.filter((run) => run.requestedAt <= settlementCutoff)
   // Never count an old request without a schedule receipt as on time.
+  // Count one settled obligation per website and due time. Retain every
+  // request in the reliability metrics so retries cannot hide platform loss.
+  const slots = new Set<string>()
+  const scheduledAudits = new Set<string>()
   let onTime = 0, late = 0
   for (const run of settled) {
     const receipt = readScheduledContext(run.context)
     if (!receipt.success) continue
     const lag = receipt.data.attemptedAt - receipt.data.scheduledAt
-    if (lag < 0) continue
+    if (lag < 0 || receipt.data.attemptedAt > input.asOf.getTime()) continue
+    const slot = JSON.stringify([run.projectId, receipt.data.scheduledAt])
+    if (run.audit && (run.audit.status === 'COMPLETED' || run.audit.status === 'FAILED') &&
+        !scheduledAudits.has(run.audit.id) && receipt.data.scheduledAt >= windowStart.getTime() &&
+        receipt.data.attemptedAt <= settlementCutoff.getTime()) {
+      slots.add(slot)
+      scheduledAudits.add(run.audit.id)
+    }
     if (lag <= MONITORING_OVERDUE_GRACE_MS) onTime++
     else late++
   }
@@ -298,12 +312,13 @@ export function calculateWatchLaunchReadiness(input: {
 
   const observationReady = input.firstWatchRequestedAt !== null &&
     input.firstWatchRequestedAt <= windowStart
-  const sampleReady = observationReady && runs.length >= MIN_SCHEDULED_EXECUTIONS
+  const qualifyingSchedules = slots.size
+  const sampleReady = observationReady && qualifyingSchedules >= MIN_SCHEDULED_EXECUTIONS
   const sample: WatchReadinessGate = sampleReady
-    ? { status: 'passed', summary: `${runs.length} scheduled Watch requests across a complete 14-day window.` }
+    ? { status: 'passed', summary: `${qualifyingSchedules} distinct settled schedules across a complete 14-day window.` }
     : {
         status: 'collecting',
-        summary: `${runs.length}/${MIN_SCHEDULED_EXECUTIONS} scheduled Watch requests. ${observationReady ? '14-day window complete' : '14-day window still collecting'}.`,
+        summary: `${qualifyingSchedules}/${MIN_SCHEDULED_EXECUTIONS} distinct settled schedules. ${observationReady ? '14-day window complete' : '14-day window still collecting'}.`,
       }
   const terminalCompletion: WatchReadinessGate = comparableRuns.length === 0
     ? { status: 'collecting', summary: 'No settled non-target Watch executions are available yet.' }
@@ -320,6 +335,11 @@ export function calculateWatchLaunchReadiness(input: {
     : durableNotifications.length === attemptedNotifications.length
       ? { status: 'passed', summary: `${durableNotifications.length}/${attemptedNotifications.length} attempted notifications have a terminal durable record; ${sentNotifications.length} were accepted by the provider.` }
       : { status: 'failed', summary: `${attemptedNotifications.length - durableNotifications.length} alerts with delivery attempts still lack a terminal record.` }
+  const providerAcceptance: WatchReadinessGate = attemptedNotifications.length === 0
+    ? { status: 'collecting', summary: 'No customer alert has reached the provider yet.' }
+    : sentNotifications.length === attemptedNotifications.length
+      ? { status: 'passed', summary: 'The provider accepted every attempted alert. Inbox delivery requires separate confirmation.' }
+      : { status: 'failed', summary: `${attemptedNotifications.length - sentNotifications.length} attempted alerts lack provider acceptance.` }
   const quietClear: WatchReadinessGate = quietViolations > 0
     ? { status: 'failed', summary: `${quietViolations} unchanged Clear result${quietViolations === 1 ? '' : 's'} attempted a notification.` }
     : unclassifiedQuietRuns > 0
@@ -345,6 +365,7 @@ export function calculateWatchLaunchReadiness(input: {
     terminalCompletion,
     noLostRuns,
     notificationRecords,
+    providerAcceptance,
     quietClear,
     flagDeduplication,
     economics,
@@ -358,6 +379,7 @@ export function calculateWatchLaunchReadiness(input: {
     metrics: {
       observationDays: OBSERVATION_DAYS,
       scheduledExecutions: runs.length,
+      qualifyingSchedules,
       settledExecutions: settled.length,
       scheduleQuality: { onTime, late, missingTiming: settled.length - onTime - late,
         onTimePercent: percentage(onTime, settled.length), fullComparable,
@@ -399,6 +421,7 @@ export async function loadWatchLaunchReadiness(
   const windowStart = new Date(asOf.getTime() - OBSERVATION_DAYS * DAY_MS)
   const watchCohort = {
     source: 'WATCH',
+    project: { user: { role: 'user', id: { notIn: getEnv().ADMIN_USER_IDS } } },
     environment: 'production',
     context: { path: ['adminOperationId'], equals: Prisma.AnyNull },
   } satisfies Prisma.RunRequestWhereInput
@@ -410,7 +433,7 @@ export async function loadWatchLaunchReadiness(
     }),
     client.runRequest.findMany({
       where: { ...watchCohort, requestedAt: { gte: windowStart, lte: asOf } },
-      orderBy: { requestedAt: 'asc' },
+      orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         projectId: true,

@@ -31,6 +31,30 @@ describe('Site results gate', () => {
     expect(screen.queryByText(/10:27/)).toBeNull()
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(C.pageResponse.errorTitle)
     expect(screen.getByText(C.firstAction).parentElement).toHaveTextContent(C.pageResponse.httpErrorAction)
+    const secondary = screen.getByText(C.otherObservations).closest('details')!
+    expect(secondary).not.toHaveAttribute('open')
+    expect(secondary).toHaveTextContent(C.errorPageNote)
+    expect(secondary).toHaveTextContent(C.problems['title-presence'])
+    expect(screen.queryByText(C.checks['title-presence'].action)).toBeNull()
+  })
+
+  it('leads with a confirmed action failure and keeps the private report behind save', () => {
+    const failure = { action: 'Get started', response: { kind: 'not_found', status: 404 } } as const
+    const link = { check: 'link-failure', result: 'attention', linkFailure: failure } as const
+    const view = { ...running, state: 'ready', stage: 3, observations: [
+      { check: 'title-presence', result: 'attention' }, { check: 'page-response', result: 'passed' }, link,
+    ] } satisfies SiteResultsGateView
+    render(<SiteResultsGate initial={view} />)
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(C.linkFailure.title(failure.action))
+    expect(screen.getByText(C.firstAction).parentElement).toHaveTextContent(C.linkFailure.restore)
+    expect(screen.getByText(C.saveLinkNote)).toBeVisible()
+    expect(screen.getByText(C.linkFailure.missing(404))).toBeVisible()
+    expect(screen.queryByText(C.ready.passed)).toBeNull()
+    expect(screen.queryByText(C.recheckPage)).toBeNull()
+    expect(readSitePreview(view, view.siteId)).toEqual(view)
+    for (const extra of [{ action: 'secret' }, { url: 'https://private.example' }, { response: { kind: 'not_found', status: 200 } }]) {
+      expect(readSitePreview({ ...view, observations: [{ ...link, linkFailure: { ...failure, ...extra } }] }, view.siteId)).toBeNull()
+    }
   })
 
   it('keeps a partial result distinct from a clean page and omits unknown timing', () => {
@@ -74,7 +98,7 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, observations: [{ check: 'page-response', result: 'attention', pageResponse }] }} />)
     expect(screen.getByText(body)).toBeVisible()
     expect(screen.getByText(C.saveNote)).toBeVisible()
-    expect(screen.getByText(/30-day preview/)).toBeVisible()
+    expect(screen.getByText(/within 30 days/)).toBeVisible()
     expect(screen.getAllByText(/paid plan|paid monitoring/i)).toHaveLength(1)
     const recommendation = screen.getByText(action)
     expect(recommendation).toBeVisible()
@@ -191,12 +215,12 @@ describe('Site results gate', () => {
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it('suggests the next visitor action only when all required observations pass', () => {
+  it('limits a clean preview to page basics when all required observations pass', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
       { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'passed' },
       { check: 'description-presence', result: 'passed' }, { check: 'viewport-presence', result: 'passed' },
     ] }} />)
-    expect(screen.getByText(C.ready.passed)).toBeVisible()
+    expect(screen.getByText(C.ready.passed)).toHaveTextContent('doesn’t confirm whether links or forms work')
     expect(screen.queryByText(C.firstAction)).toBeNull()
   })
 
@@ -373,6 +397,23 @@ describe('page response comparison', () => {
     expect(screen.getByText(C.comparison.repeated)).toBeVisible()
     expect(screen.getByText(C.pageResponse.redirectLoopAction)).toBeVisible()
     expect(screen.queryByText(C.pageResponse.httpErrorAction)).toBeNull()
+  })
+
+  it.each(['passed', 'attention'] as const)('keeps a %s observation without inferring a comparable HTTP response', result => {
+    render(<SiteResultsGate initial={{ ...retry, observations: [{ check: 'page-response', result }] }} />)
+    expect(screen.getByText(C.comparison.unconfirmed)).toBeVisible()
+    expect(screen.getByText(result === 'passed' ? C.comparison.passedWithoutStatus : C.comparison.failedWithoutStatus)).toBeVisible()
+    expect(screen.queryByText(C.comparison.recovered)).toBeNull()
+    expect(screen.queryByText(C.comparison.unknown)).toBeNull()
+  })
+
+  it('shows a missing response once when the recheck recorded only metadata', () => {
+    render(<SiteResultsGate initial={{ ...retry, observations: [
+      { check: 'title-presence', result: 'passed' }, { check: 'description-presence', result: 'passed' },
+      { check: 'viewport-presence', result: 'passed' },
+    ] }} />)
+    expect(screen.getByText(C.comparison.unknown)).toBeVisible()
+    expect(screen.queryByText(/couldn’t confirm the page response/)).toBeNull()
   })
 
   it('does not infer recovery from an absent response', () => {

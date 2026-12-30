@@ -1,3 +1,4 @@
+import type { LinkFailure } from './link-failure'
 import type { PageResponseFact } from './page-response-fact'
 
 export const CHECK_OBSERVATION_REASONS = ['tracking_no_library', 'tracking_no_event', 'tracking_suppressed', 'tracking_provider_unverified'] as const
@@ -16,6 +17,7 @@ export type CheckAssertion = {
   libraryResponseQualified?: true
   pageResponseQualified?: true
   pageResponse?: PageResponseFact
+  linkFailure?: LinkFailure
   context?: string
   /** Individually measured scopes within an aggregate assertion. Missing scopes are absent. */
   measurements?: Array<{ context: string; passed: boolean; observed: string }>

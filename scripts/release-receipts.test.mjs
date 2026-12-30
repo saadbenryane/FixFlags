@@ -66,6 +66,7 @@ function passingWatchEvidence(overrides = {}) {
     metrics: {
       observationDays: 14,
       scheduledExecutions: 100,
+      qualifyingSchedules: 100,
       settledExecutions: 100,
       targetFailuresExcluded: 0,
       terminalCompletions: 99,
@@ -90,6 +91,7 @@ function passingWatchEvidence(overrides = {}) {
       terminalCompletion: passed,
       noLostRuns: passed,
       notificationRecords: passed,
+      providerAcceptance: passed,
       quietClear: passed,
       flagDeduplication: passed,
       economics: passed,
@@ -216,6 +218,12 @@ describe('release evidence receipts', () => {
       }), context),
       /thresholds/,
     )
+    for (const changed of [{ qualifyingSchedules: 99 }, { settledExecutions: 99 }, { sentNotifications: 0 },
+      { terminalCompletions: 98 }, { terminalCompletionRate: 100 }, { targetFailuresExcluded: 100 }]) {
+      assert.throws(() => validateWatchLaunchEvidence(passingWatchEvidence({
+        metrics: { ...passingWatchEvidence().metrics, ...changed },
+      }), context), /thresholds/)
+    }
     for (const outcomeCoverage of [undefined, { missingSelectedAssessments: 1 }]) {
       assert.throws(
         () => validateWatchLaunchEvidence(passingWatchEvidence({

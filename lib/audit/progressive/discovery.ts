@@ -1,4 +1,4 @@
-import { actionJourney, linkActions, type LinkAction } from '../checks/link-diagnosis'
+import { actionJourney, linkActions, type LinkAction } from '../checks/link-action'
 import { z } from 'zod'
 import { openCheckDestination, hasSuccessfulPublicGet, OPEN_CHECK_OUTCOMES, planOpenCheckDestinations, type OpenCheckObservation } from '../open-check'
 import { missingPublicLinkEvidence, publicLinkObservations, publicLinkUrls, publicLinkInventory, type PageLinkInventory } from '../checks/public-links'

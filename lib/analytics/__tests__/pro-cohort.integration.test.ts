@@ -19,6 +19,9 @@ describe.skipIf(process.env.DEFAULT_MONITORING_DB_REQUIRED !== 'true')('eligible
         recurring: true, currency: 'usd', status: 'SUCCEEDED', kind: 'INVOICE_PAYMENT', occurredAt: day(1) }
       await prisma.billingLedgerEntry.createMany({ data: [
         { ...payment, providerId: randomUUID() },
+        { ...payment, providerId: randomUUID(), occurredAt: day(3) },
+        { ...payment, providerId: randomUUID(), occurredAt: day(4), recurring: false, paymentReference: randomUUID() },
+        { ...payment, providerId: randomUUID(), occurredAt: day(5), planAtPayment: 'TEAM', paymentReference: randomUUID() },
         { ...payment, providerId: randomUUID(), occurredAt: day(30), paymentReference: randomUUID() },
         { ...payment, providerId: randomUUID(), occurredAt: day(6), recurring: false, kind: 'REFUND' },
       ] })
