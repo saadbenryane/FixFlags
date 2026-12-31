@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { buildLlmsTxt } from '@/lib/marketing/llms-txt'
+import { SITE_URL } from '@/lib/marketing/copy'
 import { discoveryOrigin, inspectPublicDiscovery, inspectPublicResearchWithdrawal } from '../public-discovery'
 
 const origin = 'https://fixflags.com'
@@ -33,6 +35,15 @@ const inspect = (overrides: Record<string, Response | Error | string> = {}, requ
 const failed = (report: Awaited<ReturnType<typeof inspect>>) => report.checks.filter(check => check.status !== 'pass')
 
 describe('public discovery verification', () => {
+  it('links discovery readers to the public server description without sending crawlers to the authenticated API', async () => {
+    const index = buildLlmsTxt().replaceAll(SITE_URL.replace(/\/$/, ''), origin)
+    expect(index).toContain(`](${origin}/.well-known/mcp.json)`)
+    const report = await inspect({ '/llms.txt': index })
+    expect(report.checks).toContainEqual({ path: '/llms.txt', name: 'public-links-only', status: 'pass' })
+    const invalid = await inspect({ '/llms.txt': index + `\n[Private](${origin}/api/mcp)` })
+    expect(failed(invalid)).toContainEqual({ path: '/llms.txt', name: 'public-links-only', status: 'fail' })
+  })
+
   it('checks public crawl eligibility without pretending to verify indexing or browsers', async () => {
     const report = await inspect()
     expect(failed(report)).toEqual([])

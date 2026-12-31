@@ -24,8 +24,7 @@ export function buildLlmsTxt(reviewedIssueCheckIds: readonly string[] = []): str
   )
   if (MCP_IS_DISCOVERABLE) {
     lines.push('## MCP connection', '',
-      `- [MCP server description](${baseUrl}/.well-known/mcp.json): Current tool names, scopes, and Streamable HTTP endpoint.`,
-      `- [MCP endpoint](${baseUrl}/api/mcp): Requires an authorized bearer credential.`,
+      `- [MCP server description](${baseUrl}/.well-known/mcp.json): Current tool names, scopes and the Streamable HTTP endpoint. Connecting requires a bearer credential.`,
       `- [OAuth protected resource](${baseUrl}/.well-known/oauth-protected-resource/api/mcp): Authorization server and supported scopes.`,
       `- [OAuth authorization server](${baseUrl}/.well-known/oauth-authorization-server): Authorization, token, registration, and revocation endpoints.`,
       '',

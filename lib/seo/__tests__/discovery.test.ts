@@ -111,7 +111,7 @@ describe('technical discovery', () => {
       ...WEBSITE_GUIDES.map(guide => `/guides/${guide.slug}`),
       ...AI_BUILDER_TOOLS.map(tool => `/ai-builders/${tool.slug}`),
       ...DOCS_PAGES.map(page => docsMarkdownPath(page.path)),
-      '/llms-full.txt', '/.well-known/mcp.json', '/api/mcp',
+      '/llms-full.txt', '/.well-known/mcp.json',
       '/.well-known/oauth-protected-resource/api/mcp', '/.well-known/oauth-authorization-server',
     ])
     const links = [...buildLlmsTxt().matchAll(/\]\(([^)]+)\)/g)]
