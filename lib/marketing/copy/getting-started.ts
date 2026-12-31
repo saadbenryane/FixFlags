@@ -9,9 +9,9 @@ export const GETTING_STARTED = {
   steps: [
     { label: 'Flag', title: example.failed.title, description: '“Get started” opens a missing page. Visitors can’t reach signup from this button.',
       result: example.failed.badge, time: example.events[2].time, next: example.failed.next },
-    { label: 'Fix', title: example.fix.title, description: 'Ask your developer or AI builder to point the button to /register. Publish the change.',
+    { label: 'Fix', title: example.fix.title, description: 'Ask your developer or AI builder to restore /signup. Publish the page and recheck the same link.',
       result: example.fix.badge, time: null, next: example.fix.next },
-    { label: 'Verify', title: example.verified.title, description: 'The page opened on recheck. Complete a test signup to verify the rest of the journey.',
+    { label: 'Verify', title: example.verified.title, description: 'The link opened /signup on recheck. Complete a test signup to verify the rest of the journey.',
       result: example.verified.badge, time: example.events[3].time, next: example.verified.next },
   ],
   try: 'Try my page',

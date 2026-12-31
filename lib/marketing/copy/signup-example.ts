@@ -29,13 +29,13 @@ export const SIGNUP_EXAMPLE = {
     next: 'See the fix',
   },
   fix: {
-    badge: '/signup → /register', title: 'Update the signup link',
-    body: 'Point “Get started” to /register, then publish and recheck.',
+    badge: '/signup', title: 'Restore the signup page',
+    body: 'Restore the page at /signup. Publish it, then recheck “Get started” on the pricing page.',
     next: 'See recheck',
   },
   verified: {
     badge: '200 · Page opened', title: 'The link works again',
-    body: 'The link now opens /register. Signup itself wasn’t tested.',
+    body: '“Get started” opened /signup again. Signup itself wasn’t tested.',
     next: 'Replay',
   },
 } as const

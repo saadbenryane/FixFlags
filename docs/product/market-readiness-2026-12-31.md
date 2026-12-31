@@ -37,6 +37,10 @@ Recruit five unfamiliar people responsible for a live commercial website, includ
 
 **Give the owner this task.** You published a pricing page this morning. A customer says they couldn’t get started. Use FixFlags to find out what happened. Tell your builder what to change. Once the builder publishes, decide whether the problem is fixed and what FixFlags will do tomorrow.
 
+For each session run `node scripts/release-fixture/owner-trial.mjs` in a fresh terminal. It prints a loopback pricing address and starts in `missing`. Use a separate approved HTTPS test hostname per session, routed to that process with caching disabled. Give the owner only the HTTPS pricing address. Production checks refuse loopback addresses. The trial site accepts only GET and HEAD. It collects no signup details and exposes no remote controls.
+
+Type `restored` in the terminal after the owner hands off a fix. Record the printed time and verify the destination independently before asking the owner to continue. Type `missing` again for recurrence. Use separate control runs for `soft404` (a missing page served with HTTP 200), `redirect` (the original link redirects to a working page), `removed`, `changed` and `interrupted`. Confirm the HTTPS proxy preserves the intended response, particularly for a dropped connection that a proxy might turn into a 502. Close the terminal input and remove the test routing after the session.
+
 The moderator starts with a working pricing page whose Get started link reaches a missing signup page. Let the owner decide what to do before giving hints. Record any intervention. Change only the destination after receiving the owner's repair instructions. Do not replace the original link. Ask what a successful recheck proves and whether monitoring is on. Opening a signup page does not establish that someone could submit the form.
 
 | Owner | Device and input | First useful result / completion | Explained scope and found issue | Saved and handed off fix | Verified same link unaided | Understood monitoring | Hesitation or intervention |
