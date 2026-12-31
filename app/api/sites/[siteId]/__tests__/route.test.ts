@@ -122,3 +122,16 @@ it('only includes the prior page failure in the comparison-capable preview respo
   mocks.gate.mockResolvedValue({ kind: 'results_gate', state: 'ready', retryAuditId: 'first-check' })
   expect(await (await read('2')).json()).toHaveProperty('retryAuditId', 'first-check')
 })
+
+it('keeps the account save decision on current clients and signed proof on the server', async () => {
+  const site = { ...siteViewFixture().site, kind: 'provisional', projectId: null, userId: null }
+  const previewViewer = { userId: 'private-account', anonAuditIds: ['private-id'] }
+  mocks.access.mockResolvedValue({ ok: true, decision: { role: 'provisional_session', authenticated: true, site }, previewViewer })
+  const view = { kind: 'results_gate', state: 'ready', continuation: 'at_capacity', observations: [{ check: 'tls-certificate', result: 'passed' }] }
+  mocks.gate.mockResolvedValue(view)
+  const read = (version: string) => GET(new Request(request('?scope=preview'), { headers: { [SITE_PREVIEW_VERSION_HEADER]: version } }), context)
+  expect(await (await read(SITE_PREVIEW_VERSION)).json()).toEqual(view)
+  expect(mocks.gate).toHaveBeenCalledWith(site, previewViewer)
+  expect(await (await read('5')).json()).toEqual({ ...view, continuation: 'claim' })
+  expect(await (await read('4')).json()).toEqual({ ...view, continuation: 'claim', observations: [] })
+})

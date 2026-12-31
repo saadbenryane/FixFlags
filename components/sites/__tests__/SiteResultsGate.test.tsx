@@ -12,6 +12,16 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Site results gate', () => {
+  it.each(['at_capacity', 'preview_only'] as const)('keeps evidence readable without sending %s visitors through sign-in again', continuation => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, continuation,
+      observations: [{ check: 'resource-transport', result: 'attention' }] }} />)
+    expect(screen.getByText(C.checks['resource-transport'].action)).toBeVisible()
+    expect(screen.getByText(C[continuation])).toBeVisible()
+    const full = continuation === 'at_capacity'
+    expect(screen.getByRole('link', { name: full ? C.manageSites : C.noAccess.start })).toHaveAttribute('href', full ? '/dashboard' : '/#analyze')
+    for (const name of [C.signUp, C.claim, C.signIn]) expect(screen.queryByRole('link', { name })).toBeNull()
+  })
+
   it('puts a confirmed HTTP resource problem before metadata and scopes a certificate pass', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
       { check: 'title-presence', result: 'attention' }, { check: 'tls-certificate', result: 'passed' },

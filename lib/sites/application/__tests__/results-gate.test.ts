@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ audit: vi.fn(), parent: vi.fn(), receipts: vi.fn() }))
+const mocks = vi.hoisted(() => ({ capacity: vi.fn(), audit: vi.fn(), parent: vi.fn(), receipts: vi.fn() }))
+vi.mock('@/lib/billing/product-capacity', () => ({ loadSiteCapacity: mocks.capacity }))
 vi.mock('@/lib/db', () => ({ prisma: { audit: { findUnique: mocks.audit, findFirst: mocks.parent }, auditVerificationReceipt: { findMany: mocks.receipts } } }))
 import { loadSiteResultsGate, siteResultsGateState } from '../results-gate'
 import type { SiteRecord } from '@/lib/sites/types'
@@ -123,9 +124,27 @@ describe('Site results gate', () => {
     expect(await loadSiteResultsGate(site, false)).not.toHaveProperty('retryAuditId')
   })
 
-  it('asks a signed-in visitor to claim and a signed-out visitor to sign up', async () => {
-    mocks.audit.mockResolvedValue({ status: 'COMPLETED' })
-    expect(await loadSiteResultsGate(site, true)).toMatchObject({ state: 'ready', stage: 3, continuation: 'claim' })
+  it('keeps read access separate from the signed save proof and available website capacity', async () => {
+    mocks.audit.mockResolvedValue({ status: 'COMPLETED', parentId: 'original' })
+    const viewer = { userId: 'viewer-id', anonAuditIds: ['audit-1'] }
+    expect((await loadSiteResultsGate(site, false)).continuation).toBe('sign_in')
+    const expired = await loadSiteResultsGate(site, { ...viewer, anonAuditIds: ['another'] })
+    expect(expired.continuation).toBe('preview_only')
+    const unsigned = { userId: null, anonAuditIds: [] }
+    mocks.audit.mockResolvedValueOnce({ status: 'FAILED', parentId: null, userId: null, projectId: null,
+      scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false })
+    const readable = await loadSiteResultsGate(site, unsigned)
+    expect(readable.continuation).toBe('preview_only')
+    expect(readable).not.toHaveProperty('retryAuditId')
+    expect((await loadSiteResultsGate(site, { ...unsigned, anonAuditIds: ['audit-1'] })).continuation).toBe('sign_in')
+    expect(mocks.capacity).not.toHaveBeenCalled()
+    mocks.capacity.mockResolvedValueOnce({ atLimit: true }).mockResolvedValue({ atLimit: false })
+    const full = await loadSiteResultsGate(site, viewer)
+    expect(full).toMatchObject({ state: 'ready', continuation: 'at_capacity' })
+    expect(JSON.stringify(full)).not.toMatch(/viewer-id|audit-1/)
+    expect(mocks.capacity).toHaveBeenCalledWith(viewer.userId)
+    expect((await loadSiteResultsGate(site, viewer)).continuation).toBe('claim')
+    expect((await loadSiteResultsGate(site, { ...viewer, anonAuditIds: ['original'] })).continuation).toBe('claim')
   })
 
   it.each([

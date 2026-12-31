@@ -1,4 +1,5 @@
 import { linkFailureSchema } from '@/lib/audit/checks/link-failure'
+import { loadSiteCapacity } from '@/lib/billing/product-capacity'
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { readPublicPreviewObservations } from '@/lib/audit/checks/public-site-preview'
@@ -57,8 +58,19 @@ async function previousPageFailure(auditId: string, parentId: string, url: strin
     return { startedAt: parent.startedAt.toISOString(), response: page.pageResponse }
 }
 
+type PreviewViewer = false | { userId: string | null; anonAuditIds: string[] }
+
+async function previewContinuation(viewer: PreviewViewer, id?: string | null, parentId?: string | null): Promise<SiteResultsGateView['continuation']> {
+  if (!viewer) return 'sign_in'
+  if (!id) return viewer.userId ? 'claim' : 'sign_in'
+  if (!viewer.anonAuditIds.includes(id) && !(parentId && viewer.anonAuditIds.includes(parentId))) return 'preview_only'
+  if (!viewer.userId) return 'sign_in'
+  const capacity = await loadSiteCapacity(viewer.userId)
+  return capacity.atLimit ? 'at_capacity' : 'claim'
+}
+
 /** The provisional Site read exposes a few recorded outcomes from the entered public page. */
-export async function loadSiteResultsGate(site: SiteRecord, authenticated: boolean): Promise<SiteResultsGateView> {
+export async function loadSiteResultsGate(site: SiteRecord, viewer: PreviewViewer): Promise<SiteResultsGateView> {
   const audit = site.primaryAuditId
     ? await prisma.audit.findUnique({ where: { id: site.primaryAuditId }, select: { ...previewFields, status: true, createdAt: true,
       userId: true, projectId: true, scanAccessEncrypted: true, auditMode: true, isPublic: true, parentId: true,
@@ -69,13 +81,18 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
   if (audit?.userId || audit?.projectId) return {
     kind: 'results_gate', siteId: site.siteId, host: site.canonicalHost.replace(/^www\./, ''),
     state: 'saved', stage: 0, observations: [], limitedCoverage: false,
-    continuation: authenticated ? 'claim' : 'sign_in',
+    continuation: viewer && viewer.userId ? 'claim' : 'sign_in',
   }
   const status = audit?.status ?? null
   const state = siteResultsGateState(status)
   const settled = state === 'ready' || state === 'failed'
   const previewId = site.kind === 'provisional' && status !== 'QUEUED' && state !== 'unavailable' ? site.primaryAuditId : null
-  const evidence = previewId && audit ? await readEvidence(previewId, audit, settled) : null
+  // The session can still read a preview when its signed save proof is gone.
+  // The account claim transaction independently checks capacity and proof again.
+  const [evidence, continuation] = await Promise.all([
+    previewId && audit ? readEvidence(previewId, audit, settled) : null,
+    previewContinuation(viewer, audit && site.primaryAuditId, audit?.parentId),
+  ] as const)
   const observations = evidence?.observations ?? []
   const previousPage = settled && previewId && audit?.parentId && audit.startedAt
     ? await previousPageFailure(previewId, audit.parentId, audit.url, audit.startedAt) : undefined
@@ -90,8 +107,8 @@ export async function loadSiteResultsGate(site: SiteRecord, authenticated: boole
     queued: status === 'QUEUED',
     observations,
     limitedCoverage: settled && unconfirmedPublicPreviewChecks(observations).length > 0,
-    continuation: authenticated ? 'claim' : 'sign_in',
+    continuation,
     ...(previousPage ? { previousPage } : {}),
-    ...(previewId && audit && canRetryPreview(audit, observations) ? { retryAuditId: previewId } : {}),
+    ...(continuation !== 'preview_only' && previewId && audit && canRetryPreview(audit, observations) ? { retryAuditId: previewId } : {}),
   }
 }

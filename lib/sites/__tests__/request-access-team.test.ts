@@ -7,7 +7,7 @@ vi.mock('@/lib/audit/usage', () => ({ readClaimedAnonymousIds: async () => [] })
 vi.mock('@/lib/sites/visitor-identity', () => ({ peekVisitorKey: async () => '' }))
 vi.mock('@/lib/sites/access', () => ({ resolveSiteAccess: mocks.resolve, siteAccessHttpStatus: () => 404 }))
 
-import { requireSiteCapability, requireSiteOwner } from '@/lib/sites/request-access'
+import { requireSiteAccess, requireSiteCapability, requireSiteOwner } from '@/lib/sites/request-access'
 
 const site = { siteId: 'site', kind: 'project', projectId: 'project', userId: 'owner' }
 
@@ -16,6 +16,14 @@ describe('team members at the Site request boundary', () => {
     vi.resetAllMocks()
     mocks.session.mockResolvedValue({ user: { id: 'member' } })
     mocks.resolve.mockResolvedValue({ ok: true, site, role: 'member', authenticated: true, team: { teamId: 'team', teamRole: 'ADMIN' } })
+  })
+
+  it('carries the current account and signed report set only for provisional reads', async () => {
+    expect(await requireSiteAccess('site')).not.toHaveProperty('previewViewer')
+    mocks.resolve.mockResolvedValue({ ok: true, role: 'provisional_session', authenticated: true, site })
+    expect(await requireSiteAccess('site')).toMatchObject({ previewViewer: { userId: 'member', anonAuditIds: [] } })
+    mocks.session.mockResolvedValue(null)
+    expect(await requireSiteAccess('site')).toMatchObject({ previewViewer: { userId: null, anonAuditIds: [] } })
   })
 
   it('keeps owner-only routes closed to every member, including team admins', async () => {

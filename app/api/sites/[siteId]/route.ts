@@ -35,9 +35,12 @@ async function readSite(request: Request, context: { params: Promise<{ siteId: s
   }
   // The provisional visitor gets the public page preview through the same read as the page.
   if (access.decision.role === 'provisional_session') {
-    const view = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
+    const current = await loadSiteResultsGate(access.decision.site, access.previewViewer ?? false)
     const version = request.headers.get(SITE_PREVIEW_VERSION_HEADER)
-    if (version === SITE_PREVIEW_VERSION) return NextResponse.json(view)
+    if (version === SITE_PREVIEW_VERSION) return NextResponse.json(current)
+    const view = current.continuation === 'at_capacity' || current.continuation === 'preview_only'
+      ? { ...current, continuation: 'claim' as const } : current
+    if (version === '5') return NextResponse.json(view)
     // Older tabs reject unknown observation keys.
     const legacy = view.observations?.filter(item => !isPreviewSecurityCheck(item.check))
     if (version === '4') return NextResponse.json({ ...view, observations: legacy })

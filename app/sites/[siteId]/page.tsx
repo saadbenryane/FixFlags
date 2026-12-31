@@ -24,7 +24,7 @@ export default async function SiteDashboardPage({
   const resolvedId = access.decision.site.siteId
   // The starting visitor sees a scoped preview. Claiming preserves the Site and evidence.
   if (access.decision.role === 'provisional_session') {
-    const gate = await loadSiteResultsGate(access.decision.site, Boolean(access.decision.authenticated))
+    const gate = await loadSiteResultsGate(access.decision.site, access.previewViewer ?? false)
     return <MarketingShell focused footer="minimal"><SiteResultsGate initial={gate} /></MarketingShell>
   }
   if (view === 'flags') redirect(`/sites/${resolvedId}#website-checks`)

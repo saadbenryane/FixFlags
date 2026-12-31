@@ -36,7 +36,7 @@ export function unconfirmedPublicPreviewChecks(observations: readonly SitePrevie
 }
 
 export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
-export const SITE_PREVIEW_VERSION = '5'
+export const SITE_PREVIEW_VERSION = '6'
 
 const previousPage = z.object({
   startedAt: z.iso.datetime(),
@@ -56,7 +56,7 @@ const gate = z.object({
   state: z.enum(['running', 'ready', 'failed', 'unavailable', 'saved']), stage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   startedAt: z.iso.datetime().nullable().optional(), lastActivityAt: z.iso.datetime().nullable().optional(), queued: z.boolean().optional(),
   observations: previewObservations,
-  limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim']),
+  limitedCoverage: z.boolean(), continuation: z.enum(['sign_in', 'claim', 'at_capacity', 'preview_only']),
   retryAuditId: z.string().min(1).optional(),
   previousPage: previousPage.optional(),
 }).strict().refine(view => {

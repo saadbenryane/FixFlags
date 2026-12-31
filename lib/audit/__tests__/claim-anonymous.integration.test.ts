@@ -114,6 +114,10 @@ run('anonymous claim with migrated PostgreSQL', () => {
   })
 
   it('no free slot means no attach even with confirm, and peek writes nothing', async () => {
+    const site = (await sites.loadSiteRecord('p_' + provisionalId))!
+    const preview = await loadSiteResultsGate(site, { userId, anonAuditIds: [auditId] })
+    expect(preview.continuation).toBe('at_capacity')
+    expect(await loadSiteResultsGate(site, { userId: null, anonAuditIds: [] })).toMatchObject({ continuation: 'preview_only' })
     const before = await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { userId: true, projectId: true } })
     expect(await peekAnonymousAudits(userId)).toEqual({ hostnames: [host], hasFreeSlot: false })
     expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId }, select: { userId: true, projectId: true } })).toEqual(before)

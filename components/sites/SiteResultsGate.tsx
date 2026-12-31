@@ -136,8 +136,9 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
   const clearPreview = view.state === 'ready' && hasObservations && !unconfirmedChecks.length &&
     observations.every(observation => observation.result === 'passed')
   const completed = !unavailable && !running
+  const restriction = view.continuation === 'at_capacity' || view.continuation === 'preview_only' ? view.continuation : null
   const showSave = hasObservations || !running || view.continuation === 'claim'
-  const offerNewCheck = !running && !hasObservations && !retryAuditId
+  const offerNewCheck = !restriction && !running && !hasObservations && !retryAuditId
   const [title, body] = saved ? [C.saved.title, view.continuation === 'claim' ? C.saved.otherAccount : C.saved.body]
     : unavailable ? [C.noAccess.title, C.noAccess.body]
     : emptyCompleted ? [C.noObservations.title(view.host), C.noObservations.body]
@@ -214,7 +215,7 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
           : <Link href="/dashboard">{C.noAccess.saved}</Link>}</Button>
       </div> : unavailable ? <div className={styles.actions}>
         <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>
-        <p className={styles.signIn}><Link href={view.continuation === 'claim' ? '/dashboard' : '/sign-in?next=%2Fdashboard'}>{C.noAccess.saved}</Link></p>
+        <p className={styles.signIn}><Link href={view.continuation !== 'sign_in' ? '/dashboard' : '/sign-in?next=%2Fdashboard'}>{C.noAccess.saved}</Link></p>
       </div> : <div className={styles.actions}>
         {retryAuditId ? <>
           <Button type="button" size="lg" aria-disabled={checkRetry.busy} aria-busy={checkRetry.busy} className="w-full"
@@ -222,7 +223,13 @@ function SiteResultsGateContent({ initial }: { initial: SiteResultsGateView }) {
           {checkRetry.error ? <p role="status" className={styles.note}>{checkRetry.error.message}</p> : null}
         </> : null}
         {offerNewCheck && <Button asChild size="lg"><Link href="/#analyze">{C.noAccess.start}</Link></Button>}
-        {showSave && <>
+        {restriction ? <>
+          <p className={styles.note}>{C[restriction]}</p>
+          <Button asChild size="lg" variant={retryAuditId ? 'outline' : 'default'}>
+            {restriction === 'at_capacity' ? <Link href="/dashboard">{C.manageSites}</Link>
+              : <Link href="/#analyze">{C.noAccess.start}</Link>}
+          </Button>
+        </> : showSave && <>
           <p className={styles.note}>{saveNote}</p>
           <Button asChild size="lg" variant={retryAuditId || offerNewCheck ? 'outline' : 'default'}>
             {view.continuation === 'claim' ? <Link href={primaryHref}>{C.claim}</Link>

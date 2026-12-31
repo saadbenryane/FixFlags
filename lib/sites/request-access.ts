@@ -29,7 +29,7 @@ export async function currentSiteViewer(): Promise<{
 }
 
 export async function requireSiteAccess(siteId: string): Promise<
-  | { ok: true; decision: Extract<SiteAccessDecision, { ok: true }> }
+  | { ok: true; decision: Extract<SiteAccessDecision, { ok: true }>; previewViewer?: { userId: string | null; anonAuditIds: string[] } }
   | { ok: false; status: 404; message: string }
 > {
   const viewer = await currentSiteViewer()
@@ -40,6 +40,9 @@ export async function requireSiteAccess(siteId: string): Promise<
       status: siteAccessHttpStatus(decision),
       message: SITE_ERRORS.notFound,
     }
+  }
+  if (decision.role === 'provisional_session') {
+    return { ok: true, decision, previewViewer: { userId: viewer.userId, anonAuditIds: viewer.anonAuditIds } }
   }
   return { ok: true, decision }
 }
