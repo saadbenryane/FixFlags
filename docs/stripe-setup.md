@@ -45,6 +45,10 @@ For example, `STRIPE_TIER1_PRO_PROMOTION_ID_3M` supplies the 25% promotion when 
 
 ### Local buyer rehearsal
 
+Run `npm run billing:inspect-sandbox` in the test process environment with the intended loopback origin, test credentials and promotion settings. This makes read-only Stripe calls. It reports the Pro price, tax, portal controls, loopback origin, invitation mode, signing secret presence and both discounts for the current invoice window. Exit 0 means these configuration checks passed. Exit 1 lists unmet checks. Exit 2 means Stripe could not be inspected. No customer, checkout or webhook is created.
+
+Hosted sites acknowledge and ignore signed test events. Use a local Stripe listener forwarding to the candidate’s `/api/webhooks/stripe` and its own signing secret. The inspection cannot verify delivery. Confirm a real sandbox invoice and its matching receipt before recording activation.
+
 The isolated customer reliability suite normally uses a local entitlement fixture. To exercise Checkout use `FIXFLAGS_LOCAL_STRIPE_BUYER=1`, Stripe test credentials and the test Pro price, a local signed listener for `/api/webhooks/stripe`, invitation mode and a matching loopback origin for the candidate. Keep public enrollment off. A private disposable buyer must receive a paid invoice through the webhook before activation. The suite removes only a matching test-mode customer after the run. The worker uses a controlled email and storage transport. Record external inbox and production checks separately.
 
 Use the production Watch cost report before making margin commitments. Free-launch health alone cannot prove paid readiness.

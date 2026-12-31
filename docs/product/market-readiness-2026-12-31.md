@@ -21,6 +21,16 @@ Production observations below are aggregates from read-only checks on 31 Decembe
 | [Monitoring readiness](../../lib/analytics/watch-launch-readiness.ts), trailing 14 days | Zero qualifying schedules out of 100 required. No evidence of provider acceptance, deduplication or cost per completed schedule. | Collect a real sample. Never count manual checks, uptime pings, retries or fixtures toward the threshold. |
 | Controlled PostgreSQL and component checks | The preview distinguishes a full account and missing save permission. Claim and archive tests exercised ownership, restoration, refusal and replay. Signed Stripe fixtures covered event ordering. | Browser continuity, mailbox delivery and a real purchase remain open. |
 
+## Follow-up checks, 31 December UTC
+
+At 23:33, Railway reported revision `ba3a548da` successful for web, worker and recovery. The production health response matched the commit. Free readiness, migration status, the active worker and browser, and operational health passed. The public discovery inspection passed 1,352 checks across 89 HTML pages and 90 sitemap URLs. Search indexing and acquisition remain unverified.
+
+Four unclaimed private initial checks from the preceding 14 days had a recorded preview within two to three seconds of creation and completed in 35 to 60 seconds. This was a small, selected sample. Event timestamps do not measure when a visitor saw the result or establish whether the worker was cold.
+
+At 23:37, a read-only Stripe sandbox inspection confirmed the Pro price, active tax configuration and default portal controls. The account had zero active test promotion codes. The hosted validation environment lacked a release date and both applicable promotions. Public enrollment remained closed. No payment or customer record was created by the inspection.
+
+A signed fixture against disposable PostgreSQL confirmed that a hosted test webhook acknowledgement can leave the account and event ledger unchanged. The same test event applied once on loopback. Use the [local billing rehearsal](../stripe-setup.md#local-buyer-rehearsal) for the real provider sequence. Record the paid invoice, resulting entitlement, monitoring opt-in and recovery independently. Neither the fixture nor a configuration pass proves provider delivery.
+
 ## Five owner sessions
 
 Recruit five unfamiliar people responsible for a live commercial website, including phone users. Use a controlled site and test account per person. Start from a fresh browser session on the same deployed revision. Keep private URLs, account details, tokens and message contents out of the notes.

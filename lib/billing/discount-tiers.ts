@@ -135,9 +135,13 @@ export async function tierCheckoutDiscounts(
   })
   const tier = entry?.discountTier
   if (tier !== 1 && tier !== 2) return null
+  return resolveTierPromotion(plan, tier, new Date())
+}
+
+/** Inspect the applicable billing window without creating a customer or a checkout. */
+export async function resolveTierPromotion(plan: TierCheckoutPlan, tier: DiscountTier, now: Date): Promise<LaunchDiscount> {
   const pending = { tier, promotion_code: null } as const
   const deadline = tierPromoRedeemBy()
-  const now = new Date()
   if (!deadline || !isDiscountWindowActive(now)) return pending
   const end = new Date(deadline * 1000)
   const invoices = discountedInvoices(now, end)

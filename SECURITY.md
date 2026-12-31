@@ -409,9 +409,9 @@ Product Signal ingestion is the explicit exception.
 
 ## Billing (production)
 
-- Revenue deploys set `BILLING_REQUIRED=true` and the full Stripe set (secret, webhook secret, five price IDs). Partial config fails boot via `validateStripeBillingEnv`.
+- Revenue deploys set `BILLING_REQUIRED=true` and the Stripe secret key, webhook signing secret and Pro price ID. Partial config fails boot via `validateStripeBillingEnv`.
 - Test vs live is key prefix only (`sk_test_` / `sk_live_`). Never mix test price IDs with live keys.
-- Webhook events: `customer.subscription.*`, `invoice.payment_failed|payment_succeeded`, `checkout.session.completed|expired`, `charge.refunded`.
+- Live webhook readiness requires subscription creation, updates and deletion, paid and failed invoices, charge refunds and refund creation, updates and failures. The exact event list lives in `lib/billing/checkout-readiness.ts`. Hosted routes acknowledge and ignore signed test events. Use a loopback listener to rehearse test purchases.
 - Operator setup: `docs/stripe-setup.md`. Never commit secrets; use `.env.local` + Railway variables.
 
 ## Approval requirements

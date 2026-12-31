@@ -73,6 +73,30 @@ run('signed Stripe subscription events on migrated PostgreSQL', () => {
     }
   }
 
+  it('does not count a hosted sandbox acknowledgement as delivery and accepts the same signed event on loopback', async () => {
+    const { owner, id, now, send } = await fixture()
+    const event = 'evt_origin_' + id
+    const deliver = () => send(event, now, 'canceled', 'customer.subscription.deleted')
+    const original = process.env.NEXT_PUBLIC_APP_URL
+    try {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://validation.example.test')
+      const hosted = await deliver()
+      expect(hosted.status).toBe(200)
+      expect(await hosted.json()).toEqual({ received: true, ignored: true })
+      expect(await prisma.processedStripeEvent.count({ where: { id: event } })).toBe(0)
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).toMatchObject({ subscriptionStatus: 'ACTIVE' })
+
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:3419')
+      const local = await deliver()
+      expect(local.status).toBe(200)
+      expect(await local.json()).toEqual({ received: true })
+      expect(await prisma.processedStripeEvent.count({ where: { id: event } })).toBe(1)
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).toMatchObject({ subscriptionStatus: 'CANCELED' })
+    } finally {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', original)
+    }
+  })
+
   it('keeps the newer cancellation when an older active update waits behind it', async () => {
     const { owner, id, now, subscription, send } = await fixture()
     const result = await overlap(owner.id,

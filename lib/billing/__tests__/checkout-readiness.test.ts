@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { inspectStripeSandbox } from '../sandbox-readiness'
 import { checkoutReadiness } from '../checkout-readiness'
 
 const provider = vi.hoisted(() => ({
-  prices: { retrieve: vi.fn() }, tax: { settings: { retrieve: vi.fn() } },
+  promotionCodes: { retrieve: vi.fn() }, prices: { retrieve: vi.fn() }, tax: { settings: { retrieve: vi.fn() } },
   billingPortal: { configurations: { list: vi.fn() } }, accounts: { retrieve: vi.fn() },
   webhookEndpoints: { list: vi.fn() },
 }))
@@ -52,4 +53,61 @@ it('checks provider capabilities, shares the probe and honors closure immediatel
     probe.mockResolvedValueOnce(value)
     expect((await checkoutReadiness()).ok).toBe(false)
   }
+})
+
+describe('local Stripe sandbox inspection', () => {
+  const origin = 'http://127.0.0.1:3419'
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', origin)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_example')
+    vi.stubEnv('STRIPE_PAID_OPEN', 'true')
+    vi.stubEnv('STRIPE_ENROLLMENT', 'invite')
+    vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'false')
+    vi.stubEnv('PLAN_RELEASE_DATE', '2026-12-01')
+    vi.stubEnv('STRIPE_TIER1_PRO_PROMOTION_ID_12M', 'promo_first')
+    vi.stubEnv('STRIPE_TIER2_PRO_PROMOTION_ID_12M', 'promo_second')
+    provider.prices.retrieve.mockResolvedValue({
+      product: { active: true }, active: true, livemode: false, currency: 'usd',
+      unit_amount: 2900, billing_scheme: 'per_unit', tax_behavior: 'exclusive',
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    })
+    provider.promotionCodes.retrieve.mockImplementation(async (id: string) => ({
+      active: true, restrictions: {}, coupon: { valid: true, percent_off: id === 'promo_first' ? 25 : 15,
+        duration: 'repeating', duration_in_months: 12, redeem_by: Date.parse('2027-12-01T00:00:00Z') / 1000 },
+    }))
+  })
+
+  it('checks both discounts with public enrollment closed and omits provider identifiers', async () => {
+    const result = await inspectStripeSandbox()
+    expect(result).toMatchObject({ configurationReady: true, deliveryVerified: false })
+    expect(JSON.stringify(result)).not.toMatch(/promo_|whsec_|sk_test_|price_pro|127\.0\.0\.1/)
+  })
+
+  it.each(['https://fixflags.com', 'https://validation.example.test', 'http://127.0.0.1:3419/path', ''])(
+    'cannot qualify a buyer rehearsal at %s', async value => {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', value)
+      expect(await inspectStripeSandbox()).toMatchObject({ configurationReady: false, checks: { loopbackOrigin: false } })
+    })
+
+  it('refuses public enrollment and incorrect tier percentages', async () => {
+    vi.stubEnv('NEXT_PUBLIC_PAID_OPEN', 'true')
+    vi.stubEnv('STRIPE_TIER2_PRO_PROMOTION_ID_12M', 'promo_first')
+    expect(await inspectStripeSandbox()).toMatchObject({ configurationReady: false,
+      checks: { inviteOnly: false, firstTier: true, secondTier: false } })
+  })
+
+  it('keeps individual failures visible when no discount window has been set', async () => {
+    vi.stubEnv('PLAN_RELEASE_DATE', '')
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', '')
+    expect(await inspectStripeSandbox()).toMatchObject({ configurationReady: false, checks: {
+      proPrice: true, portal: true, tax: true, signingSecretPresent: false, launchWindow: false, firstTier: false, secondTier: false,
+    } })
+  })
+
+  it('refuses live credentials before contacting Stripe', async () => {
+    provider.prices.retrieve.mockClear()
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_example')
+    await expect(inspectStripeSandbox()).rejects.toThrow('test credentials')
+    expect(provider.prices.retrieve).not.toHaveBeenCalled()
+  })
 })

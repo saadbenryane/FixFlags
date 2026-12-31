@@ -21,6 +21,13 @@ const events = ['customer.subscription.created', 'customer.subscription.updated'
 type Result = { ok: boolean; detail?: string }
 let pending: { until: number; result: Promise<Result> } | undefined
 
+export function matchesDefaultPortal(portal: Stripe.ApiList<Stripe.BillingPortal.Configuration>) {
+  const features = portal.data[0]?.features
+  return Boolean(features?.invoice_history.enabled && features.payment_method_update.enabled &&
+    features.subscription_cancel.enabled && features.subscription_cancel.mode === 'at_period_end' &&
+    !features.subscription_update.enabled)
+}
+
 async function verifyProvider(priceId: string): Promise<Result> {
   const stripe = getStripe()
   const live = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_')
@@ -33,10 +40,7 @@ async function verifyProvider(priceId: string): Promise<Result> {
   ])
   if (!matchesProPrice(price) || price.livemode !== live) return { ok: false, detail: 'Pro price mismatch' }
   if (tax.status !== 'active') return { ok: false, detail: 'Stripe Tax setup incomplete' }
-  const features = portal.data[0]?.features
-  if (!features?.invoice_history.enabled || !features.payment_method_update.enabled ||
-      !features.subscription_cancel.enabled || features.subscription_cancel.mode !== 'at_period_end' ||
-      features.subscription_update.enabled) return { ok: false, detail: 'Check default customer portal settings' }
+  if (!matchesDefaultPortal(portal)) return { ok: false, detail: 'Check default customer portal settings' }
   if (account && (!account.charges_enabled || !account.payouts_enabled))
     return { ok: false, detail: 'Live charges or payouts unavailable' }
   if (endpoints) {

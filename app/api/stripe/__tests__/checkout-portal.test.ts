@@ -127,6 +127,16 @@ describe('stripe checkout and portal routes', () => {
     expect(await ok.json()).toEqual({ url: 'https://stripe.test/portal' })
   })
 
+  it.each([1, 2])('refuses a full-price checkout when tier %i cannot be applied', async tier => {
+    tierCheckoutDiscounts.mockResolvedValue({ tier, promotion_code: null })
+    const response = await checkout(new NextRequest('http://localhost/api/stripe/checkout', {
+      method: 'POST', body: JSON.stringify({ plan: 'BUILDER' }),
+    }))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'DISCOUNT_NOT_READY' })
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+
   it('auto-applies the tier promotion and tags metadata for tier holders', async () => {
     tierCheckoutDiscounts.mockResolvedValue({
       tier: 1,
