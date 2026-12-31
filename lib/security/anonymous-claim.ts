@@ -96,3 +96,12 @@ export function readAnonymousClaimIds(value: string | undefined, now = Date.now(
     (id): id is string => typeof id === 'string' && id.length > 0,
   )
 }
+
+/** Removing saved reports must never extend the lifetime of the others. */
+export function remainingAnonymousClaim(value: string, saved: ReadonlySet<string>, now = Date.now()) {
+  const parsed = decode(value, now)
+  if (!parsed || typeof parsed.exp !== 'number') return null
+  const auditIds = readAnonymousClaimIds(value, now).filter(id => !saved.has(id))
+  if (!auditIds.length) return null
+  return { value: encode({ v: 2, auditIds, exp: parsed.exp }), expires: new Date(parsed.exp * 1000) }
+}

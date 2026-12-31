@@ -17,13 +17,17 @@ import { fetchJsonWithDeadline } from '@/lib/api/client-request'
 
 function PostLoginRedirect() {
   const { navigateAfterAuth, next, plan, from } = useAuthRedirect()
-  const { user, isLoading, error, claimAnonymous, refresh } = useMe({ load: false })
+  const { user, isLoading, error, claimAnonymous, refresh, claimUpgrade, claimChanged } = useMe({ load: false })
   const { hostname, siteHref, isSiteContext } = useSiteAuthContext(next)
   const searchParams = useSearchParams()
   const isNewOauthUser = searchParams.get('signup') === '1'
   const trackedRef = useRef(false)
   const claimStarted = useRef(false)
-  const [pendingHosts, setPendingHosts] = useState<string[] | null>(null)
+  const [pending, setPending] = useState<{ accountId: string; hosts: string[] } | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const currentHost = isSiteContext && hostname ? hostname.replace(/^www\./i, '') : null
+  const selected = chosen ?? (pending?.hosts.length === 1 ? pending.hosts[0] : null)
+    ?? (currentHost && pending?.hosts.includes(currentHost) ? currentHost : null)
   const [peekError, setPeekError] = useState(false)
   const [lastAction, setLastAction] = useState<'peek' | 'add' | 'continue'>('peek')
   const { busy, error: flowError, submit } = useSiteAction()
@@ -37,17 +41,18 @@ function PostLoginRedirect() {
   }, [isNewOauthUser, plan, from])
 
   const startClaimFlow = useCallback(async () => {
+    if (!pending || !selected) return
     setLastAction('add')
     await submit(signal => runPostLoginClaimFlow({
       signal,
-      claim: () => claimAnonymous(),
+      claim: () => claimAnonymous({ selection: { accountId: pending.accountId, hostname: selected } }),
       shouldEnroll: async () => false,
       skipEnrollment: true,
       showEnrollment: () => {},
       beforeNavigate: claimed => trackSignup(claimed.user === undefined ? user : claimed.user),
       navigate: navigateAfterAuth,
     }), () => null)
-  }, [claimAnonymous, navigateAfterAuth, submit, trackSignup, user])
+  }, [claimAnonymous, navigateAfterAuth, pending, selected, submit, trackSignup, user])
 
   const continueWithoutClaim = useCallback(async () => {
     setLastAction('continue')
@@ -66,10 +71,13 @@ function PostLoginRedirect() {
     try {
       const { response, body } = await fetchJsonWithDeadline('/api/me/claim', { cache: 'no-store' })
       if (!response.ok || !body || typeof body !== 'object') throw new Error('Could not check pending reports')
-      const data = body as { hostnames?: unknown; hasFreeSlot?: unknown }
+      const data = body as { hostnames?: unknown; hasFreeSlot?: unknown; accountId?: unknown }
       if (!Array.isArray(data.hostnames) || !data.hostnames.every(host => typeof host === 'string') || typeof data.hasFreeSlot !== 'boolean')
         throw new Error('Invalid pending reports')
-      if (data.hasFreeSlot && data.hostnames.length > 0) setPendingHosts(data.hostnames)
+      if (data.hasFreeSlot && data.hostnames.length > 0) {
+        if (typeof data.accountId !== 'string' || !data.accountId) throw new Error('Missing account')
+        setPending({ hosts: data.hostnames, accountId: data.accountId })
+      }
       else await continueWithoutClaim()
     } catch { setPeekError(true) }
   }, [continueWithoutClaim])
@@ -92,7 +100,13 @@ function PostLoginRedirect() {
         <p className="text-sm text-muted-foreground">{error ?? (isSiteContext ? AUTH.me.claimError : AUTH.postLogin.retryBody)}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button
-            onClick={() => void (lastAction === 'add' ? startClaimFlow() : lastAction === 'continue' ? continueWithoutClaim() : peek())}
+            onClick={() => {
+              if (lastAction === 'add' && (claimChanged || claimUpgrade)) {
+                window.location.reload()
+                return
+              }
+              void (lastAction === 'add' ? startClaimFlow() : lastAction === 'continue' ? continueWithoutClaim() : peek())
+            }}
             loading={busy}
             className="min-h-11"
           >
@@ -117,15 +131,25 @@ function PostLoginRedirect() {
     )
   }
 
-  if (pendingHosts) {
+  if (pending) {
     return (
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <p className="font-medium text-foreground">
-          {pendingHosts.length === 1 ? AUTH.postLogin.claimPrompt(pendingHosts[0]) : AUTH.postLogin.claimMultiple(pendingHosts)}
-        </p>
+        {pending.hosts.length === 1 ? (
+          <p className="font-medium text-foreground [overflow-wrap:anywhere]">{AUTH.postLogin.claimPrompt(pending.hosts[0])}</p>
+        ) : (
+          <fieldset disabled={busy} className="w-full min-w-0">
+            <legend className="mb-2 font-medium">{AUTH.postLogin.claimMultiple}</legend>
+            {pending.hosts.map(host => (
+              <label key={host} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-left has-checked:bg-muted">
+                <input type="radio" name="website" value={host} checked={selected === host} onChange={() => setChosen(host)} />
+                <span className="[overflow-wrap:anywhere]">{host}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <p className="text-sm text-muted-foreground">{AUTH.postLogin.claimBody}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={() => void startClaimFlow()} loading={busy}>{AUTH.postLogin.claimAdd}</Button>
+          <Button onClick={() => void startClaimFlow()} disabled={!selected || busy} loading={busy}>{AUTH.postLogin.claimAdd}</Button>
           <Button variant="outline" onClick={() => void continueWithoutClaim()} disabled={busy}>{AUTH.postLogin.claimNotNow}</Button>
         </div>
       </div>

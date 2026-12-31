@@ -31,17 +31,20 @@ export interface ClaimUpgrade {
 }
 
 interface MeState {
+  claimChanged?: boolean
   user: MeUser | null
   isLoading: boolean
   claimedCount: number | null
   error: string | null
 }
 
+type ClaimOptions = { showToast?: boolean; selection?: { accountId: string; hostname: string } }
+
 interface MeContextValue extends MeState {
   claimUpgrade: ClaimUpgrade | null
   ensureLoaded: () => Promise<{ user?: MeUser | null } | null>
   refresh: () => Promise<{ user?: MeUser | null } | null>
-  claimAnonymous: (options?: { showToast?: boolean }) => Promise<{
+  claimAnonymous: (options?: ClaimOptions) => Promise<{
     user?: MeUser | null
     claimedCount?: number
   } | null>
@@ -121,7 +124,7 @@ export function MeProvider({
 
     // Background session updates must preserve content that is still hydrating.
     startTransition(() => {
-      setState((current) => revision === sessionRevision.current ? { ...current, isLoading: true, error: null } : current)
+      setState((current) => revision === sessionRevision.current ? { ...current, isLoading: true, error: null, claimChanged: false } : current)
     })
     requestRef.current = fetchJsonWithDeadline('/api/me', force ? { cache: 'no-store' } : {})
       .then(async ({ response, body }) => {
@@ -161,7 +164,7 @@ export function MeProvider({
   const ensureLoaded = useCallback(() => load(false), [load])
   const refresh = useCallback(() => load(true), [load])
 
-  const claimAnonymous = useCallback((options?: { showToast?: boolean }) => {
+  const claimAnonymous = useCallback((options?: ClaimOptions) => {
     if (claimRequestRef.current) return claimRequestRef.current
     // Claim is the authoritative session transition. Earlier lookups cannot
     // overwrite it, and consumers joining during claim await the same result.
@@ -170,19 +173,20 @@ export function MeProvider({
     // Clear the previous attempt's limit signal so a retry after a real change
     // is not blocked by a stale notice.
     publishClaimUpgrade(null)
-    setState((current) => ({ ...current, isLoading: true, error: null }))
+    setState((current) => ({ ...current, isLoading: true, error: null, claimChanged: false }))
     const pending = Promise.resolve().then(async () => {
       try {
         const { meClaimResponseSchema } = await import('@/lib/auth/me-contract')
         const { response, body } = await fetchJsonWithDeadline('/api/me/claim', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true, ...options?.selection }),
         })
         if (!response.ok) {
           const failure = await parseApiErrorResponse(response, body)
           const unavailable = response.status === 503 && failure.code === 'PREVIEW_UNAVAILABLE'
           publishClaimUpgrade(claimUpgradeFrom(failure, response.status))
-          const error = unavailable ? AUTH.me.claimUnavailable : AUTH.me.claimError
-          setState((current) => ({ ...current, isLoading: false, error }))
+          const error = failure.code === 'CLAIM_CHANGED' ? AUTH.me.claimChanged
+            : unavailable ? AUTH.me.claimUnavailable : AUTH.me.claimError
+          setState((current) => ({ ...current, isLoading: false, error, claimChanged: failure.code === 'CLAIM_CHANGED' }))
           if (options?.showToast) toast.error(unavailable ? error : AUTH.me.claimFailure)
           return null
         }

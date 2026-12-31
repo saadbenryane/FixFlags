@@ -33,7 +33,7 @@ it('shows the current Site and keeps its exact return link while a new identity 
 it('keeps a failed Site claim on recovery with a back action instead of offering to bypass the claim', async () => {
   mocks.claim.mockImplementation(async () => { mocks.meError = 'Saved results could not be claimed.'; return null })
   vi.stubGlobal('fetch', vi.fn(async (input: string) => input === '/api/me/claim'
-    ? Response.json({ hostnames: ['current.example'], hasFreeSlot: true })
+    ? Response.json({ hostnames: ['current.example'], hasFreeSlot: true, accountId: 'account-b' })
     : Response.json({ siteId: 'site', hostname: 'current.example' })))
   const view = render(<PostLoginPage />)
   fireEvent.click(await screen.findByRole('button', { name: AUTH.postLogin.claimAdd }))

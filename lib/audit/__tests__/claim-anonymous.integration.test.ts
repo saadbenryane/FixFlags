@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { listSiteOutcomes, loadSiteOutcomeDetail } from '@/lib/sites/outcomes'
-import { claimAnonymousAudits, peekAnonymousAudits } from '../claim-anonymous'
-import { createAnonymousClaim, createAnonymousClaims } from '@/lib/security/anonymous-claim'
+import { claimAnonymousAudits, peekAnonymousAudits, ClaimSelectionChanged } from '../claim-anonymous'
+import { createAnonymousClaim, createAnonymousClaims, readAnonymousClaimIds, CLAIM_TTL_SECONDS } from '@/lib/security/anonymous-claim'
 import * as sites from '@/lib/sites/ensure-site'
 import * as ownedIdentity from '@/lib/improvements/owned-flag-identity'
 import { loadSiteFindings } from '@/lib/sites/flags'
@@ -93,6 +93,36 @@ run('anonymous claim with migrated PostgreSQL', () => {
       await prisma.audit.delete({ where: { id: inherited.id } })
       await prisma.project.deleteMany({ where: { userId: userB } })
       await prisma.user.delete({ where: { id: userB } })
+    }
+  })
+
+  it('saves just the confirmed website in the last slot and preserves the other proof until its original expiry', async () => {
+    const owner = 'select-' + randomUUID()
+    await prisma.user.create({ data: { id: owner, email: owner + '@example.com', preferredTools: [] } })
+    const other = await prisma.audit.create({ data: { url: 'https://other.example.com/', status: 'COMPLETED', skipUsageCount: true } })
+    const issued = Date.now() - 86400_000
+    const original = createAnonymousClaims([other.id, auditId], issued)
+    cookies.get.mockReturnValue({ value: original })
+    const save = (hostname?: string) => claimAnonymousAudits(owner, { requireFreeSlot: true, hostname })
+    try {
+      await expect(save()).rejects.toBeInstanceOf(ClaimSelectionChanged)
+      await expect(save('unknown.example.com')).rejects.toBeInstanceOf(ClaimSelectionChanged)
+      expect(cookies.set).not.toHaveBeenCalled()
+      expect(await save(host)).toBe(1)
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: auditId } })).toMatchObject({ userId: owner })
+      expect(await prisma.audit.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ userId: null, projectId: null })
+      const remaining = cookies.set.mock.calls.at(-1)?.[1]
+      expect(readAnonymousClaimIds(remaining)).toEqual([other.id])
+      expect(readAnonymousClaimIds(remaining, issued + CLAIM_TTL_SECONDS * 1000)).toEqual([])
+      expect(await save(host)).toBe(1)
+      expect(await prisma.project.count({ where: { userId: owner } })).toBe(1)
+      cookies.get.mockReturnValue({ value: remaining })
+      await expect(save('other.example.com')).rejects.toMatchObject({ name: 'ProductLimitReached' })
+      cookies.get.mockReturnValue({ value: createAnonymousClaim(other.id, issued - CLAIM_TTL_SECONDS * 1000) })
+      await expect(save('other.example.com')).rejects.toBeInstanceOf(ClaimSelectionChanged)
+    } finally {
+      await prisma.audit.delete({ where: { id: other.id } })
+      await prisma.user.delete({ where: { id: owner } })
     }
   })
 

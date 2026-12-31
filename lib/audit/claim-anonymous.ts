@@ -71,17 +71,18 @@ async function unlockClaimedAudit(audit: {
   }
 }
 
-export async function claimAnonymousAudits(userId: string, options?: { requireFreeSlot?: boolean }): Promise<number> {
+export class ClaimSelectionChanged extends Error {}
+
+export async function claimAnonymousAudits(userId: string, options?: { requireFreeSlot?: boolean; hostname?: string }): Promise<number> {
   const ids = await readClaimedAnonymousIds()
+  if (!ids.length && options?.hostname) throw new ClaimSelectionChanged()
   if (ids.length === 0) return 0
 
   const { audits, claimedProjects } = await claimTransaction(
     async (tx, restore) => {
-      // The account handoff requires a free slot at the write boundary.
-      if (options?.requireFreeSlot) await assertCanCreateProduct(tx, userId)
       const claimableAuthor = { OR: [{ userId: null }, { userId }] }
       const previewRetry = { ...publicPreviewCapture, executionSpec: publicPreviewRetrySpecWhere }
-      const claimable = await tx.audit.findMany({
+      const candidates = await tx.audit.findMany({
         where: {
           ...claimableAuthor,
           AND: [{ OR: [
@@ -108,6 +109,17 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
         },
       })
 
+      // Scope restoration and all downstream effects to the confirmed website.
+      // Legacy single-site clients may omit the host, never choose for them.
+      if (options?.requireFreeSlot && !options.hostname && new Set(candidates.map(a => canonicalProductHost(a.url))).size > 1)
+        throw new ClaimSelectionChanged()
+      const claimable = options?.hostname
+        ? candidates.filter(a => canonicalProductHost(a.url) === options.hostname)
+        : candidates
+      if (options?.hostname && !claimable.length) throw new ClaimSelectionChanged()
+      // A replay after a lost response may already own the last available slot.
+      if (options?.requireFreeSlot && claimable.some(a => !a.userId || !a.projectId))
+        await assertCanCreateProduct(tx, userId)
       await restore(claimable)
       const projects = new Map<string, { id: string; canonicalHost: string; auditIds: string[]; importedContext: boolean }>()
       for (const audit of claimable) {
@@ -237,6 +249,6 @@ export async function claimAnonymousAudits(userId: string, options?: { requireFr
 
   // Delete only after every critical stage succeeds. Ownership, usage and
   // durable task admission are idempotent when an interrupted claim retries.
-  await clearAnonymousAuditCookie()
+  await clearAnonymousAuditCookie(options?.hostname ? new Set(audits.map(a => a.id)) : undefined)
   return audits.length
 }

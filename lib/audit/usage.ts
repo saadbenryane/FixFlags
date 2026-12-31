@@ -4,7 +4,7 @@ import { hasUnlimitedScans, isDevUnlimitedScans } from '@/lib/auth/permissions'
 import type { UsageLimitResult } from '@/lib/audit/check-limit'
 import { consumePurchasedCredit } from '@/lib/billing/credits'
 import { enforceRateLimit } from '@/lib/security/rate-limit'
-import { anonymousClaimExpiry, CLAIM_TTL_SECONDS, createAnonymousClaims, readAnonymousClaimIds } from '@/lib/security/anonymous-claim'
+import { anonymousClaimExpiry, CLAIM_TTL_SECONDS, createAnonymousClaims, readAnonymousClaimIds, remainingAnonymousClaim } from '@/lib/security/anonymous-claim'
 import { sharedCookieDomain } from '@/lib/http/site-host'
 import { PLAN_LIMIT_NOTICE } from '@/lib/marketing/copy/auth'
 import { rollUserUsagePeriod } from '@/lib/billing/usage-period'
@@ -54,6 +54,10 @@ export function readAnonAuditIds(raw: string | undefined): string[] {
 
 /** Prefer a valid signed claim when www/apex left both a host-only and Domain cookie. */
 export function readAnonAuditIdsFromStore(store: CookieReader): string[] {
+  return readAnonAuditIds(signedCookieFromStore(store))
+}
+
+function signedCookieFromStore(store: CookieReader): string | undefined {
   const values: string[] = []
   const listed = typeof store.getAll === 'function' ? store.getAll() ?? [] : []
   for (const cookie of listed) {
@@ -65,9 +69,9 @@ export function readAnonAuditIdsFromStore(store: CookieReader): string[] {
   }
   for (const value of values) {
     const ids = readAnonAuditIds(value)
-    if (ids.length > 0) return ids
+    if (ids.length > 0) return value
   }
-  return []
+  return undefined
 }
 
 export async function readClaimedAnonymousIds(): Promise<string[]> {
@@ -181,9 +185,17 @@ export async function trackAnonymousAuditId(auditId: string): Promise<void> {
   })
 }
 
-export async function clearAnonymousAuditCookie(): Promise<void> {
+export async function clearAnonymousAuditCookie(saved?: ReadonlySet<string>): Promise<void> {
   const cookieStore = await cookies()
   const domain = sharedCookieDomain(undefined, await requestHostname())
+  const value = saved && signedCookieFromStore(cookieStore)
+  const remaining = value && remainingAnonymousClaim(value, saved)
+  if (remaining) {
+    const options = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure: process.env.NODE_ENV === 'production' }
+    if (domain) cookieStore.set(ANON_AUDIT_IDS_COOKIE, '', { ...options, maxAge: 0 })
+    cookieStore.set(ANON_AUDIT_IDS_COOKIE, remaining.value, { ...options, domain, expires: remaining.expires })
+    return
+  }
   cookieStore.delete(ANON_AUDIT_IDS_COOKIE)
   if (domain) {
     cookieStore.set(ANON_AUDIT_IDS_COOKIE, '', {

@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/me-user', () => ({
   meUserSelect: { id: true },
   serializeMeUser,
 }))
-vi.mock('@/lib/audit/claim-anonymous', () => ({ claimAnonymousAudits, peekAnonymousAudits }))
+vi.mock('@/lib/audit/claim-anonymous', () => ({ claimAnonymousAudits, peekAnonymousAudits, ClaimSelectionChanged: class extends Error {} }))
 
 import { GET } from '@/app/api/me/route'
 import { GET as PEEK, POST } from '@/app/api/me/claim/route'
@@ -95,11 +95,24 @@ describe('/api/me', () => {
     expect(claimAnonymousAudits).not.toHaveBeenCalled()
   })
 
+  it.each([{ accountId: 'other', hostname: 'example.com' }, { accountId: 'user-1', hostname: '' }, { hostname: 'example.com' }])('rejects a changed account or incomplete selection %o', async selection => {
+    const response = await POST(new Request('http://localhost/api/me/claim', { method: 'POST', body: JSON.stringify({ confirm: true, ...selection }) }))
+    expect(response.status).toBe(412)
+    expect(claimAnonymousAudits).not.toHaveBeenCalled()
+  })
+
+  it('passes only the confirmed host to the signed claim transaction', async () => {
+    const body = JSON.stringify({ confirm: true, accountId: 'user-1', hostname: 'example.com' })
+    const response = await POST(new Request('http://localhost/api/me/claim', { method: 'POST', body }))
+    expect(response.status).toBe(200)
+    expect(claimAnonymousAudits).toHaveBeenCalledWith('user-1', { requireFreeSlot: true, hostname: 'example.com' })
+  })
+
   it('peek writes nothing and returns cookie-proven pending hosts', async () => {
     const response = await PEEK()
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
-    expect(await response.json()).toEqual({ hostnames: ['example.com'], hasFreeSlot: true })
+    expect(await response.json()).toEqual({ hostnames: ['example.com'], hasFreeSlot: true, accountId: 'user-1' })
     expect(peekAnonymousAudits).toHaveBeenCalledWith('user-1')
     expect(claimAnonymousAudits).not.toHaveBeenCalled()
     expect(enforceRateLimit).not.toHaveBeenCalled()

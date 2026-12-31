@@ -145,7 +145,7 @@ export const AUTH = {
     retryTitle: 'We couldn’t finish signing you in',
     retryBody: 'Try again to continue to your websites.',
     claimPrompt: (hostname: string) => `Add ${hostname} to your account?`,
-    claimMultiple: (hostnames: string[]) => `Add ${hostnames.join(', ')} to your account?`,
+    claimMultiple: 'Which website would you like to add to your account?',
     claimBody: 'Save the results, get fix instructions and recheck this website. Monitoring stays off.',
     claimAdd: 'Add',
     claimNotNow: 'Not now',
@@ -250,6 +250,7 @@ export const AUTH = {
   },
   me: {
     loadError: 'Could not load your account.',
+    claimChanged: 'Your account or available reports changed. Try again to review what you can save.',
     claimError: 'Could not save your Site to this account.',
     claimUnavailable: 'We couldn’t retrieve the full report. Your preview is still available. Try saving again in a moment.',
     claimSuccess: (n: number) => n === 1 ? 'Website saved' : `${n} websites saved`,
