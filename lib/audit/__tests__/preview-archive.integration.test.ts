@@ -1,8 +1,13 @@
+import { evaluatorHandlers } from '../progressive/evaluators'
+import { readArtifact, serializeArtifact } from '../progressive/contracts'
+import { checkArtifactSchema } from '../progressive/results'
+import type { TaskContext } from '../progressive/registry'
+import { closeParserWorker } from '../progressive/cpu'
 import { readPublicPreviewObservations } from '../checks/public-site-preview'
 import { discoveryObservations } from '../progressive/discovery'
 import { loadSiteResultsGate } from '@/lib/sites/application/results-gate'
 import type { SiteRecord } from '@/lib/sites/types'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { runPreviewArchives } from '../preview-archive/worker'
 import { archiveSelect, privateArchives, PreviewUnavailable, type ArchiveStore } from '../preview-archive/storage'
@@ -27,6 +32,7 @@ database('private preview archives on disposable PostgreSQL', () => {
     if (!['localhost', '127.0.0.1'].includes(url.hostname) || !/^\/fixflags_execution_test_[a-f0-9]{32}$/.test(url.pathname))
       throw new Error('Use the disposable execution verifier')
   })
+  afterAll(() => closeParserWorker())
   afterEach(async () => {
     vi.restoreAllMocks()
     await prisma.audit.deleteMany({ where: { id: { in: ids.splice(0) } } })
@@ -62,6 +68,38 @@ database('private preview archives on disposable PostgreSQL', () => {
     } })
     await restoreReports([report])
     if (interrupt) throw new Error('Claim interrupted')
+  })
+
+  it('keeps verified transport outcomes through compaction without exposing raw URLs to preview readers', async () => {
+    const auditId = await seed()
+    const pageUrl = 'https://preview.example.test/'
+    const task = await prisma.auditExecutionTask.create({ data: { auditId, pageUrl, targetKey: 'task:p0:security',
+      source: 'EXECUTION', status: 'COMPLETED', workKind: 'check', workState: 'COMPLETED' } })
+    const body = '<script src="http://assets.example.test/app.js?token=private"></script>'
+    const collectedAt = new Date().toISOString()
+    const document = { url: pageUrl, finalUrl: pageUrl, status: 200, headers: { 'content-type': 'text/html' },
+      body, collectedAt, complete: true, reason: null, redirects: [] }
+    const context = { audit: { id: auditId, executionSpec: { version: 1, targetUrl: pageUrl,
+      environment: 'production', scope: 'SITE', outcomes: [], verificationTarget: null,
+      checks: { 'no-https': 1, 'security-certificate-invalid': 1, 'security-mixed-content': 1 } } },
+      task: { id: task.id }, input: { pageUrl, position: 0, role: 'primary', primary: true, module: 'security' },
+      deadline: Date.now() + 10_000, dependencies: new Map([['http', { workKind: 'http', workState: 'COMPLETED',
+        workResult: serializeArtifact('http', { document, metadata: null }) }]]) } as unknown as TaskContext
+    const artifact = await evaluatorHandlers.find(handler => handler.kind === 'check')!.evaluate(context)
+    const { receipt, flags } = checkArtifactSchema.parse(readArtifact(artifact, 'check').data)
+    expect(flags).toMatchObject([{ checkId: 'security-mixed-content' }])
+    await prisma.auditVerificationReceipt.create({ data: { auditId, pageUrl, targetKey: 'module:security',
+      source: 'DETERMINISTIC', taskId: task.id, status: 'COMPLETED', detail: receipt } })
+    const expected = [{ check: 'tls-certificate', result: 'passed' }, { check: 'resource-transport', result: 'attention' }]
+    const read = () => readPublicPreviewObservations(prisma, { auditId, pageUrl })
+    expect(await read()).toEqual(expected)
+    expect(await runPreviewArchives({ now: now(), store })).toMatchObject({ archived: 1 })
+    const archive = await prisma.previewArchive.findUniqueOrThrow({ where: { auditId } })
+    expect(archive.observations).toEqual([])
+    expect(archive.securityObservations).toEqual(expected)
+    vi.spyOn(privateArchives, 'read').mockImplementation(store.read)
+    await restore(auditId)
+    expect(await read()).toEqual(expected)
   })
 
   it('keeps only the confirmed action and response across compaction and report restoration', async () => {

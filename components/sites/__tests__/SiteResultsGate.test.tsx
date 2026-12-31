@@ -12,6 +12,25 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Site results gate', () => {
+  it('puts a confirmed HTTP resource problem before metadata and scopes a certificate pass', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
+      { check: 'title-presence', result: 'attention' }, { check: 'tls-certificate', result: 'passed' },
+      { check: 'resource-transport', result: 'attention' },
+    ] }} />)
+    expect(screen.getByText(C.firstAction).parentElement).toHaveTextContent(C.checks['resource-transport'].action)
+    expect(screen.getByText(C.checks['tls-certificate'].passed)).toBeVisible()
+    expect(screen.getByText(C.securityScope)).toBeVisible()
+    expect(screen.queryByText(/couldn’t confirm .*page resources/)).toBeNull()
+  })
+
+  it('does not infer safe resources from a verified certificate', () => {
+    render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
+      { check: 'tls-certificate', result: 'passed' },
+    ] }} />)
+    expect(screen.getByText(/couldn’t confirm .*page resources/)).toBeVisible()
+    expect(screen.queryByText(C.checks['resource-transport'].passed)).toBeNull()
+  })
+
   it('lets a signed-out visitor wait for evidence without a signup prompt', () => {
     render(<SiteResultsGate initial={running} />)
     expect(screen.getByRole('heading', { name: C.running.title('example.com') })).toBeVisible()
@@ -25,6 +44,8 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, startedAt: '2026-12-18T10:24:00Z',
       lastActivityAt: '2026-12-18T10:27:00Z', observations: [
         { check: 'title-presence', result: 'attention' },
+        { check: 'tls-certificate', result: 'passed' },
+        { check: 'resource-transport', result: 'attention' },
         { check: 'page-response', result: 'attention', pageResponse: { kind: 'http_error', status: 503 } },
       ] }} />)
     expect(screen.getByText('Dec 18, 2026, 10:24 AM UTC')).toHaveAttribute('datetime', '2026-12-18T10:24:00Z')
@@ -34,6 +55,9 @@ describe('Site results gate', () => {
     const secondary = screen.getByText(C.otherObservations).closest('details')!
     expect(secondary).not.toHaveAttribute('open')
     expect(secondary).toHaveTextContent(C.errorPageNote)
+    expect(secondary).toHaveTextContent(C.problems['resource-transport'])
+    expect(screen.queryByText(C.checks['resource-transport'].action)).toBeNull()
+    expect(screen.getByText(C.checks['tls-certificate'].passed)).toBeVisible()
     expect(secondary).toHaveTextContent(C.problems['title-presence'])
     expect(screen.queryByText(C.checks['title-presence'].action)).toBeNull()
   })
@@ -81,7 +105,7 @@ describe('Site results gate', () => {
     expect(live).toContainElement(screen.getByText(C.checks['title-presence'].action))
     expect(screen.getByText(C.checks['title-presence'].action)).toBeVisible()
     expect(screen.getByText(C.checks['page-response'].passed)).toBeVisible()
-    const coverage = screen.getByText('We couldn’t confirm the page description and mobile viewport for this page.')
+    const coverage = screen.getByText('We couldn’t confirm the page description, mobile viewport, and HTTPS certificate for this page.')
     expect(coverage).toBeVisible()
     expect(live).toContainElement(coverage)
     expect(screen.queryByRole('list', { name: C.ready.title(running.host) })).not.toBeInTheDocument()
@@ -219,6 +243,7 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, observations: [
       { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'passed' },
       { check: 'description-presence', result: 'passed' }, { check: 'viewport-presence', result: 'passed' },
+      { check: 'tls-certificate', result: 'passed' }, { check: 'resource-transport', result: 'passed' },
     ] }} />)
     expect(screen.getByText(C.ready.passed)).toHaveTextContent('doesn’t confirm whether links or forms work')
     expect(screen.queryByText(C.firstAction)).toBeNull()
@@ -228,6 +253,7 @@ describe('Site results gate', () => {
     render(<SiteResultsGate initial={{ ...running, state: 'ready', stage: 3, limitedCoverage: true, observations: [
       { check: 'page-response', result: 'passed' }, { check: 'title-presence', result: 'attention' },
       { check: 'description-presence', result: 'passed' }, { check: 'viewport-presence', result: 'passed' },
+      { check: 'tls-certificate', result: 'passed' }, { check: 'resource-transport', result: 'passed' },
     ] }} />)
     expect(screen.getByRole('heading', { name: C.observations })).toBeVisible()
     expect(screen.queryByText(/couldn’t confirm the|coverage was limited/i)).not.toBeInTheDocument()

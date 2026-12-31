@@ -7,7 +7,7 @@ import { INDEXABLE_ROUTES } from '@/lib/marketing/seo-routes'
 import { MeProvider } from '@/hooks/useMe'
 import { SOLUTIONS } from '@/lib/marketing/copy/acquisition'
 
-vi.mock('@/components/marketing/MarketingPageViewTracker', () => ({ MarketingPageViewTracker: () => null }))
+vi.mock('@/components/marketing/MarketingPageViewTracker', () => ({ MarketingPageViewTracker: ({ page }: { page: string }) => <span data-testid="page-view">{page}</span> }))
 vi.mock('@/components/audit/AuditInput', () => ({ AuditInput: () => <div data-testid="url-entry" /> }))
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND') } }))
 
@@ -19,6 +19,7 @@ describe('For AI builders', () => {
     expect(INDEXABLE_ROUTES.some(route => route.path === '/ai-builders')).toBe(true)
     expect(metadata.alternates?.canonical).toMatch(/\/ai-builders$/)
     render(<MeProvider initialUser={null}><AiBuildersPage /></MeProvider>)
+    expect(screen.getByText(C.securityScope)).toHaveTextContent('can’t verify account permissions or database access')
     expect(screen.getByRole('heading', { level: 1, name: C.title })).toBeVisible()
     for (const tool of AI_BUILDER_TOOLS) expect(screen.getByRole('link', { name: new RegExp(C.open(tool.name)) })).toHaveAttribute('href', `/ai-builders/${tool.slug}`)
     for (const step of C.loop) expect(screen.getByRole('heading', { name: step.title })).toBeVisible()
@@ -30,6 +31,7 @@ describe('For AI builders', () => {
     const meta = await generateMetadata({ params: Promise.resolve({ tool: 'lovable' }) })
     expect(meta.alternates?.canonical).toMatch(/\/ai-builders\/lovable$/)
     render(await AiBuilderToolPage({ params: Promise.resolve({ tool: 'lovable' }) }))
+    expect(screen.getByText(C.securityScope)).toHaveTextContent('can’t verify account permissions or database access')
     expect(screen.getByRole('heading', { level: 1, name: C.tool.title('Lovable') })).toBeVisible()
     expect(screen.getByTestId('url-entry')).toBeInTheDocument()
     expect(screen.getByText(tool.where)).toBeVisible()
@@ -53,6 +55,8 @@ describe('For AI builders', () => {
   it('points coding agents, and only coding agents, to the MCP connection', async () => {
     for (const tool of AI_BUILDER_TOOLS) {
       const { unmount } = render(await AiBuilderToolPage({ params: Promise.resolve({ tool: tool.slug }) }))
+      expect(screen.getByTestId('page-view')).toHaveTextContent(`/ai-builders/${tool.slug}`)
+      expect(screen.getByText(C.securityScope)).toBeVisible()
       const link = screen.queryByRole('link', { name: C.tool.mcp.action })
       if (tool.kind === 'agent') expect(link).toHaveAttribute('href', '/connect-ai')
       else expect(link).not.toBeInTheDocument()

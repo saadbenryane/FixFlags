@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { RESOURCE_TRANSPORT_CONTEXT } from '../resource-transport'
 import { checkReceiptSchema } from './receipt'
 import { currentPageResponseObservation } from './assertion'
 import { publicPreviewChecks as checks, type SitePreviewObservation } from '@/lib/sites/results-gate-contract'
@@ -51,6 +52,15 @@ export async function readPublicPreviewObservations(db: Pick<Prisma.TransactionC
       if (assertions.length !== 1) return []
       const [assertion] = assertions
       if (assertion.complete !== true || assertion.disposition === 'observed' || !currentPageResponseObservation(assertion)) return []
+      if (module === 'security') {
+        if (execution.source !== 'http') return []
+        const versions = execution.checkVersions
+        // A verified certificate already establishes HTTPS. Only surface HTTP separately on failure.
+        if (check === 'https' && (assertion.passed || versions?.['no-https'] !== 1)) return []
+        if (check === 'tls-certificate' && versions?.['security-certificate-invalid'] !== 1) return []
+        if (check === 'resource-transport' && (versions?.['security-mixed-content'] !== 1 ||
+          assertion.context !== RESOURCE_TRANSPORT_CONTEXT)) return []
+      }
       const result = assertion.passed ? 'passed' as const : 'attention' as const
       if (check !== 'page-response') return [{ check, result }]
       const fact = assertion.pageResponse

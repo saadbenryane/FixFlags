@@ -24,7 +24,7 @@ describe('shared product story contracts', () => {
     expect(SEO.home.description).toBe(PRODUCT_STORY.description)
     expect(SEO.home.description).toMatch(/scheduled checks/i)
     expect(CARE_HOME.hero.body).toBe(PRODUCT_STORY.lede)
-    expect(CARE_HOME.hero.body).toMatch(/broken links, downtime and SEO issues.*fix/i)
+    expect(CARE_HOME.hero.body).toMatch(/broken links, slow pages and SEO issues.*fix/i)
     expect(CARE_HOME.hero.cta).toBe('Check my website free')
     expect(CARE_HOME.hero.placeholder).toBe('Enter your website URL')
     expect(CARE_HOME.hero.setup).toBe('No installation. No credit card.')

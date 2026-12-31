@@ -787,6 +787,7 @@ model PreviewArchive {
   byteLength     Int
   observations   Json
   linkFailure    Json?
+  securityObservations Json?
   lastActivityAt DateTime?
   cleanupAt      DateTime
   createdAt      DateTime  @default(now())

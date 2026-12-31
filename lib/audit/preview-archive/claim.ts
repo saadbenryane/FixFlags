@@ -32,7 +32,7 @@ export async function claimTransaction<T>(work: (tx: Prisma.TransactionClient,
           if (!data || data.auditId !== id || data.url !== url) throw new PreviewUnavailable()
           await restoreEvidence(tx, data)
           await tx.previewArchive.update({ where: { id: ref.id, auditId: id, digest: ref.digest },
-            data: { auditId: null, observations: [], cleanupAt: new Date() } })
+            data: { auditId: null, observations: [], securityObservations: [], cleanupAt: new Date() } })
         }
       }))
     } catch (error) {

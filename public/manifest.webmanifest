@@ -1,7 +1,7 @@
 {
   "name": "FixFlags",
   "short_name": "FixFlags",
-  "description": "Website monitoring with clear fixes.",
+  "description": "Website checks with clear fixes.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

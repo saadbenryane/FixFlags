@@ -4,28 +4,39 @@ import { pageResponseFactSchema } from '@/lib/audit/checks/page-response-fact'
 
 export const publicPreviewChecks = {
   'page-response': ['page-response'],
+  security: ['https', 'tls-certificate', 'resource-transport'],
   metadata: ['title-presence', 'description-presence', 'viewport-presence', 'indexing-directive'],
 } as const
 
 const checkNames = Object.values(publicPreviewChecks).flat()
-const requiredChecks = checkNames.filter(check => check !== 'indexing-directive')
+export function isPreviewSecurityCheck(check: string) {
+  return publicPreviewChecks.security.some(key => key === check)
+}
+const requiredChecks = checkNames.filter(check => check !== 'indexing-directive' && !isPreviewSecurityCheck(check))
 const result = z.enum(['passed', 'attention'])
 const observation = z.discriminatedUnion('check', [
   z.object({ check: z.literal('page-response'), result, pageResponse: pageResponseFactSchema.optional() }).strict().refine(
     row => !row.pageResponse || (row.pageResponse.kind === 'success') === (row.result === 'passed'),
   ),
   z.object({ check: z.literal('link-failure'), result: z.literal('attention'), linkFailure: linkFailureSchema }).strict(),
+  z.object({ check: z.enum(publicPreviewChecks.security), result }).strict(),
   z.object({ check: z.enum(publicPreviewChecks.metadata), result }).strict(),
 ])
 export type SitePreviewObservation = z.infer<typeof observation>
 
 /** Indexing directives are only shown when the captured tag requests exclusion. */
 export function unconfirmedPublicPreviewChecks(observations: readonly SitePreviewObservation[]) {
-  return requiredChecks.filter(check => !observations.some(observation => observation.check === check))
+  const missing = requiredChecks.filter(check => !observations.some(observation => observation.check === check))
+  const connection = observations.find(item => item.check === 'tls-certificate' || item.check === 'https')
+  if (!connection) missing.push('tls-certificate')
+  else if (connection.result === 'passed' && !observations.some(item => item.check === 'resource-transport')) {
+    missing.push('resource-transport')
+  }
+  return missing
 }
 
 export const SITE_PREVIEW_VERSION_HEADER = 'x-fixflags-preview-version'
-export const SITE_PREVIEW_VERSION = '4'
+export const SITE_PREVIEW_VERSION = '5'
 
 const previousPage = z.object({
   startedAt: z.iso.datetime(),

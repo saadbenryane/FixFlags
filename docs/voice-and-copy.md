@@ -15,6 +15,8 @@ Exact rendered strings live in `lib/marketing/copy/` and their tests. Product di
 
 FixFlags is for people shipping websites with AI builders and coding agents first, then agencies maintaining client sites. Many are not engineers. Write so a non-technical builder understands the headline and a developer trusts the details. Lead with what happened, why it matters, and the next action. Keep technical evidence (metrics, response codes, selectors) one click down.
 
+Security is an acquisition angle for people publishing AI-built sites. Lead with a question the free preview can answer about the published page. Show the observed result, explain its effect on visitors and offer a repair and recheck. Keep missing evidence visible. Never infer a breach, a secure application, or a cause related to AI from a public connection or resource check. Account permissions, database access and private code require separate evidence.
+
 Describe the affected feature and its behavior. Do not imply that the reader personally clicked, submitted, ordered, or paid. Say a feature stopped working only when an earlier working result is recorded.
 
 FixFlags independently observes important live behavior, raises meaningful Flags, supports a fix, and verifies the result with fresh evidence. It reduces uncertainty; it does not promise omniscience, guaranteed revenue, or prevention of every failure.

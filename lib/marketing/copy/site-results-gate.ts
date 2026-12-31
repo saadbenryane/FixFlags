@@ -71,7 +71,11 @@ export const SITE_RESULTS_GATE = {
     redirect: 'Remove the circular redirect. If you change the link, check the new destination separately.',
     investigate: 'Check the destination’s server logs for the failed requests and repair the route.',
   },
+  securityScope: 'The security checks cover the public connection and links to page resources. Account permissions and stored data are outside this preview.',
   problems: {
+    https: 'The page opened over HTTP',
+    'tls-certificate': 'The HTTPS certificate check failed',
+    'resource-transport': 'The page references resources over HTTP',
     'link-failure': 'A link didn’t open as expected',
     'page-response': 'The page didn’t open as expected',
     'title-presence': 'The page has no title',
@@ -99,6 +103,24 @@ export const SITE_RESULTS_GATE = {
     redirectLoopAction: 'Review the redirects for this address in your website or hosting settings. Have them lead to the intended page, then check the address again.',
   },
   checks: {
+    https: {
+      title: 'Page connection',
+      passed: 'The final page URL uses HTTPS.',
+      attention: 'The final connection used HTTP. Data sent over that connection can be read or changed in transit.',
+      action: 'Enable HTTPS on your host, redirect HTTP to HTTPS and check the published address again.',
+    },
+    'tls-certificate': {
+      title: 'HTTPS certificate',
+      passed: 'The certificate was trusted and matched the domain we reached.',
+      attention: 'FixFlags couldn’t validate the certificate during the request. Visitors may see a browser warning.',
+      action: 'Check the certificate’s domain, expiry and chain with your host, then recheck the same address.',
+    },
+    'resource-transport': {
+      title: 'Page resources',
+      passed: 'We found no insecure HTTP resource links in the HTML we checked.',
+      attention: 'The page uses HTTPS but links to a resource over HTTP. A browser may switch the request to HTTPS or block it.',
+      action: 'Ask your builder to check the HTTP links to scripts, images and other resources. Confirm each works over HTTPS before changing its URL, then publish and recheck.',
+    },
     'page-response': {
       title: 'Page response',
       passed: 'The page returned a successful public response.',

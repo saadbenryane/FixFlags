@@ -2,7 +2,7 @@ import { linkFailureSchema } from '@/lib/audit/checks/link-failure'
 import { prisma } from '@/lib/db'
 import type { SiteRecord } from '@/lib/sites/types'
 import { readPublicPreviewObservations } from '@/lib/audit/checks/public-site-preview'
-import { previewObservations, unconfirmedPublicPreviewChecks, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
+import { isPreviewSecurityCheck, previewObservations, unconfirmedPublicPreviewChecks, type SiteResultsGateStage, type SiteResultsGateState, type SiteResultsGateView } from '../results-gate-contract'
 import { canRetryPreview, privatePublicPreview, publicPreviewRetrySpecWhere, publicPreviewRoot } from '@/lib/audit/public-preview-scope'
 
 const STAGE_BY_STATUS: Record<string, SiteResultsGateStage> = {
@@ -16,13 +16,13 @@ export function siteResultsGateState(status: string | null | undefined): SiteRes
   return 'running'
 }
 
-const archiveFields = { observations: true, linkFailure: true, lastActivityAt: true } as const
+const archiveFields = { observations: true, securityObservations: true, linkFailure: true, lastActivityAt: true } as const
 const previewFields = { url: true, startedAt: true, previewArchiveAfter: true, previewArchive: { select: archiveFields } } as const
 
 type EvidenceSource = {
   url: string
   previewArchiveAfter: Date | null
-  previewArchive: { observations: unknown, linkFailure: unknown, lastActivityAt: Date | null } | null
+  previewArchive: { observations: unknown, securityObservations: unknown, linkFailure: unknown, lastActivityAt: Date | null } | null
 }
 
 async function readEvidence(auditId: string, audit: EvidenceSource, settled: boolean) {
@@ -34,10 +34,13 @@ async function readEvidence(auditId: string, audit: EvidenceSource, settled: boo
     archive = await prisma.previewArchive.findUnique({ where: { auditId }, select: archiveFields })
   }
   const observations = archive ? previewObservations.parse(archive.observations) : []
+  if (archive?.securityObservations != null) {
+    observations.push(...previewObservations.parse(archive.securityObservations).filter(item => isPreviewSecurityCheck(item.check)))
+  }
   if (archive?.linkFailure != null) observations.push({
     check: 'link-failure', result: 'attention', linkFailure: linkFailureSchema.parse(archive.linkFailure),
   })
-  return { observations, lastActivityAt: archive?.lastActivityAt }
+  return { observations: previewObservations.parse(observations), lastActivityAt: archive?.lastActivityAt }
 }
 
 /** Compare only the admitted retry of this exact private URL. Never return either URL or the parent ID. */

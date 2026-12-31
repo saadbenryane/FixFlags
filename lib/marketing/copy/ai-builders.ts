@@ -59,7 +59,11 @@ export const AI_BUILDER_TOOLS: readonly AiBuilderTool[] = [
     summary: 'Cursor edits your code with an agent. FixFlags tells it exactly what broke on the live site.',
     where: 'Open your project in Cursor and paste the fix instructions into the Agent chat.',
     publish: 'Review the diff, then deploy the change the way you normally ship.',
-    example: { flag: 'Add to cart didn’t add the product', page: '/products/canvas-tote', observed: 'The Add to cart button responds, but the cart stays empty.', expected: 'The product appears in the cart and checkout opens.' },
+    example: {
+      flag: 'The checkout page references a script over HTTP', page: '/checkout',
+      observed: 'The published HTTPS page declares http://assets.example.com/cart.js in its HTML.',
+      expected: 'Confirm the script is available over HTTPS and update the reference. Keep the cart working.',
+    },
     tip: 'Fix instructions name the page, the action and the expected result, so the agent can find the code path.',
   },
   {
@@ -88,12 +92,15 @@ export function aiBuilderExamplePrompt(tool: AiBuilderTool) {
   ].join('\n')
 }
 
+const securityScope = 'The free preview checks HTTPS, certificates and insecure resource links in the page HTML. It can’t verify account permissions or database access.'
+
 export const AI_BUILDERS_PAGE = {
+  securityScope,
   label: 'For AI builders',
   sample: 'Try the interactive sample',
-  title: 'You built it. Make sure it works.',
-  titleLines: ['You built it.', 'Make sure it works.'] as const,
-  body: 'Check the website your visitors actually open. See browser evidence, take the fix instructions into your builder and verify what changed after you publish.',
+  title: 'Built with AI? Check the security basics.',
+  titleLines: ['Built with AI?', 'Check the security basics.'] as const,
+  body: 'A browser warning can stop visitors before they sign up. Check your published page and take the fix back to your builder.',
   tools: { label: 'Your tool', lines: ['Pick your tool.', 'Get the fix shaped for it.'] as const },
   kinds: { builder: 'App builder', agent: 'Coding agent' },
   open: (name: string) => `FixFlags for ${name}`,
@@ -105,8 +112,8 @@ export const AI_BUILDERS_PAGE = {
     { label: PRODUCT_STORY.loop[3], title: 'Prove it worked', body: 'Select Recheck. FixFlags checks the same page and action on the live site.' },
   ],
   why: {
-    label: 'Independent', lines: ['An independent check.', 'Not the tool grading itself.'] as const,
-    body: 'The tool that made a change should not certify it. Builders test the preview before publish. FixFlags checks production after, and keeps the before and after with the Flag.',
+    label: 'Independent', lines: ['After you publish,', 'check what changed.'] as const,
+    body: 'Your preview can work while the published page still has a problem. After you deploy, recheck the live page in FixFlags and compare the evidence.',
   },
   tool: {
     back: 'All AI tools',
@@ -115,8 +122,8 @@ export const AI_BUILDERS_PAGE = {
     titleLines: (name: string) => [`Built with ${name}?`, 'Check the live site.'] as const,
     stepsTitle: 'How it works',
     steps: (tool: AiBuilderTool) => [
-      { title: 'Check your live site', body: 'Paste your published URL into FixFlags. Nothing to install. Free account, free during open beta.' },
-      { title: 'Open a Flag and copy the fix', body: 'Each Flag shows what happened, what should happen, and the evidence. Copy its fix instructions.' },
+      { title: 'Check your live site', body: 'Paste your published URL into FixFlags for a free preview.' },
+      { title: 'Open a Flag and copy the fix', body: 'Save the check to see the full report. Open a Flag, review the evidence and copy the fix instructions.' },
       { title: `Paste it into ${tool.name}`, body: tool.where },
       { title: 'Publish, then prove it', body: `${tool.publish} Then select Recheck in FixFlags to check the same page and action again.` },
     ],
@@ -136,11 +143,11 @@ export const AI_BUILDERS_PAGE = {
     other: 'Other tools',
   },
   seo: {
-    title: 'FixFlags for AI builders | Lovable, Bolt, v0, Replit, Cursor, Claude Code',
-    description: 'Check the live site your AI tool built, copy fix instructions into Lovable, Bolt, v0, Replit, Cursor or Claude Code, and recheck to prove the fix worked.',
+    title: 'Website security basics for AI builders | FixFlags',
+    description: 'Check your AI-built website for HTTPS certificate problems and insecure resource links. Get fix instructions and recheck after publishing.',
     tool: (name: string) => ({
       title: `FixFlags for ${name} | Check your live site and hand ${name} the fix`,
-      description: `Check the site you built with ${name} in a real browser, paste fix instructions into ${name}, and recheck the live site to prove the fix worked.`,
+      description: `Check your ${name} site for HTTPS certificate problems and insecure resource links. Bring the fix back to ${name} and recheck the published page.`,
     }),
   },
 } as const

@@ -12,6 +12,28 @@ const site = { siteId: 'p_visitor', kind: 'provisional', url: 'https://www.examp
 beforeEach(() => { vi.resetAllMocks(); mocks.receipts.mockResolvedValue([]) })
 
 describe('Site results gate', () => {
+  it('only exposes complete, admitted HTTP security evidence and keeps diagnostics private', async () => {
+    mocks.audit.mockResolvedValue({ status: 'COMPLETED', url: site.url })
+    const execution = { auditId: 'audit-1', taskId: 'security-1', checkVersion: 1, source: 'http',
+      collectedAt: '2026-12-30T12:00:00Z', checkVersions: { 'security-certificate-invalid': 1 } }
+    const assertion = { key: 'tls-certificate', name: 'Certificate', expected: 'Trusted', observed: 'Private', complete: true, passed: false }
+    const receipt = (source = execution, assertions = [assertion]) => ({
+      taskId: execution.taskId, targetKey: 'module:security', task: { targetKey: 'task:p0:security' },
+      detail: { kind: 'site-module-check', version: 1, module: 'security', passed: false, applicable: true,
+        pageUrl: site.url, execution: source, assertions },
+    })
+    mocks.receipts.mockResolvedValue([receipt()])
+    const expected = [{ check: 'tls-certificate', result: 'attention' }]
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual(expected)
+    for (const row of [receipt({ ...execution, source: 'rendered-dom' }), receipt(execution, [assertion, assertion]),
+      receipt(execution, [{ ...assertion, complete: false }]), receipt(execution, [{ ...assertion, key: 'https' }])]) {
+      mocks.receipts.mockResolvedValue([row])
+      expect((await loadSiteResultsGate(site, false)).observations).toEqual([])
+    }
+    mocks.audit.mockResolvedValue({ status: 'COMPLETED', url: site.url, previewArchive: { observations: [], securityObservations: expected } })
+    expect((await loadSiteResultsGate(site, false)).observations).toEqual(expected)
+  })
+
   it('returns only the stage while a check is queued', async () => {
     mocks.audit.mockResolvedValue({ status: 'QUEUED' })
     expect(await loadSiteResultsGate(site, false)).toEqual({ kind: 'results_gate', siteId: 'p_visitor', host: 'example.com',
@@ -56,7 +78,7 @@ describe('Site results gate', () => {
     const view = await loadSiteResultsGate(site, false)
     expect(view.observations).toEqual([{ check: 'title-presence', result: 'attention' }, { check: 'viewport-presence', result: 'passed' }])
     expect(JSON.stringify(view)).not.toMatch(/private\.example|secret|diagnostic content|metadata-1/)
-    expect(mocks.receipts).toHaveBeenCalledWith(expect.objectContaining({ take: 4, where: expect.objectContaining({
+    expect(mocks.receipts).toHaveBeenCalledWith(expect.objectContaining({ take: 5, where: expect.objectContaining({
       auditId: 'audit-1', audit: { userId: null, projectId: null, scanAccessEncrypted: null, auditMode: 'SINGLE', isPublic: false,
         OR: [{ parentId: null }, { parentId: { not: null }, executionSpec: { path: ['publicPreviewRetry'], equals: 'v1' } }] },
       pageUrl, OR: expect.arrayContaining(['check', 'discovery'].map(workKind => expect.objectContaining({
@@ -114,15 +136,17 @@ describe('Site results gate', () => {
     auditStatus, state, reportCompleteness, descriptionConfirmed, limitedCoverage,
   }) => {
     mocks.audit.mockResolvedValue({ url: site.url, status: auditStatus, reportCompleteness })
-    function receipt(module: 'page-response' | 'metadata', checks: Array<{ key: string; complete: boolean }>) {
+    function receipt(module: 'page-response' | 'metadata' | 'security', checks: Array<{ key: string; complete: boolean }>) {
       const taskId = `${module}-task`
       return { taskId, targetKey: `module:${module}`, task: { targetKey: `task:p0:${module}` },
         detail: { kind: 'site-module-check', version: 1, module, applicable: true, passed: false, pageUrl: site.url,
-          execution: { auditId: 'audit-1', taskId, checkVersion: 1, source: module === 'page-response' ? 'http' : 'rendered-dom', collectedAt: '2026-12-02T02:51:52Z' },
+          execution: { auditId: 'audit-1', taskId, checkVersion: 1, source: module === 'metadata' ? 'rendered-dom' : 'http',
+            ...(module === 'security' ? { checkVersions: { 'no-https': 1 } } : {}), collectedAt: '2026-12-02T02:51:52Z' },
           assertions: checks.map(check => ({ ...check, name: check.key, expected: 'Expected', observed: 'Observed',
-            passed: check.key !== 'title-presence', ...(check.key === 'page-response' ? { pageResponseQualified: true } : {}) })) } }
+            passed: check.key !== 'title-presence' && check.key !== 'https', ...(check.key === 'page-response' ? { pageResponseQualified: true } : {}) })) } }
     }
     mocks.receipts.mockResolvedValue([
+      receipt('security', [{ key: 'https', complete: true }]),
       receipt('page-response', [{ key: 'page-response', complete: true }]),
       receipt('metadata', [{ key: 'title-presence', complete: true }, { key: 'description-presence', complete: descriptionConfirmed },
         { key: 'viewport-presence', complete: true }]),

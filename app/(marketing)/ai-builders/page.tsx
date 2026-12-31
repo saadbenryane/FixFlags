@@ -25,7 +25,7 @@ function ToolCard({ tool }: { tool: AiBuilderTool }) {
 
 export default function AiBuildersPage() {
   return <>
-    <PublicPageIntro page="/ai-builders" label={C.label} title={C.title} lines={C.titleLines} body={C.body}><WebsiteCheckEntry id="builder-website-check" /><PublicLink href="/how-it-works#sample" target="sample" className="inline-flex min-h-11 items-center underline underline-offset-4">{C.sample}</PublicLink></PublicPageIntro>
+    <PublicPageIntro page="/ai-builders" label={C.label} title={C.title} lines={C.titleLines} body={C.body}><WebsiteCheckEntry id="builder-website-check" hint={C.securityScope} /><PublicLink href="/how-it-works#sample" target="sample" className="inline-flex min-h-11 items-center underline underline-offset-4">{C.sample}</PublicLink></PublicPageIntro>
     <Section spacing="overview"><Container variant="marketing" className={s.stack}>
       <section aria-labelledby="ai-tools-title">
         <MarketingSectionHeader id="ai-tools-title" label={C.tools.label} lines={C.tools.lines} />

@@ -235,7 +235,7 @@ export const SOLUTION_PAGES = {
 export const SOLUTIONS = [
   ...Object.entries(SOLUTION_PAGES).map(([slug, page]) => ({ href: `/solutions/${slug}`, title: page.label, description: page.description })),
   { href: '/for-agencies', title: 'Agencies', description: 'Find client website problems, hand off evidence and independently verify published fixes.' },
-  { href: '/ai-builders', title: 'AI website builders', description: 'Check what you published, take clear fix instructions back to your builder and verify the result.' },
+  { href: '/ai-builders', title: 'AI website builders', description: 'Check HTTPS and resource links on your live site, then take the fix back to your builder.' },
 ]
 
 export const SOLUTIONS_INDEX = {

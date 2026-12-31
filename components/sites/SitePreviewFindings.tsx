@@ -2,7 +2,7 @@ import { Check, ChevronDown, Flag, Info } from 'lucide-react'
 import { SITE_RESULTS_GATE as C } from '@/lib/marketing/copy/site-results-gate'
 import type { PageResponseFact } from '@/lib/audit/checks/page-response-fact'
 import { formatEvidenceTimestamp } from '@/lib/time/format'
-import type { SitePreviewObservation, SiteResultsGateView } from '@/lib/sites/results-gate-contract'
+import { isPreviewSecurityCheck, type SitePreviewObservation, type SiteResultsGateView } from '@/lib/sites/results-gate-contract'
 import styles from './SiteResultsGate.module.css'
 
 function observationCopy(observation: SitePreviewObservation) {
@@ -80,12 +80,15 @@ export function SitePreviewFindings({ observations, unconfirmedChecks, compariso
 }) {
   const page = observations.find(item => item.check === 'page-response')
   const failedPage = page?.result === 'attention'
-  const metadata = observations.filter(item => item.check !== 'page-response' && item.check !== 'link-failure')
-  const priority = (item: SitePreviewObservation) => item.result === 'passed' ? 3
-    : item.check === 'page-response' ? 0 : item.check === 'link-failure' ? 1 : 2
-  const deferred = failedPage && metadata.length > 0
+  const security = observations.some(item => isPreviewSecurityCheck(item.check))
+  // The connection is still observable when the HTML belongs to an error page.
+  const pageDetails = observations.filter(item => item.check !== 'page-response' && item.check !== 'link-failure' &&
+    item.check !== 'https' && item.check !== 'tls-certificate')
+  const priority = (item: SitePreviewObservation) => item.result === 'passed' ? 4
+    : item.check === 'page-response' ? 0 : item.check === 'link-failure' ? 1 : isPreviewSecurityCheck(item.check) ? 2 : 3
+  const deferred = failedPage && pageDetails.length > 0
   const ordered = observations
-    .filter(item => item.check === 'page-response' ? !comparison : item.check === 'link-failure' || !failedPage)
+    .filter(item => item.check === 'page-response' ? !comparison : !failedPage || item.check === 'link-failure' || item.check === 'https' || item.check === 'tls-certificate')
     .sort((a, b) => priority(a) - priority(b))
   const missing = comparison ? unconfirmedChecks.filter(check => check !== 'page-response') : unconfirmedChecks
   return <div aria-live="polite" aria-relevant="additions text">
@@ -116,17 +119,18 @@ export function SitePreviewFindings({ observations, unconfirmedChecks, compariso
         })}
       </ul>
     </section>}
+    {security && <p className={styles.note}>{C.securityScope}</p>}
     {deferred && <details className={styles.progress}>
       <summary>{C.otherObservations}<ChevronDown size={16} aria-hidden="true" /></summary>
       <p className={styles.note}>{C.errorPageNote}</p>
       <ul className={styles.secondaryFacts}>
-        {metadata.map(({ check, result }) => <li key={check}>
+        {pageDetails.map(({ check, result }) => <li key={check}>
           {result === 'attention' ? C.problems[check] : C.checks[check].passed}
         </li>)}
       </ul>
     </details>}
     {observations.length > 0 && missing.length > 0 && <p className={styles.coverage}><Info size={16} aria-hidden />
-      {C.unconfirmedChecks(missing.map(check => C.checks[check].title.toLowerCase()))}
+      {C.unconfirmedChecks(missing.map(check => check === 'tls-certificate' ? C.checks[check].title : C.checks[check].title.toLowerCase()))}
     </p>}
   </div>
 }
